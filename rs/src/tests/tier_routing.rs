@@ -25,7 +25,7 @@ async fn tier_pro_request_only_selects_pro_model() {
     let state = S::new(dir.path().to_path_buf());
     // 档位名 "pro" 不是模型名：网关应路由到 pro 标注的真实模型
     let payload = json!({"model": "pro", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     // 响应 body 的 model 字段应回显档位名（客户端配的 model 名，对称）
     let resp_bytes = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap().to_bytes();
@@ -51,7 +51,7 @@ async fn tier_flash_request_only_selects_flash_model() {
     write_gateway_yaml(dir.path(), &format!("{}/v1", upstream.uri()), tier_channels());
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "flash", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
 
     let reqs = upstream.received_requests().await.unwrap();
@@ -74,7 +74,7 @@ async fn tier_1m_suffix_stripped_to_tier_end_to_end() {
     write_gateway_yaml(dir.path(), &format!("{}/v1", upstream.uri()), tier_channels());
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "auto[1M]", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let bytes = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap().to_bytes();
     let body: Value = serde_json::from_slice(&bytes).unwrap();
@@ -107,7 +107,7 @@ async fn tier_auto_request_selects_any_model() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "auto", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
 
     let reqs = upstream.received_requests().await.unwrap();
@@ -144,7 +144,7 @@ async fn tier_switch_continuous_accuracy() {
     // 连续切档位：auto → pro → flash → auto
     for tier in ["auto", "pro", "flash", "auto"] {
         let payload = json!({"model": tier, "messages": [{"role": "user", "content": "hi"}]});
-        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
         assert_eq!(resp.status(), StatusCode::OK, "档位 {} 应 200", tier);
         // 响应回显档位名（对称客户端配置的 model 名）
         let bytes = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap().to_bytes();
@@ -184,11 +184,11 @@ async fn alias_and_name_matching_accuracy() {
     let state = S::new(dir.path().to_path_buf());
     // 请求 alias
     let p1 = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-    let r1 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, p1, &state.cache).await;
+    let r1 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, p1, &state.cache, None).await;
     assert_eq!(r1.status(), StatusCode::OK, "alias 请求应 200");
     // 请求 name
     let p2 = json!({"model": "up-real", "messages": [{"role": "user", "content": "hi"}]});
-    let r2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, p2, &state.cache).await;
+    let r2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, p2, &state.cache, None).await;
     assert_eq!(r2.status(), StatusCode::OK, "name 请求应 200");
     // 上游两次都收到真实 name up-real（alias 与 name 都映射到上游真实名）
     let reqs = upstream.received_requests().await.unwrap();
@@ -216,7 +216,7 @@ async fn tier_pro_no_candidate_404_end_to_end() {
     api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "pro", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::NOT_FOUND, "pro 档无候选 → 404（不降级 auto）");
 }
 
@@ -238,6 +238,6 @@ async fn tier_pro_vision_unavailable_409_end_to_end() {
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "pro", "messages": [{"role": "user", "content": [
         {"type": "text", "text": "hi"}, {"type": "image_url", "image_url": {"url": "x"}}]}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::CONFLICT, "pro + 带图无 vision → 409");
 }

@@ -117,8 +117,95 @@ pub(crate) async fn post_config(State(s): State<S>, Json(payload): Json<Value>) 
     }
 }
 
+/// GET /api/settings：运行时配置（DB settings 表，与 YAML 分离）。
+/// 返回 meta（key/标签/默认/说明）+ values（当前值，缺失时用默认）。
+pub(crate) async fn get_settings(State(s): State<S>) -> axum::response::Response {
+    let meta = crate::runtime_settings::metadata();
+    let items: Vec<Value> = meta.into_iter().map(|(key, label, default, desc)| {
+        let current = crate::runtime_settings::get_or(&s.root, key, default);
+        json!({"key": key, "label": label, "default": default, "value": current, "desc": desc})
+    }).collect();
+    axum::Json(json!({"ok": true, "items": items})).into_response()
+}
+
+/// POST /api/settings：写入一项运行时配置 {key, value}。
+pub(crate) async fn post_settings(State(s): State<S>, Json(payload): Json<Value>) -> axum::response::Response {
+    let key = payload.get("key").and_then(|v| v.as_str()).unwrap_or("");
+    let value = payload.get("value").and_then(|v| v.as_str()).unwrap_or("");
+    if key.is_empty() {
+        return axum::Json(json!({"ok": false, "error": "key 不能为空"})).into_response();
+    }
+    match crate::runtime_settings::set(&s.root, key, value) {
+        Ok(_) => axum::Json(json!({"ok": true})).into_response(),
+        Err(e) => axum::Json(json!({"ok": false, "error": e})).into_response(),
+    }
+}
+
 pub(crate) async fn get_tokens(State(s): State<S>) -> axum::response::Response {
     axum::Json(json!({"ok": true, "tokens": read_auth_keys(&s.root)})).into_response()
+}
+
+/// GET /api/system/status：系统状态（健康/版本/uptime/存储形态/rollup 配置）
+pub(crate) async fn get_system_status(State(s): State<S>) -> axum::Json<Value> {
+    axum::Json(crate::monitoring::query_system_status(&s.root))
+}
+
+/// GET /stats/errors?hours=24：错误分布（status 分桶 + error 文本 top10）
+pub(crate) async fn stats_errors(State(s): State<S>, Query(q): Query<std::collections::HashMap<String, String>>) -> axum::Json<Value> {
+    let hours = q.get("hours").and_then(|v| v.parse::<i64>().ok()).unwrap_or(24);
+    match crate::monitoring::query_error_distribution(&s.root, hours) {
+        Ok(v) => axum::Json(v),
+        Err(e) => axum::Json(json!({"error": {"message": e, "type": "api_error"}})),
+    }
+}
+
+/// GET /stats/latency?hours=24：延迟直方图（分桶 + avg/max）
+pub(crate) async fn stats_latency(State(s): State<S>, Query(q): Query<std::collections::HashMap<String, String>>) -> axum::Json<Value> {
+    let hours = q.get("hours").and_then(|v| v.parse::<i64>().ok()).unwrap_or(24);
+    match crate::monitoring::query_latency_histogram(&s.root, hours) {
+        Ok(v) => axum::Json(v),
+        Err(e) => axum::Json(json!({"error": {"message": e, "type": "api_error"}})),
+    }
+}
+
+/// GET /api/storage/status：库状态（文件大小/行数/保留天数）
+pub(crate) async fn get_storage_status(State(s): State<S>) -> axum::Json<Value> {
+    match crate::monitoring::query_storage_status(&s.root) {
+        Ok(v) => axum::Json(json!({"ok": true, "data": v})),
+        Err(e) => axum::Json(json!({"ok": false, "error": e})),
+    }
+}
+
+/// POST /api/reload：配置热重载（不重启进程）。
+/// 重读 gateway.yaml + runtime settings，刷新内存缓存（若适用）。
+/// 返回重载结果；周期 rollup 间隔变更需下次进程启动生效的部分会注明。
+pub(crate) async fn post_reload(State(s): State<S>) -> axum::Json<Value> {
+    // 校验 YAML 可读 + settings 可读 + 日志表就绪
+    let yaml_path = s.root.join("config").join("gateway.yaml");
+    let yaml_ok = std::fs::read_to_string(&yaml_path).is_ok();
+    let settings_ok = crate::runtime_settings::list(&s.root).is_ok();
+    let logs_ok = gateway_logs::init_table(&s.root).is_ok();
+    let ok = yaml_ok && settings_ok && logs_ok;
+    axum::Json(json!({
+        "ok": ok,
+        "yaml": yaml_ok, "settings": settings_ok, "logs": logs_ok,
+        "msg": if ok { "配置已重新读取（网关配置与运行时参数已刷新）" } else { "部分配置读取失败，详见字段" }
+    }))
+}
+
+/// GET /api/config/export：导出全部配置（YAML + DB settings 合并为 JSON）
+pub(crate) async fn get_config_export(State(s): State<S>) -> axum::Json<Value> {
+    let yaml_path = s.root.join("config").join("gateway.yaml");
+    let yaml = api::read_yaml_json(&yaml_path);
+    let settings = crate::runtime_settings::list(&s.root).unwrap_or_default();
+    let settings_json: Vec<Value> = settings.into_iter().map(|(k, v, t)|
+        json!({"key": k, "value": v, "updated_at": t})).collect();
+    axum::Json(json!({
+        "ok": true,
+        "exported_at": chrono_now_iso(),
+        "gateway_yaml": yaml,
+        "runtime_settings": settings_json
+    }))
 }
 
 pub(crate) async fn post_token(State(s): State<S>, Json(p): Json<Value>) -> axum::response::Response {
@@ -218,7 +305,24 @@ pub(crate) async fn gateway_chat(
 ) -> axum::response::Response {
     let auth = headers.get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
-    gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, payload, &s.cache).await
+    let app_type = detect_app_type(&headers);
+    gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, payload, &s.cache, app_type).await
+}
+
+/// 从 User-Agent 推断客户端类型（pi/opencode/claude/codex...）。
+/// 个人网关场景，UA 里通常带工具名；认不出返回 None（前端显示 gateway）。
+fn detect_app_type(headers: &axum::http::HeaderMap) -> Option<&str> {
+    let ua = headers.get(axum::http::header::USER_AGENT)?.to_str().ok()?;
+    let lower = ua.to_lowercase();
+    // 顺序：先具体后通用（opencode 含 code，codex 也含 code，先判 codex）
+    if lower.contains("codex") { return Some("codex"); }
+    if lower.contains("opencode") { return Some("opencode"); }
+    if lower.contains("claude") { return Some("claude"); }
+    if lower.contains("pi/") || lower.contains("pi ") { return Some("pi"); }
+    if lower.contains("openclaw") { return Some("openclaw"); }
+    if lower.contains("hermes") { return Some("hermes"); }
+    if lower.contains("curl") { return Some("curl"); }
+    None
 }
 
 /// POST /v1/embeddings：复用路由+failover，走 /embeddings（无流式）
@@ -229,7 +333,8 @@ pub(crate) async fn gateway_embeddings(
 ) -> axum::response::Response {
     let auth = headers.get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
-    gateway::forward_embeddings(&s.root, &s.health, &s.pins, &s.rates, auth, payload, &s.cache).await
+    let app_type = detect_app_type(&headers);
+    gateway::forward_embeddings(&s.root, &s.health, &s.pins, &s.rates, auth, payload, &s.cache, app_type).await
 }
 
 /// POST /v1/messages：Anthropic 请求 → 转 chat → 路由 → 响应转回 Anthropic（学 cc-switch 接管 Claude）
@@ -239,12 +344,13 @@ pub(crate) async fn gateway_messages(
     Json(payload): Json<Value>,
 ) -> axum::response::Response {
     let auth = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok());
+    let app_type = detect_app_type(&headers);
     let stream = payload.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
     let chat_body = match protocol::anthropic_to_openai(&payload) {
         Ok(b) => b,
         Err(e) => return proto_error(400, &format!("Anthropic 转换失败: {e}")),
     };
-    let resp = gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, chat_body, &s.cache).await;
+    let resp = gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, chat_body, &s.cache, app_type).await;
     if stream {
         return proto_stream_reply(resp, protocol_stream::AnthropicSseState::new()).await;
     }
@@ -258,12 +364,13 @@ pub(crate) async fn gateway_responses(
     Json(payload): Json<Value>,
 ) -> axum::response::Response {
     let auth = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok());
+    let app_type = detect_app_type(&headers);
     let stream = payload.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
     let chat_body = match protocol::responses_to_chat(&payload) {
         Ok(b) => b,
         Err(e) => return proto_error(400, &format!("Responses 转换失败: {e}")),
     };
-    let resp = gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, chat_body, &s.cache).await;
+    let resp = gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, chat_body, &s.cache, app_type).await;
     if stream {
         return proto_stream_reply(resp, protocol_stream::ResponsesSseState::new()).await;
     }

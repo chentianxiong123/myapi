@@ -13,6 +13,7 @@ pub async fn forward_generic(
     payload: serde_json::Value,
     upstream_path: &str,
     cache: &ResponseCacheStore,
+    app_type: Option<&str>,
 ) -> axum::response::Response {
     let config = load_config(root);
     // 下游鉴权：校验 Bearer key（api_keys 配了才校验，空=内网不鉴权）。
@@ -89,7 +90,7 @@ pub async fn forward_generic(
                 if is_rate_limited(rates, &cand.channel.id, rpm) { continue; }
             }
             let policy = resolve_retry_policy(&config.retry, cand.channel.retry.as_ref());
-            match forward_one(root, &config, health, &sel, &requested_model, &payload, upstream_path, dkey.as_deref(), &policy).await {
+            match forward_one(root, &config, health, &sel, &requested_model, &payload, upstream_path, dkey.as_deref(), &policy, pin_key.as_deref(), app_type).await {
                 Ok(resp) => return resp,
                 Err(e) => {
                     // context 不足：豁免 max_retries，继续试下一个（换更大窗口通道，全废才反馈）
@@ -165,7 +166,7 @@ pub async fn forward_generic(
             if is_rate_limited(rates, &cand.channel.id, rpm) { continue; }
         }
         let policy = resolve_retry_policy(&config.retry, cand.channel.retry.as_ref());
-        match forward_one(root, &config, health, cand, &requested_model, &payload, upstream_path, dkey.as_deref(), &policy).await {
+        match forward_one(root, &config, health, cand, &requested_model, &payload, upstream_path, dkey.as_deref(), &policy, pin_key.as_deref(), app_type).await {
             Ok(resp) => {
                 // 成功：更新黏性 pin 到这条通道（供后续复用）
                 if let Some(k) = pin_key.as_deref() {
@@ -220,7 +221,7 @@ pub async fn forward_generic(
                     let policy = resolve_retry_policy(&config.retry, cand.channel.retry.as_ref());
                     let mut fb_payload = payload.clone();
                     fb_payload["model"] = serde_json::Value::String(fb_model.clone());
-                    match forward_one(root, &config, health, cand, fb_model, &fb_payload, upstream_path, dkey.as_deref(), &policy).await {
+                    match forward_one(root, &config, health, cand, fb_model, &fb_payload, upstream_path, dkey.as_deref(), &policy, pin_key.as_deref(), app_type).await {
                         Ok(resp) => return resp,
                         Err(e) => { if !e.is_retryable() { return error_response(e.status().unwrap_or(502), &e.message()); } continue; }
                     }
@@ -245,6 +246,8 @@ pub(crate) async fn forward_one(
     upstream_path: &str,
     dkey: Option<&str>,
     policy: &RetryConfig,
+    session_id: Option<&str>,
+    app_type: Option<&str>,
 ) -> Result<axum::response::Response, ForwardError> {
     // 把请求里的模型名换成上游真实名
     let mut upstream_payload = payload.clone();
@@ -317,6 +320,10 @@ pub(crate) async fn forward_one(
                 record_outcome(health, &selected.channel.id, false, ttft, cb, false, false).await;
                 crate::gateway_logs::log_request(root.to_path_buf(), crate::gateway_logs::LogEntry {
                     model: selected.upstream_model.clone(),
+                    request_model: Some(requested_model.to_string()),
+                    app_type: app_type.map(|s| s.to_string()),
+                    session_id: session_id.map(|s| s.to_string()),
+                    is_stream,
                     provider: selected.provider.name.clone(),
                     channel: selected.channel.name.clone(),
                     status: status.as_u16(),
@@ -342,6 +349,10 @@ pub(crate) async fn forward_one(
                 record_outcome(health, &selected.channel.id, false, ttft, cb, false, true).await;
                 crate::gateway_logs::log_request(root.to_path_buf(), crate::gateway_logs::LogEntry {
                     model: selected.upstream_model.clone(),
+                    request_model: Some(requested_model.to_string()),
+                    app_type: app_type.map(|s| s.to_string()),
+                    session_id: session_id.map(|s| s.to_string()),
+                    is_stream,
                     provider: selected.provider.name.clone(),
                     channel: selected.channel.name.clone(),
                     status: status.as_u16(),
@@ -358,6 +369,10 @@ pub(crate) async fn forward_one(
             // 普通错误（无关键词）：记日志 + 早返回触发 failover
             crate::gateway_logs::log_request(root.to_path_buf(), crate::gateway_logs::LogEntry {
                 model: selected.upstream_model.clone(),
+                request_model: Some(requested_model.to_string()),
+                app_type: app_type.map(|s| s.to_string()),
+                session_id: session_id.map(|s| s.to_string()),
+                is_stream,
                 provider: selected.provider.name.clone(),
                 channel: selected.channel.name.clone(),
                 status: status.as_u16(),
@@ -429,11 +444,19 @@ pub(crate) async fn forward_one(
         let log_latency = start.elapsed().as_millis() as u64;
         let log_error = if ok { None } else { Some(format!("HTTP {}", status.as_u16())) };
         let log_dkey = dkey.map(|s| s.to_string()); // spawn 要 'static，先把借用的 dkey 转 owned
+        let log_request_model = requested_model.to_string(); // 同上：档位别名转 owned 供 spawn 用
+        let log_session_id = session_id.map(|s| s.to_string()); // 同上：会话标识转 owned
+        let log_app_type = app_type.map(|s| s.to_string()); // 同上：客户端类型转 owned
+        let log_is_stream = is_stream; // Copy
         tokio::spawn(async move {
             // 等流结束（tap drop / 发送端关闭时 rx 得 None）
             let (in_tok, out_tok, cache_read, cache_creation) = usage_rx.await.unwrap_or((None, None, None, None));
             crate::gateway_logs::log_request(log_root, crate::gateway_logs::LogEntry {
                 model: log_model,
+                request_model: Some(log_request_model),
+                app_type: log_app_type,
+                session_id: log_session_id,
+                is_stream: log_is_stream,
                 provider: log_provider,
                 channel: log_channel,
                 status: log_status,
@@ -471,6 +494,10 @@ pub(crate) async fn forward_one(
         if looks_json && serde_json::from_slice::<serde_json::Value>(&body_bytes).is_err() {
             crate::gateway_logs::log_request(root.to_path_buf(), crate::gateway_logs::LogEntry {
                 model: selected.upstream_model.clone(),
+                request_model: Some(requested_model.to_string()),
+                app_type: app_type.map(|s| s.to_string()),
+                session_id: session_id.map(|s| s.to_string()),
+                is_stream,
                 provider: selected.provider.name.clone(),
                 channel: selected.channel.name.clone(),
                 status: status.as_u16(),
@@ -497,6 +524,10 @@ pub(crate) async fn forward_one(
         crate::gateway_logs::log_request(root.to_path_buf(), crate::gateway_logs::LogEntry {
             // 记真实上游模型名（非档位别名）
             model: selected.upstream_model.clone(),
+            request_model: Some(requested_model.to_string()),
+            app_type: app_type.map(|s| s.to_string()),
+            session_id: session_id.map(|s| s.to_string()),
+            is_stream,
             provider: selected.provider.name.clone(),
             channel: selected.channel.name.clone(),
             status: status.as_u16(),

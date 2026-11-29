@@ -5,10 +5,32 @@
 
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+/// 内存模式锚点连接：`file::memory:?cache=shared` 在最后一个连接关闭时销毁，
+/// 必须持有一个常开连接让库存活到进程退出（否则每次查询都拿到空库）。
+static MEMORY_ANCHOR: OnceLock<Mutex<Connection>> = OnceLock::new();
+
+/// 内存模式下获取常开锚点连接（幂等）
+fn memory_anchor() -> Result<&'static Mutex<Connection>, String> {
+    if LogStorage::from_env() != LogStorage::Memory { return Err("非内存模式".into()); }
+    let m = MEMORY_ANCHOR.get_or_init(|| {
+        Mutex::new(Connection::open(&db_path(Path::new(""))).expect("内存库锚点连接失败"))
+    });
+    Ok(m)
+}
+
+mod rollup;
+pub use rollup::{rollup_and_prune, spawn_periodic_rollup, LogStorage, RollupConfig};
 
 /// 日志库路径（可 MYAPI_LOG_DB 覆盖，默认 <root>/config/gateway-logs.db）
+/// MYAPI_LOG_STORAGE=memory 时用共享内存库（file::memory:?cache=shared），
+/// 所有连接共享同一内存表，重启即失（测试/临时用）。
 pub fn db_path(root: &std::path::Path) -> PathBuf {
+    if LogStorage::from_env() == LogStorage::Memory {
+        return PathBuf::from("file::memory:?cache=shared");
+    }
     std::env::var("MYAPI_LOG_DB").map(PathBuf::from).unwrap_or_else(|_| {
         root.join("config").join("gateway-logs.db")
     })
@@ -22,17 +44,30 @@ pub fn init_table(root: &std::path::Path) -> Result<(), String> {
 /// 确保 config 目录 + 表存在（幂等）。所有 db 入口先调，防「目录/表不存在静默失败」。
 fn ensure_ready(root: &std::path::Path) -> Result<(), String> {
     let p = db_path(root);
-    if let Some(parent) = p.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    let is_memory = LogStorage::from_env() == LogStorage::Memory;
+    // 内存模式：先初始化常开锚点连接，避免最后一个连接关闭时库被销毁
+    if is_memory { let _ = memory_anchor(); }
+    if !is_memory {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
     }
-    let conn = Connection::open(&p).map_err(|e| e.to_string())?;
+    // 内存库用 shared-cache URI 打开；裸盘按路径打开
+    let conn = if is_memory {
+        Connection::open(p).map_err(|e| e.to_string())?
+    } else {
+        Connection::open(&p).map_err(|e| e.to_string())?
+    };
     let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
-    let _ = conn.execute_batch("PRAGMA journal_mode=WAL;");
+    if !is_memory {
+        let _ = conn.execute_batch("PRAGMA journal_mode=WAL;");
+    }
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS request_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             ts TEXT NOT NULL,
             model TEXT NOT NULL,
+            request_model TEXT,
             provider TEXT NOT NULL,
             channel TEXT NOT NULL,
             status INTEGER NOT NULL,
@@ -43,11 +78,27 @@ fn ensure_ready(root: &std::path::Path) -> Result<(), String> {
             cache_read_tokens INTEGER,
             cache_creation_tokens INTEGER,
             downstream_key TEXT,
-            error TEXT
+            error TEXT,
+            app_type TEXT,
+            session_id TEXT,
+            is_stream INTEGER NOT NULL DEFAULT 1
         );
         CREATE INDEX IF NOT EXISTS idx_request_logs_ts ON request_logs(ts);
-        CREATE INDEX IF NOT EXISTS idx_request_logs_model ON request_logs(model);",
+        CREATE INDEX IF NOT EXISTS idx_request_logs_model ON request_logs(model);
+        CREATE INDEX IF NOT EXISTS idx_request_logs_status ON request_logs(status);
+        CREATE INDEX IF NOT EXISTS idx_request_logs_downstream_key ON request_logs(downstream_key);",
     ).map_err(|e| e.to_string())?;
+    // 迁移：旧库 request_logs 缺 request_model 列（老数据归一为 NULL）
+    let _ = conn.execute(
+        "ALTER TABLE request_logs ADD COLUMN request_model TEXT",
+        [],
+    );
+    // 迁移：旧库缺 app_type/session_id/is_stream
+    let _ = conn.execute("ALTER TABLE request_logs ADD COLUMN app_type TEXT", []);
+    let _ = conn.execute("ALTER TABLE request_logs ADD COLUMN session_id TEXT", []);
+    let _ = conn.execute("ALTER TABLE request_logs ADD COLUMN is_stream INTEGER NOT NULL DEFAULT 1", []);
+    // 日聚合表（学 cc-switch usage_daily_rollups）
+    rollup::init_rollup_table(&conn)?;
     Ok(())
 }
 
@@ -55,6 +106,8 @@ fn ensure_ready(root: &std::path::Path) -> Result<(), String> {
 #[derive(Debug, Clone, Default)]
 pub struct LogEntry {
     pub model: String,
+    /// 客户端请求的模型名（档位名 auto/pro/flash 或别名）；None=与 model 相同
+    pub request_model: Option<String>,
     pub provider: String,
     pub channel: String,
     pub status: u16,
@@ -66,6 +119,12 @@ pub struct LogEntry {
     pub cache_creation_tokens: Option<i64>,
     pub downstream_key: Option<String>,
     pub error: Option<String>,
+    /// 客户端类型（pi/opencode/claude/codex...，从 User-Agent 推断；None=gateway）
+    pub app_type: Option<String>,
+    /// 会话标识（黏性路由用的 session_key；None=无会话）
+    pub session_id: Option<String>,
+    /// 是否流式（SSE）
+    pub is_stream: bool,
 }
 
 /// 记录一条（异步非阻塞，日志失败仅 eprintln 不影响转发）
@@ -80,13 +139,14 @@ pub async fn log_request(root: std::path::PathBuf, entry: LogEntry) {
         let mut inserted = false;
         for _ in 0..5 {
             match conn.execute(
-                "INSERT INTO request_logs (ts, model, provider, channel, status, latency_ms, ttft_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, downstream_key, error)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                params![ts, entry.model, entry.provider, entry.channel, entry.status as i64,
+                "INSERT INTO request_logs (ts, model, request_model, provider, channel, status, latency_ms, ttft_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, downstream_key, error, app_type, session_id, is_stream)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                params![ts, entry.model, entry.request_model, entry.provider, entry.channel, entry.status as i64,
                         entry.latency_ms as i64, entry.ttft_ms as i64,
                         entry.input_tokens, entry.output_tokens,
                         entry.cache_read_tokens, entry.cache_creation_tokens,
-                        entry.downstream_key, entry.error],
+                        entry.downstream_key, entry.error,
+                        entry.app_type, entry.session_id, if entry.is_stream { 1 } else { 0 }],
             ) {
                 Ok(_) => { inserted = true; break; }
                 Err(e) => { last_err = Some(e.to_string()); std::thread::sleep(std::time::Duration::from_millis(50)); }
@@ -108,24 +168,28 @@ pub fn query_recent(root: &std::path::Path, limit: usize) -> Result<Value, Strin
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
     let mut stmt = conn.prepare(
-        "SELECT ts, model, provider, channel, status, latency_ms, ttft_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, downstream_key, error
+        "SELECT ts, model, request_model, provider, channel, status, latency_ms, ttft_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, downstream_key, error, app_type, session_id, is_stream
          FROM request_logs ORDER BY id DESC LIMIT ?1"
     ).map_err(|e| e.to_string())?;
     let rows = stmt.query_map(params![limit as i64], |row| {
         Ok(json!({
             "ts": row.get::<_, String>(0)?,
             "model": row.get::<_, String>(1)?,
-            "provider": row.get::<_, String>(2)?,
-            "channel": row.get::<_, String>(3)?,
-            "status": row.get::<_, i64>(4)?,
-            "latency_ms": row.get::<_, i64>(5)?,
-            "ttft_ms": row.get::<_, i64>(6)?,
-            "input_tokens": row.get::<_, Option<i64>>(7)?,
-            "output_tokens": row.get::<_, Option<i64>>(8)?,
-            "cache_read_tokens": row.get::<_, Option<i64>>(9)?,
-            "cache_creation_tokens": row.get::<_, Option<i64>>(10)?,
-            "downstream_key": row.get::<_, Option<String>>(11)?,
-            "error": row.get::<_, Option<String>>(12)?,
+            "request_model": row.get::<_, Option<String>>(2)?,
+            "provider": row.get::<_, String>(3)?,
+            "channel": row.get::<_, String>(4)?,
+            "status": row.get::<_, i64>(5)?,
+            "latency_ms": row.get::<_, i64>(6)?,
+            "ttft_ms": row.get::<_, i64>(7)?,
+            "input_tokens": row.get::<_, Option<i64>>(8)?,
+            "output_tokens": row.get::<_, Option<i64>>(9)?,
+            "cache_read_tokens": row.get::<_, Option<i64>>(10)?,
+            "cache_creation_tokens": row.get::<_, Option<i64>>(11)?,
+            "downstream_key": row.get::<_, Option<String>>(12)?,
+            "error": row.get::<_, Option<String>>(13)?,
+            "app_type": row.get::<_, Option<String>>(14)?,
+            "session_id": row.get::<_, Option<String>>(15)?,
+            "is_stream": row.get::<_, i64>(16)? != 0,
         }))
     }).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -136,18 +200,35 @@ pub fn query_recent(root: &std::path::Path, limit: usize) -> Result<Value, Strin
 }
 
 /// 当前 UTC 时间 ISO8601（无 chrono 依赖，手拼）
-fn chrono_now_secs_iso() -> String {
+pub(crate) fn chrono_now_secs_iso() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
+    iso_from_epoch_secs(secs as i64)
+}
+
+/// epoch 秒 → ISO8601（UTC，无 chrono 依赖）
+pub(crate) fn iso_from_epoch_secs(secs: i64) -> String {
     // 简单转 ISO（不做时区，UTC）
-    let days = secs / 86400;
-    let rem = secs % 86400;
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
     let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
     // 从 1970-01-01 起算日期（简化，够用）
     let (y, mo, d) = civil_from_days(days as i64);
     format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, mo, d, h, m, s)
+}
+
+/// N 小时前的 ISO8601（UTC），用于 WHERE ts >= cutoff
+pub(crate) fn iso_hours_ago(hours: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    iso_from_epoch_secs(now - hours * 3600)
+}
+
+/// 日志库是否内存形态（monitoring 判空用）
+pub(crate) fn db_path_is_memory(_root: &Path) -> bool {
+    LogStorage::from_env() == LogStorage::Memory
 }
 
 /// 天数 → (年, 月, 日)（Howard Hinnant 算法）
@@ -216,30 +297,18 @@ pub fn query_stats(root: &std::path::Path) -> Result<Value, String> {
 // ==================== 仪表盘聚合（对齐前端 /stats/* 端点）====================
 
 /// 总览：/stats/summary（总请求数/成功/错误率/token/延迟/速度）
+/// 明细 + rollup 合并（旧数据已 rollup 不丢，新数据查明细）
 pub fn query_summary(root: &std::path::Path) -> Result<Value, String> {
     ensure_ready(root)?;
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
-    let v = conn.query_row(
-        "SELECT COUNT(*),
-                COALESCE(SUM(CASE WHEN status < 400 THEN 1 ELSE 0 END),0),
-                COALESCE(SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END),0),
-                COALESCE(SUM(COALESCE(input_tokens,0)),0),
-                COALESCE(SUM(COALESCE(output_tokens,0)),0),
-                COALESCE(SUM(COALESCE(cache_read_tokens,0)),0),
-                COALESCE(SUM(COALESCE(cache_creation_tokens,0)),0),
-                COALESCE(AVG(ttft_ms),0),
-                COALESCE(AVG(latency_ms),0)
-         FROM request_logs",
-        [],
-        |r| Ok((
-            r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?,
-            r.get::<_, i64>(3)?, r.get::<_, i64>(4)?,
-            r.get::<_, i64>(5)?, r.get::<_, i64>(6)?,
-            r.get::<_, f64>(7).unwrap_or(0.0), r.get::<_, f64>(8).unwrap_or(0.0),
-        )),
-    ).map_err(|e| e.to_string())?;
-    let (total, success, errors, in_tok, out_tok, cache_read, cache_creation, avg_ttft, avg_latency) = v;
+    let cutoff = rollup::cutoff_date_now();
+    let (total, success, in_tok, out_tok, cache_read, cache_creation, total_latency) =
+        rollup::query_summary_merged(&conn, &cutoff)?;
+    let errors = total - success;
+    // 平均延迟：明细有 ttft/latency 明细，rollup 只有 total_latency；近似用 total_latency/total
+    let avg_latency = if total > 0 { total_latency as f64 / total as f64 } else { 0.0 };
+    let avg_ttft: f64 = 0.0; // rollup 不存 ttft，明细部分已裁剪；新数据可参考 query_stats
     let success_rate = if total > 0 { success as f64 / total as f64 * 100.0 } else { 0.0 };
     let error_rate = if total > 0 { errors as f64 / total as f64 * 100.0 } else { 0.0 };
     // 输出速度：out_tok / 平均延迟（ms→s）
@@ -345,40 +414,25 @@ pub fn query_trend(root: &std::path::Path, hours: u32) -> Result<Value, String> 
 }
 
 /// 日聚合（近 N 天）：/stats/daily?days=30（对齐前端 DailyPoint）
+/// 明细 + rollup 合并（旧日期从 rollup 读，新日期从明细读）
 pub fn query_daily(root: &std::path::Path, days: u32) -> Result<Value, String> {
     ensure_ready(root)?;
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
-    let mut stmt = conn.prepare(
-        "SELECT substr(ts,1,10) AS day,
-                COUNT(*) AS total,
-                SUM(COALESCE(input_tokens,0)),
-                SUM(COALESCE(output_tokens,0)),
-                SUM(COALESCE(cache_read_tokens,0)),
-                SUM(COALESCE(cache_creation_tokens,0))
-         FROM request_logs
-         WHERE ts >= datetime('now', ?1)
-         GROUP BY day
-         ORDER BY day ASC"
-    ).map_err(|e| e.to_string())?;
-    let since = format!("-{} days", days);
-    let rows = stmt.query_map(params![since], |row| {
-        let in_tok: i64 = row.get(2)?;
-        let out_tok: i64 = row.get(3)?;
-        let cache_read: i64 = row.get(4)?;
-        let cache_creation: i64 = row.get(5)?;
-        Ok(json!({
-            "date": row.get::<_, String>(0)?,
-            "requests": row.get::<_, i64>(1)?,
+    let cutoff = rollup::cutoff_date_now();
+    let rows = rollup::query_daily_merged(&conn, days, &cutoff)?;
+    let mut out = Vec::new();
+    for (date, requests, _succ, in_tok, out_tok, cache_read, cache_creation) in rows {
+        out.push(json!({
+            "date": date,
+            "requests": requests,
             "input_tokens": in_tok,
             "output_tokens": out_tok,
             "cache_read_tokens": cache_read,
             "cache_creation_tokens": cache_creation,
             "total_tokens": in_tok + out_tok + cache_read + cache_creation,
-        }))
-    }).map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    for r in rows { out.push(r.map_err(|e| e.to_string())?); }
+        }));
+    }
     Ok(json!({ "object": "list", "data": out }))
 }
 
@@ -399,11 +453,12 @@ mod tests {
 
     fn entry(model: &str, provider: &str, channel: &str, status: u16, ttft: u64, lat: u64, in_tok: i64, out_tok: i64) -> LogEntry {
         LogEntry {
-            model: model.into(), provider: provider.into(), channel: channel.into(),
+            model: model.into(), request_model: None, provider: provider.into(), channel: channel.into(),
             status, latency_ms: lat, ttft_ms: ttft,
             input_tokens: Some(in_tok), output_tokens: Some(out_tok),
             cache_read_tokens: None, cache_creation_tokens: None,
             downstream_key: None, error: None,
+            app_type: None, session_id: None, is_stream: true,
         }
     }
 

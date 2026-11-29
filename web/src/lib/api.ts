@@ -1,4 +1,4 @@
-import type { StatsSummary, ProviderStat, RequestLog, TrendPoint, DailyPoint } from './types'
+import type { StatsSummary, ProviderStat, RequestLog, TrendPoint, DailyPoint, RuntimeSetting, SystemStatus, StorageStatus, ErrorDistribution, LatencyHistogram } from './types'
 
 const BASE = ''
 
@@ -24,4 +24,14 @@ export const api = {
   getRequestLogs: (limit = 100) => fetchJSON<RequestLog[]>(`/api/logs?limit=${limit}`),
   getTrend: (hours = 24) => fetchJSON<TrendPoint[]>(`/stats/trend?hours=${hours}`),
   getDaily: (days = 371) => fetchJSON<DailyPoint[]>(`/stats/daily?days=${days}`),
+  getSettings: () => fetchJSON<{ ok: boolean; items: RuntimeSetting[] }>('/api/settings'),
+  setSetting: (key: string, value: string) => postJSON<{ ok: boolean; error?: string }>('/api/settings', { key, value }),
+  getSystemStatus: () => fetchJSON<SystemStatus>('/api/system/status'),
+  getStorageStatus: () => fetchJSON<{ ok: boolean; data?: StorageStatus; error?: string }>('/api/storage/status'),
+  getErrors: (hours = 24) => fetchJSON<ErrorDistribution>(`/stats/errors?hours=${hours}`),
+  getLatency: (hours = 24) => fetchJSON<LatencyHistogram>(`/stats/latency?hours=${hours}`),
+  getUpstreamHealth: () => fetchJSON<unknown>('/v1/health/upstream'),
+  reload: () => postJSON<{ ok: boolean; yaml: boolean; settings: boolean; logs: boolean; msg: string }>('/api/reload', {}),
+  exportConfig: () => fetchJSON<unknown>('/api/config/export'),
+  callNode: (payload: unknown) => postJSON<unknown>('/api/nodes/call', payload),
 }

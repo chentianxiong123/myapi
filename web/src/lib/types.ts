@@ -141,6 +141,7 @@ export interface RequestLog {
   timestamp: string
   // 请求信息
   model: string
+  request_model?: string                // 客户端请求的档位名（auto/pro/flash）；实际路由后 model 才是真实上游模型
   provider: string
   app_type: string                     // pi/opencode/claude/codex/...
   key_name: string                      // 用的哪个 key（主密钥/好友名，区分使用者，入库字段）
@@ -163,6 +164,43 @@ export interface RequestLog {
   status_code: number                  // HTTP 状态码
   error: string | null
   is_stream: boolean
+}
+
+// ============ 系统监测（Status 页，全部真数据）============
+export interface SystemStatus {
+  ok: boolean
+  status: string
+  version: Record<string, unknown>
+  uptime_secs: number
+  started_at: string
+  log_storage: string
+  rollup: { retain_days: number; interval_secs: number; max_rows: number }
+}
+export interface StorageStatus {
+  log_db: { path: string; bytes: number; rows: number; rollup_rows: number }
+  runtime_db: { path: string; bytes: number; settings_count: number }
+  retain_days: number
+}
+export interface ErrorDistribution {
+  hours: number
+  buckets: { bucket: string; count: number }[]
+  top_errors: { error: string; count: number }[]
+}
+export interface LatencyHistogram {
+  hours: number
+  buckets: { label: string; count: number }[]
+  total: number
+  avg_ms: number
+  max_ms: number
+}
+
+// 运行时配置（DB settings 表，与 gateway.yaml 分离）
+export interface RuntimeSetting {
+  key: string
+  label: string
+  default: string
+  value: string
+  desc: string
 }
 
 export interface TrendPoint {

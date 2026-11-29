@@ -31,7 +31,7 @@ async fn failing_suppliers_all_fail_returns_502() {
     write_gateway_yaml(dir.path(), &format!("{}/v1", upstream.uri()), channels);
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert!(resp.status().is_server_error(), "全候选失败应透传 5xx（不透传成功）: {}", resp.status());
 }
 
@@ -51,7 +51,7 @@ async fn retry_exhausted_after_max_returns_error() {
     api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert!(resp.status().is_server_error(), "重试耗尽应返回服务端错误（透传上游 500）");
 }
 
@@ -79,7 +79,7 @@ async fn three_provider_failover_chain() {
     write_gateway_yaml(dir.path(), &format!("{}/v1", upstream.uri()), channels);
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK, "3 通道链 failover 应到 ch3 200");
 }
 
@@ -100,7 +100,7 @@ async fn forward_forwards_to_upstream_with_auth_and_model_mapping() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hello"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
 
     // 验证上游收到：Authorization Bearer + 上游真实模型名
@@ -127,7 +127,7 @@ async fn forward_upstream_500_returns_500_and_logs() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     // 单通道：上游 500 → 5xx 触发 failover 但无下一通道 → 502（网关语义：所有通道失败）
     assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
 
@@ -166,7 +166,7 @@ async fn forward_failover_switches_channel_on_failure() {
     let state = S::new(dir.path().to_path_buf());
     // 用对外别名 my-model → 两个通道都能服务，但 ch1 上游 up-bad 会 404
     let payload = json!({"model": "up-bad", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     // ch1 404 → failover 但只有 ch1 服务 up-bad，最终 404/502
     assert!(resp.status() == StatusCode::NOT_FOUND || resp.status() == StatusCode::INTERNAL_SERVER_ERROR);
 }
@@ -195,7 +195,7 @@ async fn logs_failover_records_upstream_status() {
     write_gateway_yaml(dir.path(), &format!("{}/v1", upstream.uri()), channels);
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK, "failover 后应 200");
     let con = rusqlite::Connection::open(dir.path().join("config").join("gateway-logs.db")).unwrap();
     let mut stmt = con.prepare("SELECT model, status FROM request_logs").unwrap();
@@ -212,7 +212,7 @@ async fn forward_no_upstream_reachable_returns_error() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert!(resp.status() == StatusCode::INTERNAL_SERVER_ERROR || resp.status() == StatusCode::BAD_GATEWAY || resp.status() == StatusCode::SERVICE_UNAVAILABLE);
 }
 
@@ -237,7 +237,7 @@ async fn forward_maps_alias_to_upstream_real_name() {
     let state = S::new(dir.path().to_path_buf());
     // 请求用对外别名
     let payload = json!({"model": "my-alias", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
 
     // 上游收到的是真实名 real-model（不是别名）
@@ -263,7 +263,7 @@ async fn forward_streams_sse_passthrough() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "up-model", "stream": true, "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     // body 是流（能 collect 出 SSE 数据）—— 核心断言：上游 SSE body 透传到客户端
     let bytes = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap().to_bytes();
@@ -336,7 +336,7 @@ async fn upstream_5xx_fails_over_to_next_channel() {
     // 连发 4 次：ch1 每次先失败（500），failover 到 ch2 成功 → 整体 200
     // 但 ch1 连续失败 2 次 → 熔断 open → 后续请求不再打 ch1
     for _ in 0..4 {
-        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload.clone(), &state.cache).await;
+        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload.clone(), &state.cache, None).await;
         assert_eq!(resp.status(), StatusCode::OK, "failover 到 ch2 应成功");
     }
 
@@ -375,7 +375,7 @@ async fn forward_embeddings_hits_embeddings_path() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "embed-model", "input": "hello world"});
-    let resp = gateway::forward_embeddings(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_embeddings(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
 
     // 上游收到 embeddings 路径 + input
@@ -402,7 +402,7 @@ async fn forward_passes_through_upstream_headers() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     // 透传上游关键 header
     assert_eq!(resp.headers().get("x-request-id").and_then(|v| v.to_str().ok()), Some("req-123"));
@@ -425,7 +425,7 @@ async fn fatal_4xx_passes_through_without_failover() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     // 401 致命错误直接透传（不换成 502）
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(upstream.received_requests().await.unwrap().len(), 1, "致命 4xx 不 failover");
@@ -452,7 +452,7 @@ async fn retryable_5xx_backs_off_then_fails_over() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     // 500 可重试 → 退避后 failover 到 ch2 → 整体 200
     assert_eq!(resp.status(), StatusCode::OK);
     // ch1(500) 至少被试 1 次
@@ -505,7 +505,7 @@ async fn channel_retry_override_makes_500_fatal() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     // ch1 的 500 被配成致命 → 直接透传 500（不 failover 到 ch2）
     assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR, "通道把 500 配成致命应透传");
     // ch1(m1) 只被调 1 次（致命不 failover）
@@ -538,7 +538,7 @@ async fn global_retry_default_5xx_fails_over() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     // 全局默认 500 可重试 → failover 到 ch2 → 200
     assert_eq!(resp.status(), StatusCode::OK, "全局默认 500 可重试应 failover");
 }

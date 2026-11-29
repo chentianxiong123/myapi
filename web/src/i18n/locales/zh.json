@@ -12,7 +12,8 @@
     "tokens": "密钥",
     "chat": "在线测试",
     "proxypools": "代理池",
-    "mcp": "MCP 接口"
+    "mcp": "MCP 接口",
+    "status": "系统监测"
   },
   "dashboard": {
     "title": "仪表盘",

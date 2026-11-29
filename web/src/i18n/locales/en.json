@@ -11,7 +11,8 @@
     "deploy": "Deploy",
     "tokens": "Tokens",
     "chat": "Test",
-    "proxypools": "Proxy"
+    "proxypools": "Proxy",
+    "status": "Status"
   },
   "dashboard": {
     "title": "Dashboard",

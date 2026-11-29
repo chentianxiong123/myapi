@@ -40,7 +40,7 @@ async fn concurrent_100_requests_all_ok() {
         let (root, health, pins, rates, cache) = (state.root.clone(), state.health.clone(), state.pins.clone(), state.rates.clone(), state.cache.clone());
         handles.push(tokio::spawn(async move {
             let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
-            gateway::forward_chat(&root, &health, &pins, &rates, None, payload, &cache).await.status()
+            gateway::forward_chat(&root, &health, &pins, &rates, None, payload, &cache, None).await.status()
         }));
     }
     for h in handles { assert_eq!(h.await.unwrap(), StatusCode::OK); }
@@ -71,7 +71,7 @@ async fn concurrent_stream_50_all_ok() {
         let (root, health, pins, rates, cache) = (state.root.clone(), state.health.clone(), state.pins.clone(), state.rates.clone(), state.cache.clone());
         handles.push(tokio::spawn(async move {
             let payload = json!({"model": "up-model", "stream": true, "messages": [{"role": "user", "content": "hi"}]});
-            let resp = gateway::forward_chat(&root, &health, &pins, &rates, None, payload, &cache).await;
+            let resp = gateway::forward_chat(&root, &health, &pins, &rates, None, payload, &cache, None).await;
             let st = resp.status();
             let _ = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap();
             st
@@ -96,7 +96,7 @@ async fn sequential_100_stress() {
     let state = S::new(dir.path().to_path_buf());
     for _ in 0..100 {
         let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
-        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
         assert_eq!(resp.status(), StatusCode::OK);
     }
     let con = rusqlite::Connection::open(dir.path().join("config").join("gateway-logs.db")).unwrap();
@@ -120,7 +120,7 @@ async fn long_conversation_1000_messages() {
         msgs.push(json!({"role": if i % 2 == 0 {"user"} else {"assistant"}, "content": format!("第{}轮消息", i)}));
     }
     let payload = json!({"model": "up-model", "messages": msgs});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let reqs = upstream.received_requests().await.unwrap();
     let v: Value = serde_json::from_slice(&reqs[0].body).unwrap();
@@ -146,7 +146,7 @@ async fn concurrent_50_requests_all_ok() {
         let (root, health, pins, rates, cache) = (state.root.clone(), state.health.clone(), state.pins.clone(), state.rates.clone(), state.cache.clone());
         handles.push(tokio::spawn(async move {
             let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
-            gateway::forward_chat(&root, &health, &pins, &rates, None, payload, &cache).await.status()
+            gateway::forward_chat(&root, &health, &pins, &rates, None, payload, &cache, None).await.status()
         }));
     }
     for h in handles { assert_eq!(h.await.unwrap(), StatusCode::OK); }
@@ -180,7 +180,7 @@ async fn concurrent_failover_stable() {
         let (root, health, pins, rates, cache) = (state.root.clone(), state.health.clone(), state.pins.clone(), state.rates.clone(), state.cache.clone());
         handles.push(tokio::spawn(async move {
             let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-            gateway::forward_chat(&root, &health, &pins, &rates, None, payload, &cache).await.status()
+            gateway::forward_chat(&root, &health, &pins, &rates, None, payload, &cache, None).await.status()
         }));
     }
     for h in handles { assert_eq!(h.await.unwrap(), StatusCode::OK, "并发 failover 应全 200"); }
@@ -199,7 +199,7 @@ async fn boundary_empty_and_large_payload() {
     let state = S::new(dir.path().to_path_buf());
     // 空 content
     let payload1 = json!({"model": "up-model", "messages": [{"role": "user", "content": ""}]});
-    let r1 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload1, &state.cache).await;
+    let r1 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload1, &state.cache, None).await;
     assert_eq!(r1.status(), StatusCode::OK);
     // 大 payload（500 条消息）
     let mut msgs = Vec::new();
@@ -207,6 +207,6 @@ async fn boundary_empty_and_large_payload() {
         msgs.push(json!({"role": if i % 2 == 0 {"user"} else {"assistant"}, "content": format!("消息 {}", i)}));
     }
     let payload2 = json!({"model": "up-model", "messages": msgs});
-    let r2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload2, &state.cache).await;
+    let r2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload2, &state.cache, None).await;
     assert_eq!(r2.status(), StatusCode::OK);
 }

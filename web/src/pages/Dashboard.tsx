@@ -15,6 +15,7 @@ export default function Dashboard() {
   const [trend, setTrend] = useState<TrendPoint[]>([])
   const [daily, setDaily] = useState<DailyPoint[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [range, setRange] = useState<RangeSelection>({ preset: '7d' })
   const [tab, setTab] = useState<Tab>('providers')
 
@@ -22,39 +23,16 @@ export default function Dashboard() {
 
   async function load() {
     setLoading(true)
+    setError(null)
     try {
       const [s, p, t, d] = await Promise.all([
         api.getStats(), api.getProviderStats(), api.getTrend(24), api.getDaily(371),
       ])
       setStats(s); setProviders(p); setTrend(t); setDaily(d)
-    } catch {
-      const ti = 1245000, to = 456000, tcr = 890000, tcc = 123000, tr = 1234, sc = 1205
-      setStats({
-        total_requests: tr, success_count: sc, success_rate: sc / tr,
-        error_count: tr - sc, error_rate: (tr - sc) / tr,
-        total_input_tokens: ti, total_output_tokens: to,
-        total_cache_creation_tokens: tcc, total_cache_read_tokens: tcr,
-        real_total_tokens: ti + to + tcc + tcr,
-        cache_hit_rate: tcr / (ti + tcc + tcr),
-        avg_ttft_ms: 245, avg_latency_ms: 890, avg_speed_tps: 45,
-        active_providers: 2, total_providers: 3,
-      })
-      setProviders([
-        { name: 'SenseNova', base_url: '', status: 'healthy', total_requests: 800, avg_ttft_ms: 180, error_rate: 0.01, weight: 8, total_input_tokens: 800000, total_output_tokens: 300000, total_cache_read_tokens: 600000, total_cache_creation_tokens: 80000, cache_hit_rate: 0.72 },
-        { name: 'pie-xian', base_url: '', status: 'healthy', total_requests: 400, avg_ttft_ms: 320, error_rate: 0.03, weight: 2, total_input_tokens: 400000, total_output_tokens: 150000, total_cache_read_tokens: 250000, total_cache_creation_tokens: 40000, cache_hit_rate: 0.65 },
-        { name: 'iamhc', base_url: '', status: 'cooldown', total_requests: 34, avg_ttft_ms: 0, error_rate: 1.0, weight: 0, total_input_tokens: 45000, total_output_tokens: 6000, total_cache_read_tokens: 40000, total_cache_creation_tokens: 3000, cache_hit_rate: 0.89 },
-      ])
-      setTrend(Array.from({ length: 24 }, (_, i) => ({
-        time: `${String(i).padStart(2, '0')}:00`,
-        requests: Math.floor(Math.random() * 50) + 10,
-        avg_ttft_ms: Math.floor(Math.random() * 200) + 150,
-        errors: Math.floor(Math.random() * 3),
-        input_tokens: Math.floor(Math.random() * 50000) + 10000,
-        output_tokens: Math.floor(Math.random() * 20000) + 5000,
-        cache_read_tokens: Math.floor(Math.random() * 40000) + 8000,
-      })))
-      // 模型统计（从 providers 聚合）
-      setDaily([])
+    } catch (e) {
+      // 不伪造数据：失败时清空 + 记错误，让用户看到真实状态
+      setStats(null); setProviders([]); setTrend([]); setDaily([])
+      setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
@@ -70,6 +48,15 @@ export default function Dashboard() {
       <div className="flex items-center justify-between">
         <DateRangePicker selection={range} onChange={setRange} />
       </div>
+      {error && (
+        <div className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/30 dark:text-red-300">
+          <div>
+            <div className="font-medium">统计数据加载失败</div>
+            <div className="text-xs opacity-80">{error}</div>
+            <div className="mt-1 text-xs opacity-60">请确认 myapi 网关在运行，且已产生请求日志。</div>
+          </div>
+        </div>
+      )}
       <StatsHero stats={stats} loading={loading} />
       {range.preset === 'all' ? (
         <Heatmap data={daily.map(d => ({ date: d.date, requests: d.requests, tokens: d.total_tokens }))} loading={loading} />

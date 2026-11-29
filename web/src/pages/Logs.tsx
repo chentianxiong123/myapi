@@ -8,10 +8,47 @@ import {
   STATUS_CODE_OPTIONS, type RequestLogColumnId,
 } from '@/lib/requestLogColumns'
 
+/** 后端 /api/logs 行（gateway_logs::query_recent 返回）→ 前端 RequestLog 适配。
+ * 后端缺的字段（app_type/session_id/key_name/is_stream/duration_s/output_speed_tps）
+ * 给合理默认，不伪造数据。 */
+function adaptLog(row: any, i: number): RequestLog {
+  const inTok = row.input_tokens ?? 0
+  const outTok = row.output_tokens ?? 0
+  const cacheRead = row.cache_read_tokens ?? 0
+  const cacheCreation = row.cache_creation_tokens ?? 0
+  const latencyMs = row.latency_ms ?? 0
+  const durationS = latencyMs / 1000
+  return {
+    id: row.id ?? `log-${i}`,
+    timestamp: row.ts ?? '',
+    model: row.model ?? '',
+    request_model: row.request_model ?? undefined,
+    provider: row.provider ?? '',
+    app_type: row.app_type ?? 'gateway',
+    key_name: row.downstream_key ?? '主密钥',
+    session_id: row.session_id ?? '',
+    input_tokens: inTok,
+    fresh_input_tokens: inTok,
+    output_tokens: outTok,
+    cache_read_tokens: cacheRead,
+    cache_creation_tokens: cacheCreation,
+    cache_hit_rate: inTok + cacheRead > 0 ? cacheRead / (inTok + cacheRead) : 0,
+    real_total_tokens: inTok + outTok + cacheRead + cacheCreation,
+    ttft_ms: row.ttft_ms ?? 0,
+    latency_ms: latencyMs,
+    duration_s: durationS,
+    output_speed_tps: durationS > 0 ? outTok / durationS : 0,
+    status_code: row.status ?? 0,
+    error: row.error ?? null,
+    is_stream: row.is_stream ?? true,
+  }
+}
+
 export default function Logs() {
   const [logs, setLogs] = useState<RequestLog[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [filterModel, setFilterModel] = useState('')
   const [filterProvider, setFilterProvider] = useState('')
   const [filterError, setFilterError] = useState<'all' | 'error' | 'success'>('all')
@@ -28,12 +65,18 @@ export default function Logs() {
 
   async function loadLogs() {
     setRefreshing(true)
+    setError(null)
     try {
       const res = await fetch(`/api/logs?limit=${limit}`)
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
       const data = await res.json()
-      setLogs(data.logs || [])
-    } catch {
-      setLogs(generateMockLogs(limit))
+      if (data.error) throw new Error(data.error.message || '后端错误')
+      const rows: any[] = data.logs ?? []
+      setLogs(rows.map(adaptLog))
+    } catch (e) {
+      // 不伪造数据：失败时清空 + 记错误，让用户看到真实状态
+      setLogs([])
+      setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -98,6 +141,18 @@ export default function Logs() {
           </button>
         </div>
       </div>
+
+      {/* 错误横幅：后端不可达/出错时显示，不伪造数据 */}
+      {error && (
+        <div className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/30 dark:text-red-300">
+          <X className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <div className="font-medium">日志加载失败</div>
+            <div className="text-xs opacity-80">{error}</div>
+            <div className="mt-1 text-xs opacity-60">请确认 myapi 网关在运行，且已产生请求日志。</div>
+          </div>
+        </div>
+      )}
 
       {/* 筛选栏（学 new-api 通用日志 + cc-switch 状态码/列选择） */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
@@ -211,44 +266,4 @@ export default function Logs() {
       </div>
     </div>
   )
-}
-
-function generateMockLogs(count: number): RequestLog[] {
-  const models = ['deepseek-v4-flash', 'agnes-3.0-flash', 'glm-5.3', 'kimi-k3.1-pro', 'gemini-3.5-flash-lite', 'grok-4.7', 'hy4', 'auto']
-  const providers = ['SenseNova', 'pie-xian', 'iamhc', 'agnes']
-  const apps = ['pi', 'opencode', 'claude', 'codex']
-  const errors = [null, null, null, null, null, 'timeout', null, null, '502 Bad Gateway', null, null, null]
-
-  return Array.from({ length: count }, (_, i) => {
-    const error = errors[i % errors.length]
-    const input_tokens = Math.floor(Math.random() * 3000) + 100
-    const cache_read = Math.floor(Math.random() * 2000)
-    const cache_creation = Math.floor(Math.random() * 500)
-    const output_tokens = Math.floor(Math.random() * 800) + 50
-    const latency = Math.floor(Math.random() * 2000) + 500
-    const duration = latency / 1000
-    return {
-      id: `req-${i}`,
-      timestamp: new Date(Date.now() - i * 45000).toISOString(),
-      model: models[i % models.length],
-      provider: providers[i % providers.length],
-      app_type: apps[i % apps.length],
-      key_name: i % 4 === 0 ? '好友:老张' : '主密钥',
-      session_id: `session-${Math.floor(i / 3)}`,
-      input_tokens,
-      fresh_input_tokens: input_tokens - cache_read,
-      output_tokens,
-      cache_read_tokens: cache_read,
-      cache_creation_tokens: cache_creation,
-      cache_hit_rate: (cache_read / (input_tokens + cache_creation)) || 0,
-      real_total_tokens: input_tokens + output_tokens + cache_creation + cache_read,
-      ttft_ms: error ? 0 : Math.floor(Math.random() * 300) + 100,
-      latency_ms: latency,
-      duration_s: duration,
-      output_speed_tps: output_tokens / duration,
-      status_code: error ? [400, 401, 429, 500][i % 4] : 200,
-      error,
-      is_stream: true,
-    }
-  })
 }

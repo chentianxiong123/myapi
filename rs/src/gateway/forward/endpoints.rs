@@ -45,7 +45,7 @@ pub async fn test_channel(
         "stream": false,
     });
     let policy = resolve_retry_policy(&config.retry, channel.retry.as_ref());
-    match forward_one(root, &config, &health, &sel, &model, &payload, "/chat/completions", None, &policy).await {
+    match forward_one(root, &config, &health, &sel, &model, &payload, "/chat/completions", None, &policy, None, None).await {
         Ok(resp) => {
             let status = resp.status().as_u16();
             let bytes = http_body_util::BodyExt::collect(resp.into_body()).await
@@ -82,8 +82,9 @@ pub async fn forward_chat(
     auth_header: Option<&str>,
     payload: serde_json::Value,
     cache: &ResponseCacheStore,
+    app_type: Option<&str>,
 ) -> axum::response::Response {
-    forward_generic(root, health, pins, rates, auth_header, payload, "/chat/completions", cache).await
+    forward_generic(root, health, pins, rates, auth_header, payload, "/chat/completions", cache, app_type).await
 }
 
 /// embeddings 端点（复用路由+failover，走 /embeddings，无流式）
@@ -95,11 +96,12 @@ pub async fn forward_embeddings(
     auth_header: Option<&str>,
     payload: serde_json::Value,
     cache: &ResponseCacheStore,
+    app_type: Option<&str>,
 ) -> axum::response::Response {
     // embeddings 不流式，强制去掉 stream 标记
     let mut p = payload;
     if let Some(obj) = p.as_object_mut() {
         obj.remove("stream");
     }
-    forward_generic(root, health, pins, rates, auth_header, p, "/embeddings", cache).await
+    forward_generic(root, health, pins, rates, auth_header, p, "/embeddings", cache, app_type).await
 }

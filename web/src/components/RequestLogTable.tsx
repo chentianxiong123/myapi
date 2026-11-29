@@ -86,6 +86,7 @@ const COLUMN_LABELS: Record<RequestLogColumnId, string> = {
   key_name: '使用者',
   provider: 'Provider',
   model: '模型',
+  request_model: '请求档位',
   stream: '流',
   input: '输入',
   output: '输出',
@@ -145,8 +146,24 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
             <Layers className="h-3.5 w-3.5 text-blue-500" />
             <span className="font-mono text-xs">{log.model}</span>
           </div>
-          <div className="mt-0.5 text-[10px] text-gray-400">会话 {log.session_id.slice(0, 10)}</div>
+          {log.request_model && log.request_model !== log.model && (
+            <div className="mt-0.5 text-[10px] text-gray-400">请求 {log.request_model}</div>
+          )}
+          {log.session_id && (
+            <div className="mt-0.5 text-[10px] text-gray-400">会话 {log.session_id.slice(0, 10)}</div>
+          )}
         </div>
+      )
+    case 'request_model':
+      return (
+        <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+          log.request_model === 'auto' ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30'
+          : log.request_model === 'pro' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30'
+          : log.request_model === 'flash' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30'
+          : 'bg-gray-100 text-gray-500 dark:bg-gray-700'
+        }`}>
+          {log.request_model || '—'}
+        </span>
       )
     case 'stream':
       return (

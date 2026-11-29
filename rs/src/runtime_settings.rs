@@ -1,0 +1,157 @@
+//! 运行时配置存储（学 sub2api settings 表 + SettingService 安全默认）
+//!
+//! 分层：
+//!   - gateway.yaml（YAML）= 启动必需基础设施（provider/key/路由），不进 DB
+//!   - runtime.db settings 表 = 运行时可调旋钮（保留天数/rollup 间隔等）
+//!
+//! 设计原则（抄 sub2api）：
+//!   - 独立持久 db（不跟日志 memory 模式联动，重启不丢运行时参数）
+//!   - 每个 getter 带安全默认：设置缺失/DB 出错 → 返回默认值，不影响启动
+//!   - key-value + updated_at，前端可读写
+
+use rusqlite::{params, Connection};
+use std::path::{Path, PathBuf};
+
+/// 运行时参数 db 路径（独立持久，<root>/config/runtime.db）
+pub fn settings_db_path(root: &Path) -> PathBuf {
+    std::env::var("MYAPI_RUNTIME_DB").map(PathBuf::from).unwrap_or_else(|_| {
+        root.join("config").join("runtime.db")
+    })
+}
+
+/// 建 settings 表（幂等，启动时调）
+pub fn init_table(root: &Path) -> Result<(), String> {
+    let p = settings_db_path(root);
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let conn = Connection::open(&p).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT ''
+        );",
+    ).map_err(|e| e.to_string())
+}
+
+/// 读单个设置（不存在返回 None）
+pub fn get(root: &Path, key: &str) -> Option<String> {
+    let conn = Connection::open(settings_db_path(root)).ok()?;
+    conn.query_row(
+        "SELECT value FROM settings WHERE key = ?1",
+        params![key], |r| r.get::<_, String>(0),
+    ).ok()
+}
+
+/// 读设置，缺失/出错返回默认值（安全默认，抄 sub2api IsXxxEnabled）
+pub fn get_or(root: &Path, key: &str, default: &str) -> String {
+    get(root, key).unwrap_or_else(|| default.to_string())
+}
+
+/// 写设置（upsert，updated_at 用当前 UTC 秒 ISO）
+pub fn set(root: &Path, key: &str, value: &str) -> Result<(), String> {
+    let p = settings_db_path(root);
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let conn = Connection::open(&p).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    let now = crate::gateway_logs::chrono_now_secs_iso();
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        params![key, value, now],
+    ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// 列出全部设置（前端 Config 页展示）
+pub fn list(root: &Path) -> Result<Vec<(String, String, String)>, String> {
+    let p = settings_db_path(root);
+    if !p.exists() { return Ok(vec![]); }
+    let conn = Connection::open(&p).map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare(
+        "SELECT key, value, updated_at FROM settings ORDER BY key",
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+    }).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for r in rows { out.push(r.map_err(|e| e.to_string())?); }
+    Ok(out)
+}
+
+// ==================== 运行时参数 key + 默认值（单一真相源）====================
+
+/// 日志明细保留天数（超期 rollup 到日聚合后删明细）
+pub const KEY_LOG_RETENTION_DAYS: &str = "log_retention_days";
+pub const DEFAULT_LOG_RETENTION_DAYS: &str = "30";
+
+/// 周期 rollup 间隔秒（0=禁用周期，仅启动时跑）
+pub const KEY_ROLLUP_INTERVAL_SECS: &str = "log_rollup_interval_secs";
+pub const DEFAULT_ROLLUP_INTERVAL_SECS: &str = "3600";
+
+/// 单次 rollup 最大处理行数（0=不限）
+pub const KEY_LOG_MAX_ROWS: &str = "log_max_rows";
+pub const DEFAULT_LOG_MAX_ROWS: &str = "50000";
+
+/// 参数元数据（前端展示：key / 标签 / 默认值 / 说明）
+pub fn metadata() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+    vec![
+        (KEY_LOG_RETENTION_DAYS, "日志保留天数", DEFAULT_LOG_RETENTION_DAYS, "超期明细聚合到日表后删除，0=不裁剪"),
+        (KEY_ROLLUP_INTERVAL_SECS, "聚合间隔(秒)", DEFAULT_ROLLUP_INTERVAL_SECS, "周期 rollup 间隔，0=禁用周期任务"),
+        (KEY_LOG_MAX_ROWS, "单次处理上限", DEFAULT_LOG_MAX_ROWS, "单次 rollup 最大行数，0=不限"),
+    ]
+}
+
+/// 读整数参数（带安全默认）
+pub fn get_i64(root: &Path, key: &str, default: i64) -> i64 {
+    get(root, key).and_then(|s| s.parse::<i64>().ok()).unwrap_or(default)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn temp_root() -> (TempDir, PathBuf) {
+        let d = TempDir::new().unwrap();
+        let root = d.path().to_path_buf();
+        init_table(&root).unwrap();
+        (d, root)
+    }
+
+    #[test]
+    fn set_get_roundtrip() {
+        let (_d, root) = temp_root();
+        assert!(get(&root, KEY_LOG_RETENTION_DAYS).is_none());
+        set(&root, KEY_LOG_RETENTION_DAYS, "7").unwrap();
+        assert_eq!(get(&root, KEY_LOG_RETENTION_DAYS).as_deref(), Some("7"));
+    }
+
+    #[test]
+    fn get_or_safe_default() {
+        let (_d, root) = temp_root();
+        assert_eq!(get_or(&root, "missing", "fallback"), "fallback");
+    }
+
+    #[test]
+    fn upsert_updates_value() {
+        let (_d, root) = temp_root();
+        set(&root, KEY_ROLLUP_INTERVAL_SECS, "3600").unwrap();
+        set(&root, KEY_ROLLUP_INTERVAL_SECS, "600").unwrap();
+        assert_eq!(get(&root, KEY_ROLLUP_INTERVAL_SECS).as_deref(), Some("600"));
+        let all = list(&root).unwrap();
+        assert_eq!(all.len(), 1);
+    }
+
+    #[test]
+    fn get_i64_parses_and_defaults() {
+        let (_d, root) = temp_root();
+        set(&root, KEY_LOG_MAX_ROWS, "12345").unwrap();
+        assert_eq!(get_i64(&root, KEY_LOG_MAX_ROWS, 50000), 12345);
+        assert_eq!(get_i64(&root, "missing", 42), 42);
+    }
+}

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Save, RotateCcw, Plus, Trash2 } from 'lucide-react'
-import { postJSON } from '@/lib/api'
+import { postJSON, api } from '@/lib/api'
 import { toast } from '@/components/Toast'
 import StatusBar from '@/components/StatusBar'
+import type { RuntimeSetting } from '@/lib/types'
 
 interface Model {
   name: string
@@ -190,6 +191,9 @@ export default function Config() {
         </div>
       </div>
 
+      {/* 运行时配置（DB settings，与 YAML 分离；学 sub2api 双层） */}
+      <RuntimeSettings />
+
       {/* 操作按钮 */}
       <div className="flex gap-2">
         <button
@@ -210,6 +214,76 @@ export default function Config() {
       </div>
 
       <StatusBar busy={busy} />
+    </div>
+  )
+}
+
+/** 运行时配置分区（DB settings，改完重启网关生效）。
+ * 与上面的 YAML 网关配置分离：YAML=启动必需，DB=运行时旋钮。 */
+function RuntimeSettings() {
+  const [items, setItems] = useState<RuntimeSetting[]>([])
+  const [edits, setEdits] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => { load() }, [])
+
+  async function load() {
+    try {
+      const data = await api.getSettings()
+      setItems(data.items || [])
+      setEdits({})
+    } catch {
+      setItems([])
+    }
+  }
+
+  async function saveOne(key: string) {
+    const value = edits[key]
+    if (value === undefined) return
+    setSaving(true)
+    try {
+      const res = await api.setSetting(key, value)
+      if (!res.ok) throw new Error(res.error || '保存失败')
+      toast('已保存，重启网关后生效')
+      await load()
+    } catch (e) {
+      toast('保存失败：' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
+      <div className="mb-1 flex items-center gap-2">
+        <h3 className="text-sm font-semibold">运行时参数</h3>
+        <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">DB</span>
+      </div>
+      <p className="mb-4 text-xs text-gray-400">存于 runtime.db，与 gateway.yaml 分离；改完重启网关生效。留空=用默认值。</p>
+      <div className="space-y-3">
+        {items.map(it => (
+          <div key={it.key} className="flex items-end gap-2">
+            <div className="w-40 shrink-0">
+              <label className="mb-1 block text-xs text-gray-500">{it.label}</label>
+              <div className="font-mono text-[10px] text-gray-400">{it.key}</div>
+            </div>
+            <input
+              value={edits[it.key] ?? it.value}
+              onChange={e => setEdits(prev => ({ ...prev, [it.key]: e.target.value }))}
+              className="w-32 rounded border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700"
+            />
+            <button
+              onClick={() => saveOne(it.key)}
+              disabled={saving || (edits[it.key] ?? it.value) === it.value}
+              className="rounded-lg border border-gray-300 px-3 py-1 text-xs hover:bg-gray-50 disabled:opacity-40 dark:border-gray-600 dark:hover:bg-gray-700"
+            >
+              保存
+            </button>
+            <span className="text-xs text-gray-400">{it.desc}</span>
+          </div>
+        ))}
+        {items.length === 0 && <div className="text-xs text-gray-400">未加载到运行时参数（网关可能未启动）</div>}
+      </div>
     </div>
   )
 }

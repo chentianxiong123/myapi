@@ -3,12 +3,13 @@ import { useTranslation } from 'react-i18next'
 import {
   LayoutDashboard, List, ScrollText, Settings, Server,
   Play, Sun, Moon, Languages, ChevronsLeft, ChevronsRight, Layers, Network, KeyRound, MessageSquare, Globe, Plug, Shuffle,
-  Menu, X,
+  Menu, X, Activity,
 } from 'lucide-react'
 import { useTheme } from '@/contexts/ThemeContext'
 
 const navItems = [
   { id: 'dashboard', label: 'nav.dashboard', icon: LayoutDashboard },
+  { id: 'status', label: 'nav.status', icon: Activity },
   { id: 'tokens', label: 'nav.tokens', icon: KeyRound },
   { id: 'models', label: 'nav.models', icon: List },
   { id: 'providers', label: 'nav.providers', icon: Server },

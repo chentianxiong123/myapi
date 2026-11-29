@@ -12,6 +12,7 @@ import Sync from './pages/Sync'
 import Tokens from './pages/Tokens'
 import Deploy from './pages/Deploy'
 import SettingsPage from './pages/Settings'
+import Status from './pages/Status'
 import Sidebar from './components/Sidebar'
 import Toast from './components/Toast'
 
@@ -24,6 +25,7 @@ export default function App() {
       <main className="flex-1 overflow-y-auto p-4 pt-16 md:p-6 md:pt-6">
         <Toast />
         {tab === 'dashboard' && <Dashboard />}
+        {tab === 'status' && <Status />}
         {tab === 'models' && <Models />}
         {tab === 'tokens' && <Tokens />}
         {tab === 'providers' && <Providers />}
