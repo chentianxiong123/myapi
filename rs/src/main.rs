@@ -111,10 +111,9 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
                 "msg": "配置校验完成（CLI 不重启进程；Web 面板 /api/reload 同效）"})
         }
         else if cmd == "selftest-memory" {
-            // 内存模式自检（独立进程，env 在开连接前设置，避免并行竞争）
-            // 用法：MYAPI_LOG_STORAGE=memory myapi selftest-memory
+            // 内存模式全链路自检（独立进程，env 在开连接前设置，避免并行竞争）
+            // 用法：myapi selftest-memory（内部强制 MYAPI_LOG_STORAGE=memory）
             unsafe { std::env::set_var("MYAPI_LOG_STORAGE", "memory"); }
-            // 全新临时目录：避免历史 file 模式遗留 db 干扰 no_disk 判定
             let tmp_root = std::env::temp_dir().join(format!("myapi-mem-selftest-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&tmp_root);
             std::fs::create_dir_all(&tmp_root).expect("tempdir 失败");
@@ -122,32 +121,84 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
             let storage = gateway_logs::LogStorage::from_env();
             let db_path = gateway_logs::db_path(&r);
             let init = gateway_logs::init_table(&r);
-            let e = gateway_logs::LogEntry {
-                model: "mem-test-model".into(), request_model: None,
+
+            // 1) 写 3 行：2 条成功 + 1 条失败，覆盖 status/error 分布
+            let mk = |model: &str, status: u16, err: Option<&str>, in_tok: i64| gateway_logs::LogEntry {
+                model: model.into(), request_model: None,
                 provider: "mem-test".into(), channel: "mem-ch".into(),
-                status: 200, latency_ms: 42, ttft_ms: 12,
-                input_tokens: Some(10), output_tokens: Some(5),
+                status, latency_ms: 42, ttft_ms: 12,
+                input_tokens: Some(in_tok), output_tokens: Some(5),
                 cache_read_tokens: None, cache_creation_tokens: None,
-                downstream_key: None, error: None,
+                downstream_key: None, error: err.map(|s| s.to_string()),
                 app_type: Some("selftest".into()), session_id: None, is_stream: false,
             };
-            gateway_logs::log_request(r.clone(), e).await;
+            gateway_logs::log_request(r.clone(), mk("mem-model-ok", 200, None, 10)).await;
+            gateway_logs::log_request(r.clone(), mk("mem-model-err", 500, Some("mock upstream 500"), 10)).await;
+            gateway_logs::log_request(r.clone(), mk("mem-model-ok", 200, None, 20)).await;
+
+            // 2) 明细查询跨连接一致性
             let recent = gateway_logs::query_recent(&r, 10).unwrap_or_default();
             let n = recent.get("data").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
-            let found = recent.to_string().contains("mem-test-model");
-            // 磁盘上不应产生 gateway-logs.db 文件（内存模式）
+            let found_ok = recent.to_string().contains("mem-model-ok");
+            let found_err = recent.to_string().contains("mock upstream 500");
+
+            // 3) 聚合查询（merge 明细 + 日表，不双计）
+            let summary = gateway_logs::query_summary(&r).unwrap_or_default();
+            let daily = gateway_logs::query_daily(&r, 7).unwrap_or_default();
+            let summary_ok = !summary.get("error").is_some();
+            let daily_ok = !daily.get("error").is_some();
+
+            // 4) 插一条 3 天前的旧日志（模拟超期明细），再 rollup 裁剪
+            //    用独立连接插入，顺便验证内存库跨连接可见
+            {
+                let old_ts = gateway_logs::iso_from_epoch_secs(
+                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64 - 3 * 86400);
+                let c = rusqlite::Connection::open(&db_path).expect("内存库旧行连接失败");
+                c.execute(
+                    "INSERT INTO request_logs (ts, model, request_model, provider, channel, status, latency_ms, ttft_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, downstream_key, error, app_type, session_id, is_stream)
+                     VALUES (?1,'mem-old',NULL,'mem-test','mem-ch',200,10,5,1,1,NULL,NULL,NULL,NULL,'selftest',NULL,0)",
+                    rusqlite::params![old_ts],
+                ).expect("插入旧行失败");
+            }
+            let cfg = gateway_logs::RollupConfig { retain_days: 1, max_rows: 50000, interval_secs: 0 };
+            let pruned = gateway_logs::rollup_and_prune(&r, &cfg).unwrap_or(0);
+            let after_rollup = gateway_logs::query_recent(&r, 10).unwrap_or_default();
+            let n_after = after_rollup.get("data").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
+            let summary_after = gateway_logs::query_summary(&r).unwrap_or_default();
+            let rollup_rows: i64 = {
+                let c = rusqlite::Connection::open(&db_path).expect("rollup 查询连接失败");
+                c.query_row("SELECT COUNT(*) FROM usage_daily_rollups", [], |r| r.get(0)).unwrap_or(0)
+            };
+
+            // 5) 新增一行验证裁剪后仍可写（锚点连接保持库存活）
+            gateway_logs::log_request(r.clone(), mk("mem-after-rollup", 200, None, 5)).await;
+            let after_new = gateway_logs::query_recent(&r, 10).unwrap_or_default();
+            let new_found = after_new.to_string().contains("mem-after-rollup");
+
+            // 6) 磁盘上不应产生 gateway-logs.db 文件（内存模式）
             let disk_file = r.join("config").join("gateway-logs.db");
             let no_disk = !disk_file.exists();
             let _ = std::fs::remove_dir_all(&tmp_root);
+
+            let all_ok = storage == gateway_logs::LogStorage::Memory && init.is_ok()
+                && n == 3 && found_ok && found_err && summary_ok && daily_ok
+                && pruned >= 1 && n_after == 3 && rollup_rows >= 1 && new_found && no_disk;
             serde_json::json!({
-                "ok": storage == gateway_logs::LogStorage::Memory && init.is_ok() && found && no_disk,
+                "ok": all_ok,
                 "storage": format!("{:?}", storage),
                 "db_path": db_path.to_string_lossy().to_string(),
                 "init_ok": init.is_ok(),
+                "rows_written": 4,
                 "rows_recent": n,
-                "found_written_row": found,
+                "found_ok_and_error": found_ok && found_err,
+                "summary_ok": summary_ok,
+                "daily_ok": daily_ok,
+                "rollup_pruned": pruned,
+                "rollup_daily_rows": rollup_rows,
+                "rows_after_prune": n_after,
+                "write_after_prune_ok": new_found,
                 "no_disk_file": no_disk,
-                "note": "内存库 file::memory:?cache=shared 跨连接读写验证；进程退出即失"
+                "note": "内存库全链路：多行写入/明细/聚合/旧行跨连接可见/rollup裁剪/裁剪后再写/无落盘；进程退出即失"
             })
         }
         else if cmd == "check" { crate::cli::check_hosts(&cfg, &only_hosts).await }

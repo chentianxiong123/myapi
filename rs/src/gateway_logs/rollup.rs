@@ -95,7 +95,15 @@ fn local_midnight_cutoff(now_secs: i64, retain_days: i64) -> i64 {
     next_local_midnight - TZ_OFFSET
 }
 
-/// 把 UTC 秒时间戳转成本地日期字符串 YYYY-MM-DD（UTC+8）
+/// UTC 日期字符串 YYYY-MM-DD（ts 是 UTC ISO，字符串比较必须用 UTC 日期，
+/// 否则 UTC+8 的 00:00-08:00 会把"本地今天"的日志误判为超期）
+fn utc_date(ts: i64) -> String {
+    let days = ts.div_euclid(86400);
+    let (y, m, d) = civil_from_days(days);
+    format!("{:04}-{:02}-{:02}", y, m, d)
+}
+
+/// 本地日期字符串 YYYY-MM-DD（UTC+8）——仅用于给前端显示日聚合的 since 边界
 fn local_date(ts: i64) -> String {
     const TZ_OFFSET: i64 = 8 * 3600;
     let local = ts + TZ_OFFSET;
@@ -127,7 +135,7 @@ pub fn rollup_and_prune(root: &Path, cfg: &RollupConfig) -> Result<u64, String> 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let cutoff = local_midnight_cutoff(now, cfg.retain_days);
-    let cutoff_date = local_date(cutoff);
+    let cutoff_date = utc_date(cutoff);
 
     let count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM request_logs WHERE ts < ?1",
@@ -275,7 +283,7 @@ pub fn cutoff_date_now() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let cfg = RollupConfig::from_env();
-    local_date(local_midnight_cutoff(now, cfg.retain_days))
+    utc_date(local_midnight_cutoff(now, cfg.retain_days))
 }
 
 /// 日志存储形态（用户要求两种）：
@@ -358,6 +366,20 @@ mod tests {
     }
 
     #[test]
+    fn cutoff_date_uses_utc_date_not_local_date() {
+        // 北京时间 2026-11-30 00:02 → UTC 2026-11-29 16:02
+        // retain_days=1 → cutoff 为本地 11-30 00:00 = UTC 11-29 16:00
+        // cutoff_date 必须是 UTC 日期 "2026-11-29"（否则本地日期 "2026-11-30" 会把今天日志误裁）
+        let utc_2026_11_29_16_02 = 1_795_968_120i64; // 2026-11-29T16:02:00Z
+        let cutoff = local_midnight_cutoff(utc_2026_11_29_16_02, 1);
+        assert_eq!(utc_date(cutoff), "2026-11-29");
+        assert_eq!(local_date(cutoff), "2026-11-30"); // 本地日期不同，正是 bug 根源
+        // 今天日志 ts（UTC）字符串比较：不应被 cutoff_date 裁掉
+        let today_ts = super::super::iso_from_epoch_secs(utc_2026_11_29_16_02);
+        assert!(today_ts.as_str() >= utc_date(cutoff).as_str());
+    }
+
+    #[test]
     fn log_storage_default_is_file() {
         // 默认（测试环境通常无 MYAPI_LOG_STORAGE）应为 File
         // 注：不 mutate env（edition 2024 unsafe + 并行竞争），只验证默认分支
@@ -404,7 +426,7 @@ mod tests {
         insert_log(&conn, "2026-11-29T10:00:00Z", "gpt", "p1", 200, 5, 5);   // 新→明细
         let cfg = RollupConfig { retain_days: 30, max_rows: 0, ..Default::default() };
         rollup_and_prune(&root, &cfg).unwrap();
-        let cutoff = local_date(local_midnight_cutoff(
+        let cutoff = utc_date(local_midnight_cutoff(
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64, 30));
         let (total, succ, inp, out, _cr, _cc, _lat) = query_summary_merged(&conn, &cutoff).unwrap();
         assert_eq!(total, 2); // 1 rollup + 1 明细
