@@ -301,8 +301,8 @@ pub async fn run_client(name: &str) -> Value {
 /// 白名单 + 探测 python3；仅此端点在运行时依赖 Python，Rust 核心不依赖。
 pub async fn run_script(name: &str, params: &Value) -> Value {
     let scripts = [
-        ("omp_disable_providers", "scripts/omp_disable_providers.py"),
-        ("picoclaw_disable_builtin", "scripts/picoclaw_disable_builtin.py"),
+        ("omp_disable_providers", "old/cpa-sync/omp_disable_providers.py"),
+        ("picoclaw_disable_builtin", "old/cpa-sync/picoclaw_disable_builtin.py"),
     ];
     let rel = match scripts.iter().find(|(n, _)| *n == name) {
         Some((_, p)) => *p,
