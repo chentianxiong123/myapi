@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import Deploy from '@/pages/Deploy'
+
+// 页面里 toast() 与 clipboard 都是副作用，替换成 spy 以便断言各分支
+const { toastMock, writeTextMock } = vi.hoisted(() => ({
+  toastMock: vi.fn(),
+  writeTextMock: vi.fn(),
+}))
+vi.mock('@/components/Toast', () => ({ toast: toastMock, default: () => null }))
 
 const instances = [
   { id: 'i-a', name: 'gw-alpha', role: 'master', address: '10.0.0.1:8317', region: '机房A', status: 'running', cpu: 33, mem: 44, requests: 12345, heartbeatMs: 3000, sqlitePath: '/data/gateway.db' },
@@ -30,7 +37,12 @@ function stubFetch(overrides: Record<string, unknown> = {}) {
 }
 
 describe('Deploy（部署页）', () => {
-  beforeEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    toastMock.mockClear()
+    writeTextMock.mockClear()
+  })
 
   it('正常 mock API 返回真数据时渲染拓扑、概览与实例表', async () => {
     stubFetch()
@@ -98,5 +110,224 @@ describe('Deploy（部署页）', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /添加实例/ }))
     expect(await screen.findByText('4 实例')).toBeInTheDocument()
+  })
+
+  it('保存按钮 PUT 保存配置并提示成功', async () => {
+    stubFetch()
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    fireEvent.click(screen.getByRole('button', { name: /^保存$/ }))
+    await waitFor(() => {
+      expect(toastMock).toHaveBeenCalledWith('部署配置已保存')
+    })
+    expect((globalThis.fetch as any).mock.calls.some((c: any[]) =>
+      String(c[0]).startsWith('/api/deploy/instances') && c[1]?.method === 'PUT')).toBe(true)
+  })
+
+  it('保存失败（PUT 抛错）时提示后端未实现并结束 busy', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: any) => {
+      const url = typeof input === 'string' ? input : String(input)
+      if (url.startsWith('/api/deploy/instances') && init?.method === 'PUT') throw new Error('PUT failed')
+      return { ok: true, json: async () => ({ instances, entry, sync }) }
+    }))
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    const saveBtn = screen.getByRole('button', { name: /^保存$/ })
+    fireEvent.click(saveBtn)
+    await waitFor(() => {
+      expect(toastMock).toHaveBeenCalledWith('后端未实现，仅本地保存')
+    })
+    expect(saveBtn).not.toBeDisabled()
+  })
+
+  it('立即同步失败时按后端 error 提示', async () => {
+    stubFetch({ '/api/deploy/sync-db': { ok: false, error: '目标机不可达' } })
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    fireEvent.click(screen.getByRole('button', { name: /立即同步/ }))
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('目标机不可达'))
+  })
+
+  it('立即同步失败且无 error 时提示同步失败', async () => {
+    stubFetch({ '/api/deploy/sync-db': { ok: false } })
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    fireEvent.click(screen.getByRole('button', { name: /立即同步/ }))
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('同步失败'))
+  })
+
+  it('立即同步成功但缺少 lastSync 时使用当前时间', async () => {
+    stubFetch({ '/api/deploy/sync-db': { ok: true } })
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    fireEvent.click(screen.getByRole('button', { name: /立即同步/ }))
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('SQLite 已同步到备用节点'))
+  })
+
+  it('立即同步请求抛错时按 error.message 提示，无 message 时回退', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      if (String(input).startsWith('/api/deploy/sync-db')) throw new Error('连接超时')
+      return { ok: true, json: async () => ({ instances, entry, sync }) }
+    }))
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+    fireEvent.click(screen.getByRole('button', { name: /立即同步/ }))
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('连接超时'))
+
+    toastMock.mockClear()
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      if (String(input).startsWith('/api/deploy/sync-db')) throw null
+      return { ok: true, json: async () => ({ instances, entry, sync }) }
+    }))
+    fireEvent.click(screen.getByRole('button', { name: /立即同步/ }))
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('同步失败'))
+  })
+
+  it('生成 Nginx 配置失败（ok=false）时提示生成失败', async () => {
+    stubFetch({ '/api/deploy/nginx-conf': { ok: false } })
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    fireEvent.click(screen.getByRole('button', { name: /生成 Nginx 配置/ }))
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('生成失败'))
+    expect(screen.queryByText('# mock nginx conf')).not.toBeInTheDocument()
+  })
+
+  it('生成 Nginx 配置抛错时按 error.message 提示，无 message 时回退', async () => {
+    const stub = (err: unknown) => vi.stubGlobal('fetch', vi.fn(async (input: string, init?: any) => {
+      const url = typeof input === 'string' ? input : String(input)
+      if (url.startsWith('/api/deploy/nginx-conf')) throw err
+      if (url.startsWith('/api/deploy/instances') && init?.method === 'PUT') return { ok: true, json: async () => ({}) }
+      return { ok: true, json: async () => ({ instances, entry, sync }) }
+    }))
+    stub(new Error('生成异常'))
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+    fireEvent.click(screen.getByRole('button', { name: /生成 Nginx 配置/ }))
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('生成异常'))
+    expect(screen.getByRole('button', { name: /生成 Nginx 配置/ })).not.toBeDisabled()
+
+    toastMock.mockClear()
+    stub(null)
+    fireEvent.click(screen.getByRole('button', { name: /生成 Nginx 配置/ }))
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('生成失败'))
+  })
+
+  it('复制按钮把生成的配置写入剪贴板并提示', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: writeTextMock },
+    })
+    stubFetch()
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+    fireEvent.click(screen.getByRole('button', { name: /生成 Nginx 配置/ }))
+    await screen.findByText(/# mock nginx conf/)
+
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+    expect(writeTextMock).toHaveBeenCalledWith('# mock nginx conf\nupstream myapi {}')
+    expect(toastMock).toHaveBeenCalledWith('Nginx 配置已复制')
+  })
+
+  it('下载按钮创建 Blob URL、触发下载链接点击并释放 URL', async () => {
+    if (typeof URL.createObjectURL !== 'function') {
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn() })
+    }
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock')
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    stubFetch()
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+    fireEvent.click(screen.getByRole('button', { name: /生成 Nginx 配置/ }))
+    await screen.findByText(/# mock nginx conf/)
+
+    fireEvent.click(screen.getByRole('button', { name: '下载' }))
+    expect(createSpy).toHaveBeenCalled()
+    expect(clickSpy).toHaveBeenCalled()
+    expect(revokeSpy).toHaveBeenCalledWith('blob:mock')
+  })
+
+  it('固定入口与同步字段可编辑，数字边界 0 回退默认值，并可停用同步', async () => {
+    stubFetch()
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    const nums = screen.getAllByRole('spinbutton')
+    expect(nums).toHaveLength(3)
+    fireEvent.change(nums[0], { target: { value: '9999' } })
+    expect(nums[0]).toHaveValue(9999)
+    fireEvent.change(nums[0], { target: { value: '0' } })
+    expect(nums[0]).toHaveValue(8380)
+    fireEvent.change(nums[1], { target: { value: '60' } })
+    expect(nums[1]).toHaveValue(60)
+    fireEvent.change(nums[1], { target: { value: '0' } })
+    expect(nums[1]).toHaveValue(120)
+    fireEvent.change(nums[2], { target: { value: '30' } })
+    expect(nums[2]).toHaveValue(30)
+    fireEvent.change(nums[2], { target: { value: '0' } })
+    expect(nums[2]).toHaveValue(60)
+
+    fireEvent.change(screen.getByDisplayValue('error timeout http_502'), {
+      target: { value: 'error timeout http_500' },
+    })
+    expect(screen.getByDisplayValue('error timeout http_500')).toBeInTheDocument()
+    fireEvent.change(screen.getByDisplayValue('/data/gateway.db'), { target: { value: '/new/gateway.db' } })
+    fireEvent.change(screen.getByDisplayValue('10.0.0.2'), { target: { value: '10.0.0.9' } })
+    fireEvent.change(screen.getByDisplayValue('C:\\data\\gateway.db'), { target: { value: 'D:\\data\\gateway.db' } })
+    expect(screen.getByDisplayValue('/new/gateway.db')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('10.0.0.9')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('D:\\data\\gateway.db')).toBeInTheDocument()
+
+    const enabled = screen.getByRole('checkbox')
+    expect(enabled).toBeChecked()
+    expect(screen.getByText(/每 60s/)).toBeInTheDocument()
+    fireEvent.click(enabled)
+    expect(screen.getByText('未启用')).toBeInTheDocument()
+    fireEvent.click(enabled)
+    expect(screen.getByText(/每 60s/)).toBeInTheDocument()
+  })
+
+  it('sync.lastSync 为空时显示占位符', async () => {
+    stubFetch({ '/api/deploy/instances': { instances, entry, sync: { ...sync, lastSync: '' } } })
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    expect(screen.getByText(/上次同步：—/)).toBeInTheDocument()
+  })
+
+  it('实例字段可编辑，状态可切到降级，实例可删除', async () => {
+    stubFetch()
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    fireEvent.change(screen.getByDisplayValue('gw-alpha'), { target: { value: 'gw-alpha-2' } })
+    expect(screen.getByDisplayValue('gw-alpha-2')).toBeInTheDocument()
+    fireEvent.change(screen.getByDisplayValue('10.0.0.1:8317'), { target: { value: '10.9.9.9:8317' } })
+    expect(screen.getByDisplayValue('10.9.9.9:8317')).toBeInTheDocument()
+
+    const selects = screen.getAllByRole('combobox')
+    expect(selects).toHaveLength(6)
+    fireEvent.change(selects[0], { target: { value: 'backup' } })
+    expect(selects[0]).toHaveValue('backup')
+    fireEvent.change(selects[1], { target: { value: 'degraded' } })
+    expect(selects[1]).toHaveValue('degraded')
+
+    const row = screen.getByDisplayValue('gw-alpha-2').closest('tr')!
+    fireEvent.click(within(row).getByRole('button'))
+    expect(screen.getByText('2 实例')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('gw-alpha-2')).not.toBeInTheDocument()
+  })
+
+  it('StatusBar 的清空日志按钮可点击（onClear 回调）', async () => {
+    stubFetch()
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    fireEvent.click(screen.getByRole('button', { name: '清空日志' }))
   })
 })

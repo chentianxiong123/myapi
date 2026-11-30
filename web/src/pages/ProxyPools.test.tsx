@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act, within } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react'
 import ProxyPools from '@/pages/ProxyPools'
+
+// 页面里 toast() 只是通知，替换成 spy 以便断言校验失败/保存更新/删除等分支
+const { toastMock } = vi.hoisted(() => ({ toastMock: vi.fn() }))
+vi.mock('@/components/Toast', () => ({ toast: toastMock, default: () => null }))
 
 /**
  * 该页没有 fetch 调用：数据来自页面内 DEFAULT_POOLS 示例常量。
@@ -23,6 +27,7 @@ describe('ProxyPools（代理池页）', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     vi.useRealTimers()
+    toastMock.mockClear()
   })
   afterEach(() => { vi.useRealTimers() })
 
@@ -95,5 +100,131 @@ describe('ProxyPools（代理池页）', () => {
 
     expect(within(row).getByText('可用')).toBeInTheDocument()
     expect(within(row).queryByText('未测')).not.toBeInTheDocument()
+  })
+
+  it('保存时池名或 URL 为空会校验失败并保持弹窗打开', async () => {
+    stubFetch()
+    render(<ProxyPools />)
+    await screen.findByRole('heading', { name: '代理池' })
+
+    fireEvent.click(screen.getByRole('button', { name: /新建代理池/ }))
+    // 两项都空：命中 !name.trim() 的左侧
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(toastMock).toHaveBeenCalledWith('请填池名和代理 URL')
+    expect(screen.getByRole('heading', { name: '新建代理池' })).toBeInTheDocument()
+    expect(screen.getByText('3 池')).toBeInTheDocument()
+
+    // 仅填池名、URL 为空：命中 || 的右侧
+    toastMock.mockClear()
+    fireEvent.change(screen.getByPlaceholderText('如 家里 Clash'), { target: { value: '只有名字' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(toastMock).toHaveBeenCalledWith('请填池名和代理 URL')
+    expect(screen.getByRole('heading', { name: '新建代理池' })).toBeInTheDocument()
+  })
+
+  it('编辑已有池：弹窗标题为编辑，可改类型/严格模式，保存走更新分支', async () => {
+    stubFetch()
+    render(<ProxyPools />)
+    await screen.findByRole('heading', { name: '代理池' })
+
+    const row = screen.getByText('家里 Clash').parentElement!.parentElement!.parentElement!
+    fireEvent.click(within(row).getByTitle('编辑'))
+    // pools.some(id 命中) → 编辑态标题（条件渲染另一侧）
+    expect(screen.getByRole('heading', { name: '编辑代理池' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText('如 家里 Clash'), { target: { value: '家里 Clash 2' } })
+    const typeSelect = screen.getAllByRole('combobox')[0]
+    fireEvent.change(typeSelect, { target: { value: 'socks5' } })
+    expect(typeSelect).toHaveValue('socks5')
+    const strict = screen.getByRole('checkbox')
+    expect(strict).not.toBeChecked()
+    fireEvent.click(strict)
+    expect(strict).toBeChecked()
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(toastMock).toHaveBeenCalledWith('代理池已更新')
+    const updatedRow = screen.getByText('家里 Clash 2').parentElement!.parentElement!.parentElement!
+    expect(within(updatedRow).getByText('socks5')).toBeInTheDocument()
+    expect(within(updatedRow).getByText('严格')).toBeInTheDocument()
+    expect(screen.getByText('3 池')).toBeInTheDocument() // 更新而非新增
+    expect(screen.queryByRole('heading', { name: '编辑代理池' })).not.toBeInTheDocument()
+  })
+
+  it('确认删除取消时池列表与计数不变', async () => {
+    stubFetch()
+    vi.stubGlobal('confirm', vi.fn(() => false))
+    render(<ProxyPools />)
+    await screen.findByRole('heading', { name: '代理池' })
+
+    fireEvent.click(screen.getAllByTitle('删除')[0])
+    expect(screen.getByText('3 池')).toBeInTheDocument()
+    expect(screen.getByText('家里 Clash')).toBeInTheDocument()
+    expect(toastMock).not.toHaveBeenCalledWith('已删除')
+  })
+
+  it('启停按钮切换 isActive 并更新启用计数', async () => {
+    stubFetch()
+    render(<ProxyPools />)
+    await screen.findByRole('heading', { name: '代理池' })
+
+    expect(screen.getByText('2 启用')).toBeInTheDocument()
+    let row = screen.getByText('家里 Clash').parentElement!.parentElement!.parentElement!
+    fireEvent.click(within(row).getByTitle('停用'))
+    expect(screen.getByText('1 启用')).toBeInTheDocument()
+    row = screen.getByText('家里 Clash').parentElement!.parentElement!.parentElement!
+    expect(within(row).getByTitle('启用')).toBeInTheDocument()
+
+    // 反向再切一次：停用的池重新启用
+    fireEvent.click(within(row).getByTitle('启用'))
+    expect(screen.getByText('2 启用')).toBeInTheDocument()
+  })
+
+  it('弹窗可通过 ✕、取消按钮和点击遮罩三种方式关闭', async () => {
+    stubFetch()
+    render(<ProxyPools />)
+    await screen.findByRole('heading', { name: '代理池' })
+
+    fireEvent.click(screen.getByRole('button', { name: /新建代理池/ }))
+    fireEvent.click(screen.getByRole('button', { name: '✕' }))
+    expect(screen.queryByRole('heading', { name: '新建代理池' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /新建代理池/ }))
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('heading', { name: '新建代理池' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /新建代理池/ }))
+    const overlay = screen.getByRole('heading', { name: '新建代理池' })
+      .parentElement!.parentElement!.parentElement!
+    fireEvent.click(overlay)
+    expect(screen.queryByRole('heading', { name: '新建代理池' })).not.toBeInTheDocument()
+  })
+
+  it('探测抛错时把池标记为失效（catch 分支）', async () => {
+    stubFetch()
+    render(<ProxyPools />)
+    await screen.findByRole('heading', { name: '代理池' })
+
+    const row = screen.getByText('服务器代理').parentElement!.parentElement!.parentElement!
+    // 让该次探测的 setTimeout 抛错 → Promise reject → 命中 testPool 的 catch
+    vi.spyOn(window, 'setTimeout').mockImplementationOnce(() => { throw new Error('probe failed') })
+    fireEvent.click(within(row).getByRole('button', { name: '测试' }))
+
+    await waitFor(() => {
+      expect(within(row).getByText('失效')).toBeInTheDocument()
+    })
+    expect(within(row).getByRole('button', { name: '测试' })).not.toBeDisabled()
+  })
+
+  it('重置示例按钮恢复被删除的池', async () => {
+    stubFetch()
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    render(<ProxyPools />)
+    await screen.findByRole('heading', { name: '代理池' })
+
+    fireEvent.click(screen.getAllByTitle('删除')[0])
+    expect(screen.getByText('2 池')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重置示例' }))
+    expect(screen.getByText('3 池')).toBeInTheDocument()
+    expect(screen.getByText('家里 Clash')).toBeInTheDocument()
   })
 })

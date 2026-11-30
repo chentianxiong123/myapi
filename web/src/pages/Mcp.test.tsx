@@ -110,4 +110,54 @@ describe('Mcp 页（MCP 工具映射 / Server 配置）', () => {
     expect((screen.getAllByRole('combobox')[1] as HTMLSelectElement).value).toBe('http')
     expect(screen.getByPlaceholderText('http://myapi:3000/mcp')).toBeInTheDocument()
   })
+
+  it('工具绑定模型可改、结果数清空回退 5、识图关闭概览显示关', () => {
+    stubFetch()
+    render(<Mcp />)
+    fireEvent.change(screen.getByPlaceholderText('tavily/search, exa/search'), {
+      target: { value: 'google/search, bing/search' },
+    })
+    expect(screen.getByDisplayValue('google/search, bing/search')).toBeInTheDocument()
+
+    const maxResults = screen.getByRole('spinbutton') as HTMLInputElement
+    fireEvent.change(maxResults, { target: { value: '10' } })
+    expect((screen.getByRole('spinbutton') as HTMLInputElement).value).toBe('10')
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '' } })
+    expect((screen.getByRole('spinbutton') as HTMLInputElement).value).toBe('5')
+
+    const checkboxes = screen.getAllByRole('checkbox') as HTMLInputElement[]
+    expect(checkboxes[1].checked).toBe(true)
+    fireEvent.click(checkboxes[1])
+    expect(checkboxes[1].checked).toBe(false)
+    expect(screen.getByText('识图').closest('div.rounded-xl')).toHaveTextContent('关')
+    expect(screen.getByText('1/2')).toBeInTheDocument()
+  })
+
+  it('Server 表单各字段可编辑，启用开关双向切换', () => {
+    stubFetch()
+    render(<Mcp />)
+    fireEvent.change(screen.getAllByPlaceholderText('server 名（如 myapi-search）')[0], {
+      target: { value: 'renamed-search' },
+    })
+    expect(screen.getByDisplayValue('renamed-search')).toBeInTheDocument()
+    fireEvent.change(screen.getAllByPlaceholderText('myapi')[0], { target: { value: 'npx' } })
+    expect(screen.getByDisplayValue('npx')).toBeInTheDocument()
+    fireEvent.change(screen.getAllByPlaceholderText('--mcp search')[0], { target: { value: '--mcp search --debug' } })
+    expect(screen.getByDisplayValue('--mcp search --debug')).toBeInTheDocument()
+
+    const serverCheckbox = screen.getAllByRole('checkbox')[2] as HTMLInputElement
+    expect(serverCheckbox.checked).toBe(true)
+    fireEvent.click(serverCheckbox)
+    expect(serverCheckbox.checked).toBe(false)
+    expect(screen.getByText('MCP Server').closest('div.rounded-xl')).toHaveTextContent('0')
+    fireEvent.click(serverCheckbox)
+    expect(serverCheckbox.checked).toBe(true)
+    expect(screen.getByText('MCP Server').closest('div.rounded-xl')).toHaveTextContent('1')
+
+    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'sse' } })
+    fireEvent.change(screen.getByPlaceholderText('http://myapi:3000/mcp'), {
+      target: { value: 'http://localhost:3000/sse' },
+    })
+    expect(screen.getByDisplayValue('http://localhost:3000/sse')).toBeInTheDocument()
+  })
 })

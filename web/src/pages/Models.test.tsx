@@ -56,4 +56,50 @@ describe('Models（模型健康度台，只读）', () => {
     expect(screen.queryByRole('button', { name: /添加模型/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^保存$/ })).not.toBeInTheDocument()
   })
+
+  it('/v1/models 成功时用 API 数据渲染（零请求 / 零权重 / 缺省 kind 分支）', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [{
+          id: 'api-m1',
+          alias: 'zero-alias',
+          // kind 缺省 → KIND_LABEL[m.kind || 'chat'] → '对话'
+          routes: [{
+            id: 'api-r1',
+            provider_name: 'api-provider',
+            channel_name: 'api-channel',
+            real_name: 'zero-real',
+            weight: 0, // totalW === 0 → 命中比 0%
+            // requests === 0 → modelHealth 走 zero 分支
+            health: { requests: 0, success_rate: 0, avg_ttft_ms: 0, error_count: 0 },
+          }],
+        }],
+      }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<Models />)
+
+    expect(await screen.findByText('zero-alias')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/v1/models')
+    // modelHealth 零请求兜底：健康 / 100% / 0ms / 0 次（summary 卡片也有“健康”，用 getAllByText）
+    expect(screen.getAllByText('健康').length).toBeGreaterThan(0)
+    expect(screen.getByText('100.0%')).toBeInTheDocument()
+    expect(screen.getByText('0ms')).toBeInTheDocument()
+    // hitRatio 零权重兜底 → 0%
+    expect(screen.getByText('0%')).toBeInTheDocument()
+    // 缺省 kind 回退到 chat
+    expect(screen.getByText('对话')).toBeInTheDocument()
+  })
+
+  it('/v1/models 返回空 data 时回退内置默认模型', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: [] }),
+    }))
+    render(<Models />)
+    const aliases = await screen.findAllByText('deepseek-v4-flash', {}, { timeout: 3000 })
+    expect(aliases.length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/熔断中/).length).toBeGreaterThan(0)
+  })
 })

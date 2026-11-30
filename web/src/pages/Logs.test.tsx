@@ -155,4 +155,171 @@ describe('Logs 页（通用日志）', () => {
     expect(screen.getAllByRole('columnheader').some(th => th.textContent === '状态码')).toBe(true)
     expect(screen.getAllByText('200').length).toBeGreaterThan(0)
   })
+
+  it('渠道筛选 + 成功类型筛选：仅保留命中行', async () => {
+    stubFetch()
+    const { container } = render(<Logs />)
+    await screen.findByText('deepseek-chat')
+
+    fireEvent.change(screen.getByPlaceholderText('渠道...'), { target: { value: 'agnes' } })
+    expect(screen.getByText('显示 1 / 2 条')).toBeInTheDocument()
+    expect(screen.queryByText('deepseek-chat')).not.toBeInTheDocument()
+    expect(screen.getByText('agnes-chat')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText('渠道...'), { target: { value: '' } })
+    fireEvent.change(container.querySelectorAll('select')[0], { target: { value: 'success' } })
+    expect(screen.getByText('显示 1 / 2 条')).toBeInTheDocument()
+    expect(screen.getByText('pi')).toBeInTheDocument()
+    expect(screen.queryByText('codex')).not.toBeInTheDocument()
+  })
+
+  it('导出按钮：按当前筛选结果生成 CSV 并释放 blob URL', async () => {
+    stubFetch()
+    const create = vi.fn(() => 'blob:logs-mock')
+    const revoke = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: create })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revoke })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    render(<Logs />)
+    await screen.findByText('deepseek-chat')
+
+    fireEvent.change(screen.getByPlaceholderText('模型名称...'), { target: { value: 'agnes' } })
+    fireEvent.click(screen.getByRole('button', { name: /导出/ }))
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create.mock.calls[0][0]).toBeInstanceOf(Blob)
+    expect(revoke).toHaveBeenCalledWith('blob:logs-mock')
+    expect(click).toHaveBeenCalledTimes(1)
+  })
+
+  it('状态码菜单：开合切换、遮罩关闭、重置全部、选中项勾选', async () => {
+    stubFetch()
+    const { container } = render(<Logs />)
+    await screen.findByText('deepseek-chat')
+
+    fireEvent.click(screen.getByRole('button', { name: /全部状态码/ }))
+    expect(screen.getByRole('button', { name: '500' })).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: /全部状态码/ })[0])
+    expect(screen.queryByRole('button', { name: '500' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /全部状态码/ }))
+    fireEvent.click(screen.getByRole('button', { name: '500' }))
+    expect(screen.getByText('显示 1 / 2 条')).toBeInTheDocument()
+
+    // 选中 500 后再次打开：500 项带勾选图标，"全部状态码"项为占位 span
+    fireEvent.click(screen.getByRole('button', { name: '500' }))
+    const menuButtons = () => [...container.querySelectorAll('button')]
+      .filter(b => b.className.includes('w-full'))
+    const option500 = menuButtons().find(b => b.textContent?.trim() === '500')!
+    expect(option500.querySelector('svg')).not.toBeNull()
+    expect(menuButtons().find(b => b.textContent?.trim() === '全部状态码')!.querySelector('svg')).toBeNull()
+
+    fireEvent.click(container.querySelector('div.fixed.inset-0.z-40')!)
+    expect(menuButtons().length).toBe(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '500' }))
+    fireEvent.click(menuButtons().find(b => b.textContent?.trim() === '全部状态码')!)
+    expect(screen.getByText('显示 2 / 2 条')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /全部状态码/ })).toBeInTheDocument()
+  })
+
+  it('列菜单：遮罩关闭、列来回切换、开启默认隐藏列', async () => {
+    stubFetch()
+    const { container } = render(<Logs />)
+    await screen.findByText('deepseek-chat')
+
+    fireEvent.click(screen.getByRole('button', { name: /^列 / }))
+    fireEvent.click(container.querySelector('div.fixed.inset-0.z-40')!)
+    expect(screen.queryByRole('button', { name: '状态码' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^列 / }))
+    fireEvent.click(screen.getByRole('button', { name: '状态码' }))
+    expect(screen.getAllByRole('columnheader').some(th => th.textContent === '状态码')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '状态码' }))
+    expect(screen.getAllByRole('columnheader').some(th => th.textContent === '状态码')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: '使用者' }))
+    expect(screen.getAllByRole('columnheader').some(th => th.textContent === '使用者')).toBe(true)
+    expect(screen.getAllByText('主密钥').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: /^列 / }))
+  })
+
+  it('条数下拉：切换 limit 后按新 URL 重新请求', async () => {
+    stubFetch()
+    render(<Logs />)
+    await screen.findByText('deepseek-chat')
+    const before = (globalThis.fetch as any).mock.calls.length
+
+    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: '500' } })
+    await waitFor(() => {
+      expect((globalThis.fetch as any).mock.calls.length).toBeGreaterThan(before)
+    })
+    expect((globalThis.fetch as any).mock.calls.some((c: any[]) =>
+      String(c[0]).startsWith('/api/logs?limit=500'))).toBe(true)
+  })
+
+  it('多页日志：省略号、当前页、上/下一页、每页条数切换', async () => {
+    const many = Array.from({ length: 500 }, (_, i) => ({
+      id: `l${i}`, ts: '2026-11-29T16:00:00Z', model: `mock-model-${i}`,
+      provider: 'deepseek', app_type: 'pi', downstream_key: '主密钥', session_id: '',
+      input_tokens: 10, output_tokens: 5, cache_read_tokens: 2, cache_creation_tokens: 0,
+      latency_ms: 100, ttft_ms: 50, status: 200, error: null,
+    }))
+    stubFetch({ logs: many })
+    render(<Logs />)
+    expect(await screen.findByText('显示 500 / 500 条')).toBeInTheDocument()
+    expect(screen.getByText('mock-model-0')).toBeInTheDocument()
+    expect(screen.getAllByText('…')).toHaveLength(1)
+
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: '›' }))
+    expect(await screen.findByText('mock-model-200')).toBeInTheDocument()
+    expect(screen.getAllByText('…')).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('button', { name: '5' }))
+    expect(screen.getByText('mock-model-200')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '‹' }))
+    expect(await screen.findByText('mock-model-150')).toBeInTheDocument()
+
+    // 末页：仍有前置省略号，但没有后置省略号
+    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByRole('button', { name: '›' }))
+    expect(await screen.findByText('mock-model-450')).toBeInTheDocument()
+    expect(screen.getAllByText('…')).toHaveLength(1)
+
+    fireEvent.change(screen.getAllByRole('combobox')[2], { target: { value: '20' } })
+    expect(await screen.findByText('mock-model-0')).toBeInTheDocument()
+    expect(screen.queryByText('mock-model-20')).not.toBeInTheDocument()
+    expect(screen.getByText('共 500 条')).toBeInTheDocument()
+  })
+
+  it('后端稀疏行：缺省字段使用安全默认值，不伪造速率/命中率', async () => {
+    stubFetch({ logs: [{}] })
+    render(<Logs />)
+    expect(await screen.findByText('gateway')).toBeInTheDocument()
+    expect(screen.getByText('#-')).toBeInTheDocument()
+    expect(screen.getByText('0 t/s')).toBeInTheDocument()
+    expect(screen.getAllByText('0').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: /^列 / }))
+    fireEvent.click(screen.getByRole('button', { name: '命中率' }))
+    expect(screen.getAllByText('0.0%').length).toBeGreaterThan(0)
+  })
+
+  it('data.logs 缺失时按空列表处理', async () => {
+    stubFetch({ logs: undefined })
+    render(<Logs />)
+    expect(await screen.findByText('显示 0 / 0 条')).toBeInTheDocument()
+    expect(screen.getByText('没有日志')).toBeInTheDocument()
+  })
+
+  it('后端 error 无 message 时展示兜底文案', async () => {
+    stubFetch({ error: {}, logs: [] })
+    render(<Logs />)
+    expect(await screen.findByText('后端错误')).toBeInTheDocument()
+    expect(screen.getByText('日志加载失败')).toBeInTheDocument()
+  })
+
+  it('fetch 抛出非 Error 值时展示字符串形式错误', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw 'socket break' }))
+    render(<Logs />)
+    expect(await screen.findByText('日志加载失败')).toBeInTheDocument()
+    expect(screen.getByText('socket break')).toBeInTheDocument()
+  })
 })

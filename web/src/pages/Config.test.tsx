@@ -36,9 +36,12 @@ function jsonRes(data: unknown, init: { ok?: boolean; status?: number; statusTex
 function stubFetch(opts: {
   config?: unknown
   configOk?: boolean
+  configGetThrow?: boolean
+  configPost?: { ok: boolean }
   settings?: unknown
   settingsOk?: boolean
   settingsPost?: { ok: boolean; error?: string }
+  settingsPostThrowNonError?: unknown
   rejectAll?: boolean
 } = {}) {
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
@@ -46,13 +49,21 @@ function stubFetch(opts: {
     const url = String(input)
     const method = init?.method ?? 'GET'
     if (url.startsWith('/api/config')) {
-      if (method === 'POST') return jsonRes({ ok: true })
+      if (method === 'POST') {
+        return opts.configPost?.ok === false
+          ? jsonRes({}, { ok: false, status: 500, statusText: 'Internal Server Error' })
+          : jsonRes({ ok: true })
+      }
+      if (opts.configGetThrow) throw new Error('config endpoint down')
       return opts.configOk === false
         ? jsonRes({}, { ok: false, status: 503, statusText: 'Service Unavailable' })
         : jsonRes({ config: opts.config ?? REAL_CONFIG })
     }
     if (url.startsWith('/api/settings')) {
-      if (method === 'POST') return jsonRes(opts.settingsPost ?? { ok: true })
+      if (method === 'POST') {
+        if (opts.settingsPostThrowNonError !== undefined) throw opts.settingsPostThrowNonError
+        return jsonRes(opts.settingsPost ?? { ok: true })
+      }
       return opts.settingsOk === false
         ? jsonRes({}, { ok: false, status: 503, statusText: 'Service Unavailable' })
         : jsonRes(opts.settings ?? REAL_SETTINGS)
@@ -178,5 +189,108 @@ describe('Config 页（网关配置 + 运行时参数）', () => {
     fireEvent.change(screen.getByDisplayValue('info'), { target: { value: 'debug' } })
     fireEvent.click(screen.getAllByRole('button', { name: '保存' })[0])
     expect(await screen.findByText('保存失败：DB 只读')).toBeInTheDocument()
+  })
+
+  it('/api/config 请求异常时加载源码内置兜底配置（SenseNova）', async () => {
+    stubFetch({ configGetThrow: true })
+    render(<Config />)
+    expect(await screen.findByDisplayValue('SenseNova')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('deepseek-flash')).toBeInTheDocument()
+    expect(screen.getByText('Provider 管理')).toBeInTheDocument()
+  })
+
+  it('编辑 Base URL 与 API Key 输入框时更新配置值', async () => {
+    stubFetch()
+    render(<Config />)
+    await screen.findByDisplayValue('DeepSeek 官方')
+
+    fireEvent.change(screen.getByDisplayValue('https://api.deepseek.com/v1'), {
+      target: { value: 'https://new.example.com/v1' },
+    })
+    expect(screen.getByDisplayValue('https://new.example.com/v1')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByDisplayValue('sk-real-deepseek-8888'), {
+      target: { value: 'sk-new-key' },
+    })
+    expect(screen.getByDisplayValue('sk-new-key')).toBeInTheDocument()
+  })
+
+  it('切换会话粘性与透传 Headers 下拉时更新路由配置', async () => {
+    stubFetch()
+    render(<Config />)
+    await screen.findByDisplayValue('DeepSeek 官方')
+
+    const selects = screen.getAllByRole('combobox') as HTMLSelectElement[]
+    expect(selects[1].value).toBe('true')
+    expect(selects[2].value).toBe('false')
+    fireEvent.change(selects[1], { target: { value: 'false' } })
+    fireEvent.change(selects[2], { target: { value: 'true' } })
+
+    const after = screen.getAllByRole('combobox') as HTMLSelectElement[]
+    expect(after[1].value).toBe('false')
+    expect(after[2].value).toBe('true')
+  })
+
+  it('模型 alias 缺省 / 会话粘性为 false / 透传为 true 时渲染另一分支', async () => {
+    stubFetch({
+      config: {
+        providers: [{
+          name: 'NoAliasProvider',
+          base_url: 'https://example.com/v1',
+          api_key: 'sk-no-alias',
+          models: [{ name: 'plain-model', weight: 3 }],
+        }],
+        routing: { strategy: 'round-robin', session_affinity: false, passthrough_headers: true },
+      },
+    })
+    render(<Config />)
+    expect(await screen.findByDisplayValue('NoAliasProvider')).toBeInTheDocument()
+
+    const aliasInput = document.querySelector('input[placeholder="alias"]') as HTMLInputElement
+    expect(aliasInput.value).toBe('')
+    const selects = screen.getAllByRole('combobox') as HTMLSelectElement[]
+    expect(selects[0].value).toBe('round-robin')
+    expect(selects[1].value).toBe('false')
+    expect(selects[2].value).toBe('true')
+  })
+
+  it('保存配置请求失败时提示保存失败', async () => {
+    stubFetch({ configPost: { ok: false } })
+    render(<><Config /><Toast /></>)
+    await screen.findByDisplayValue('DeepSeek 官方')
+
+    fireEvent.click(screen.getByRole('button', { name: /保存配置/ }))
+    expect(await screen.findByText('保存失败')).toBeInTheDocument()
+  })
+
+  it('/api/settings 响应缺少 items 时回退空数组并显示空态', async () => {
+    const fetchMock = stubFetch({ settings: { ok: true } })
+    render(<Config />)
+    await screen.findByDisplayValue('DeepSeek 官方')
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((c: any[]) => String(c[0]).startsWith('/api/settings'))).toBe(true)
+    })
+    expect(screen.getByText('未加载到运行时参数（网关可能未启动）')).toBeInTheDocument()
+    expect(screen.queryByText('日志级别')).not.toBeInTheDocument()
+  })
+
+  it('运行时参数保存失败且无 error 字段时展示兜底文案', async () => {
+    stubFetch({ settingsPost: { ok: false } })
+    render(<><Config /><Toast /></>)
+    expect(await screen.findByText('日志级别')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByDisplayValue('info'), { target: { value: 'debug' } })
+    fireEvent.click(screen.getAllByRole('button', { name: '保存' })[0])
+    expect(await screen.findByText('保存失败：保存失败')).toBeInTheDocument()
+  })
+
+  it('运行时参数保存抛出非 Error 时用 String(e) 展示', async () => {
+    stubFetch({ settingsPostThrowNonError: 'string-error' })
+    render(<><Config /><Toast /></>)
+    expect(await screen.findByText('日志级别')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByDisplayValue('info'), { target: { value: 'debug' } })
+    fireEvent.click(screen.getAllByRole('button', { name: '保存' })[0])
+    expect(await screen.findByText('保存失败：string-error')).toBeInTheDocument()
   })
 })
