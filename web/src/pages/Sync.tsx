@@ -168,7 +168,7 @@ export default function Sync() {
   }
   function setOverrideIf(adapter: string, field: keyof AdapterOverride, value: any) {
     if (value === '' || value === undefined || value === null) {
-      const o = { ...(overrides[adapter] || {}) }; delete (o as any)[field]; setOverrides(ov => ({ ...ov, [adapter]: o }))
+      const o = { ...overrides[adapter]! }; delete (o as any)[field]; setOverrides(ov => ({ ...ov, [adapter]: o }))
     } else {
       updateOverride(adapter, field, value)
     }

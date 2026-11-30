@@ -74,7 +74,7 @@ describe('Mcp 页（MCP 工具映射 / Server 配置）', () => {
     })
     const call = fetchMock.mock.calls.find((c: any[]) =>
       String(c[0]).startsWith('/api/mcp') && c[1]?.method === 'PUT')!
-    const body = JSON.parse(call[1].body)
+    const body = JSON.parse(String(call[1]?.body ?? ''))
     expect(body.tools.map((t: any) => t.tool)).toEqual(['search', 'vision'])
     expect(body.tools[0].models).toEqual(['tavily/search', 'exa/search'])
     expect(body.servers[0].name).toBe('myapi-search')

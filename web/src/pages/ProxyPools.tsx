@@ -22,10 +22,10 @@ export default function ProxyPools() {
     setEditing({ id: `p-${Date.now()}`, name: '', proxyUrl: '', type: 'http', isActive: true, strictProxy: false, testStatus: 'unknown' })
   }
   function savePool() {
-    if (!editing) return
-    if (!editing.name.trim() || !editing.proxyUrl.trim()) { toast('请填池名和代理 URL'); return }
-    const exists = pools.some(p => p.id === editing.id)
-    setPools(exists ? pools.map(p => p.id === editing.id ? editing : p) : [...pools, editing])
+    const pool = editing!
+    if (!pool.name.trim() || !pool.proxyUrl.trim()) { toast('请填池名和代理 URL'); return }
+    const exists = pools.some(p => p.id === pool.id)
+    setPools(exists ? pools.map(p => p.id === pool.id ? pool : p) : [...pools, pool])
     setEditing(null)
     toast(exists ? '代理池已更新' : '代理池已创建')
   }

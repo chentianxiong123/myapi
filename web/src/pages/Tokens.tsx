@@ -65,14 +65,14 @@ export default function Tokens() {
   }
 
   async function saveFriend() {
-    if (!editing) return
-    if (!editing.name.trim()) { toast('请填设备名'); return }
-    const exists = friends.some(t => t.id === editing.id)
+    const edit = editing!
+    if (!edit.name.trim()) { toast('请填设备名'); return }
+    const exists = friends.some(t => t.id === edit.id)
     try {
       const r = await fetch('/api/tokens', {
         method: exists ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: editing.name, key: editing.key }),
+        body: JSON.stringify({ name: edit.name, key: edit.key }),
       })
       const d = await r.json()
       if (!d.ok) { toast(d.error || '保存失败'); return }

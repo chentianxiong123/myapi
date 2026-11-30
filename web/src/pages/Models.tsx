@@ -201,7 +201,7 @@ export default function Models() {
                       {/* 熔断原因 */}
                       {cooling && h.cooldown_reason && (
                         <div className="mt-1 text-[11px] text-red-600 dark:text-red-400">
-                          熔断中 · 剩 {Math.ceil(((h.cooldown_until ?? 0) - Date.now()) / 1000)}s · {h.cooldown_reason}
+                          熔断中 · 剩 {Math.ceil((h.cooldown_until! - Date.now()) / 1000)}s · {h.cooldown_reason}
                         </div>
                       )}
                     </div>

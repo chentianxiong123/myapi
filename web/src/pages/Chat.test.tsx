@@ -21,7 +21,8 @@ const INPUT_PLACEHOLDER = '输入消息，Enter 发送，Shift+Enter 换行'
 
 function lastCompletionCall() {
   const calls = (globalThis.fetch as any).mock.calls as any[]
-  return calls.filter(c => String(c[0]).startsWith('/v1/chat/completions')).at(-1)
+  const matched = calls.filter(c => String(c[0]).startsWith('/v1/chat/completions'))
+  return matched[matched.length - 1]
 }
 
 describe('Chat 页（在线测试 / 网关链路）', () => {

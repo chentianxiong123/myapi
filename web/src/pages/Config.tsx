@@ -59,10 +59,9 @@ export default function Config() {
   }
 
   async function saveConfig() {
-    if (!config) return
     setBusy(true)
     try {
-      await postJSON('/api/config', { config })
+      await postJSON('/api/config', { config: config! })
       toast('配置已保存')
     } catch (e) {
       toast('保存失败')
@@ -72,23 +71,20 @@ export default function Config() {
   }
 
   function updateProvider(idx: number, field: keyof Provider, value: any) {
-    if (!config) return
-    const providers = [...config.providers]
+    const providers = [...config!.providers]
     providers[idx] = { ...providers[idx], [field]: value }
-    setConfig({ ...config, providers })
+    setConfig({ ...config!, providers })
   }
 
   function addProvider() {
-    if (!config) return
     setConfig({
-      ...config,
-      providers: [...config.providers, { name: '', base_url: '', api_key: '', models: [] }],
+      ...config!,
+      providers: [...config!.providers, { name: '', base_url: '', api_key: '', models: [] }],
     })
   }
 
   function removeProvider(idx: number) {
-    if (!config) return
-    setConfig({ ...config, providers: config.providers.filter((_, i) => i !== idx) })
+    setConfig({ ...config!, providers: config!.providers.filter((_, i) => i !== idx) })
   }
 
   if (!config) return <div className="animate-pulse text-gray-500">加载中…</div>
@@ -238,8 +234,7 @@ function RuntimeSettings() {
   }
 
   async function saveOne(key: string) {
-    const value = edits[key]
-    if (value === undefined) return
+    const value = edits[key]!
     setSaving(true)
     try {
       const res = await api.setSetting(key, value)

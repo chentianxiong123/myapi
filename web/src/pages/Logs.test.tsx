@@ -186,7 +186,7 @@ describe('Logs 页（通用日志）', () => {
     fireEvent.change(screen.getByPlaceholderText('模型名称...'), { target: { value: 'agnes' } })
     fireEvent.click(screen.getByRole('button', { name: /导出/ }))
     expect(create).toHaveBeenCalledTimes(1)
-    expect(create.mock.calls[0][0]).toBeInstanceOf(Blob)
+    expect((create.mock.calls[0] as any[])[0]).toBeInstanceOf(Blob)
     expect(revoke).toHaveBeenCalledWith('blob:logs-mock')
     expect(click).toHaveBeenCalledTimes(1)
   })

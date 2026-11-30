@@ -217,7 +217,7 @@ describe('Status 页（系统监测，全部真数据）', () => {
     fireEvent.click(screen.getByRole('button', { name: /导出配置/ }))
     expect(await screen.findByText('已导出 YAML + 运行时配置')).toBeInTheDocument()
     expect(create).toHaveBeenCalledTimes(1)
-    expect(create.mock.calls[0][0]).toBeInstanceOf(Blob)
+    expect((create.mock.calls[0] as any[])[0]).toBeInstanceOf(Blob)
     expect(revoke).toHaveBeenCalledWith('blob:config-mock')
     expect(click).toHaveBeenCalledTimes(1)
   })

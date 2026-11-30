@@ -155,7 +155,7 @@ describe('Config 页（网关配置 + 运行时参数）', () => {
     })
     const call = fetchMock.mock.calls.find((c: any[]) =>
       String(c[0]).startsWith('/api/config') && c[1]?.method === 'POST')!
-    expect(JSON.parse(call[1].body).config.providers[0].name).toBe('DeepSeek 官方')
+    expect(JSON.parse(String(call[1]?.body ?? '')).config.providers[0].name).toBe('DeepSeek 官方')
     expect(await screen.findByText('配置已保存')).toBeInTheDocument()
   })
 
@@ -177,7 +177,7 @@ describe('Config 页（网关配置 + 运行时参数）', () => {
     })
     const call = fetchMock.mock.calls.find((c: any[]) =>
       String(c[0]).startsWith('/api/settings') && c[1]?.method === 'POST')!
-    expect(JSON.parse(call[1].body)).toEqual({ key: 'log_level', value: 'debug' })
+    expect(JSON.parse(String(call[1]?.body ?? ''))).toEqual({ key: 'log_level', value: 'debug' })
     expect(await screen.findByText('已保存，重启网关后生效')).toBeInTheDocument()
   })
 

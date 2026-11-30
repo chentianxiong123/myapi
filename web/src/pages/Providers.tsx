@@ -245,7 +245,7 @@ export default function Providers() {
         local_count: res.local_count || 0,
       })
       // 默认：add 全选（安全：只加不删），remove 不选（删除需用户确认）
-      setCheckedAdd(new Set(res.add || []))
+      setCheckedAdd(new Set(res.add!))
       setCheckedRemove(new Set())
     } catch (e: any) {
       toast(e?.message || '检测失败')
@@ -256,8 +256,7 @@ export default function Providers() {
 
   // 应用上游模型变更（纯手动，学 new-api ApplyChannelUpstreamModelUpdates）：只写用户勾选的
   async function applyUpstreamModels() {
-    if (!diffTarget || !diffResult) return
-    const { p, c } = diffTarget
+    const { p, c } = diffTarget!
     setApplyBusy(true)
     try {
       const add = [...checkedAdd].map(name => ({ name, alias: '', protocol: 'openai_chat' }))

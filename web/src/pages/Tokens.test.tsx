@@ -102,7 +102,7 @@ describe('Tokens 页（密钥管理）', () => {
     })
     const call = fetchMock.mock.calls.find((c: any[]) =>
       String(c[0]).startsWith('/api/tokens') && c[1]?.method === 'POST')!
-    expect(JSON.parse(call[1].body).name).toBe('小王')
+    expect(JSON.parse(String(call[1]?.body ?? '')).name).toBe('小王')
     expect(await screen.findByText('小王')).toBeInTheDocument()
     expect(await screen.findByText('设备密钥已创建')).toBeInTheDocument()
   })

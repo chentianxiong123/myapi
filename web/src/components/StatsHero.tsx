@@ -12,12 +12,6 @@ function formatTokens(n: number): string {
   return n.toLocaleString()
 }
 
-function formatCost(n: number): string {
-  if (n >= 1) return `$${n.toFixed(2)}`
-  if (n >= 0.01) return `$${n.toFixed(4)}`
-  return `$${n.toFixed(6)}`
-}
-
 function formatPercent(n: number): string {
   return `${(n * 100).toFixed(1)}%`
 }
