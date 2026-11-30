@@ -73,8 +73,8 @@ export default function Routing() {
     try {
       await postJSON('/api/routing', { routing: config })
       toast('路由策略已保存')
-    } catch {
-      toast('后端未实现，仅本地保存')
+    } catch (e: any) {
+      toast(`保存失败：${e?.message || '网络错误'}`)
     } finally { setBusy(false) }
   }
 

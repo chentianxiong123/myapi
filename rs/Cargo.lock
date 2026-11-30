@@ -818,6 +818,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-util",
+ "getrandom 0.4.3",
  "glob",
  "http-body-util",
  "regex",

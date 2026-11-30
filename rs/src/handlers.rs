@@ -208,19 +208,29 @@ pub(crate) async fn get_config_export(State(s): State<S>) -> axum::Json<Value> {
     }))
 }
 
+/// 后端用 CSPRNG 生成设备密钥，杜绝前端 Math.random 造假
+fn generate_device_key() -> String {
+    let mut buf = [0u8; 16];
+    getrandom::fill(&mut buf).expect("系统随机源不可用");
+    let hex: String = buf.iter().map(|b| format!("{:02x}", b)).collect();
+    format!("sk-myapi-{}", hex)
+}
+
 pub(crate) async fn post_token(State(s): State<S>, Json(p): Json<Value>) -> axum::response::Response {
     let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    let key = p.get("key").and_then(|v| v.as_str()).unwrap_or("");
-    if name.is_empty() || key.is_empty() {
-        return axum::Json(json!({"ok": false, "error": "name 和 key 必填"})).into_response();
+    if name.is_empty() {
+        return axum::Json(json!({"ok": false, "error": "name 必填"})).into_response();
     }
+    // key 可选：前端不传时由后端安全生成；传了则用调用方指定值（兼容手动导入）
+    let key = p.get("key").and_then(|v| v.as_str()).filter(|k| !k.is_empty())
+        .map(|s| s.to_string()).unwrap_or_else(generate_device_key);
     let mut keys = read_auth_keys(&s.root);
     if keys.iter().any(|k| k.get("name").and_then(|v| v.as_str()) == Some(name)) {
         return axum::Json(json!({"ok": false, "error": format!("设备 {} 已存在", name)})).into_response();
     }
     keys.push(json!({"name": name, "key": key}));
     match write_auth_keys(&s.root, &keys) {
-        Ok(_) => axum::Json(json!({"ok": true})).into_response(),
+        Ok(_) => axum::Json(json!({"ok": true, "key": keys.last().unwrap()["key"].clone()})).into_response(),
         Err(e) => axum::Json(json!({"ok": false, "error": e.to_string()})).into_response(),
     }
 }

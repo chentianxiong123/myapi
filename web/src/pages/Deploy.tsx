@@ -9,9 +9,9 @@ import type { DeployInstance, GatewayEntry, SqliteSync } from '@/lib/types'
 
 const DEFAULT_ENTRY: GatewayEntry = { listen: 8380, readTimeout: 120, nextUpstream: 'error timeout http_502 http_503 http_504' }
 
+// 不写死任何目标 IP/路径——这些必须从后端 /api/deploy/instances 的 sync 段读取
 const DEFAULT_SYNC: SqliteSync = {
-  enabled: true, sourcePath: '/opt/myapi/data/gateway.db',
-  targetHost: '192.168.31.12', targetPath: 'C:\\myapi\\data\\gateway.db',
+  enabled: false, sourcePath: '', targetHost: '', targetPath: '',
   intervalSec: 60, lastSync: '',
 }
 
@@ -38,7 +38,7 @@ export default function Deploy() {
 
   function addInstance() {
     const inst: DeployInstance = {
-      id: `i-${Date.now()}`, name: 'gw-backup-n', role: 'backup', address: '', region: '',
+      id: `i-${Date.now()}`, name: '', role: 'backup', address: '', region: '',
       status: 'stopped', cpu: 0, mem: 0, requests: 0, heartbeatMs: 5000, sqlitePath: '',
     }
     setInstances([...instances, inst])

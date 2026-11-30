@@ -218,7 +218,27 @@ async fn tokens_crud_end_to_end() {
     let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(j["tokens"].as_array().unwrap().len(), 0, "初始无 token");
 
-    // POST 加设备
+    // POST 不传 key → 后端 CSPRNG 生成并返回（前端不再 Math.random 造假）
+    let gen_payload = json!({"name": "生成设备"});
+    let resp = router.clone().oneshot(Request::post("/api/tokens").header("content-type", "application/json")
+        .body(Body::from(gen_payload.to_string())).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(j["ok"], true);
+    let generated = j["key"].as_str().expect("应返回后端生成的 key");
+    assert!(generated.starts_with("sk-myapi-"), "key 前缀: {}", generated);
+    assert_eq!(generated.len(), "sk-myapi-".len() + 32, "key 应为 16 字节 hex: {}", generated);
+    assert!(generated["sk-myapi-".len()..].chars().all(|c| c.is_ascii_hexdigit()), "key 应为 hex");
+    // 回读确认落库
+    let resp = router.clone().oneshot(Request::get("/api/tokens").body(Body::empty()).unwrap()).await.unwrap();
+    let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(j["tokens"][0]["key"], generated, "生成的 key 应落 gateway.yaml");
+    // 删除生成设备，恢复后续用例的初始状态
+    let del_gen = json!({"name": "生成设备"});
+    router.clone().oneshot(Request::delete("/api/tokens").header("content-type", "application/json")
+        .body(Body::from(del_gen.to_string())).unwrap()).await.unwrap();
+
+    // POST 加设备（显式 key 仍兼容）
     let add = json!({"name": "手机", "key": "sk-phone"});
     let resp = router.clone().oneshot(Request::post("/api/tokens").header("content-type", "application/json")
         .body(Body::from(add.to_string())).unwrap()).await.unwrap();

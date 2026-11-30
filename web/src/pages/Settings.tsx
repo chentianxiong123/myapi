@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Sun, Moon, Monitor, Languages, Database, Info } from 'lucide-react'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -5,6 +6,15 @@ import { useTheme } from '@/contexts/ThemeContext'
 export default function Settings() {
   const { theme, setTheme } = useTheme()
   const { i18n } = useTranslation()
+  const [version, setVersion] = useState('—')
+
+  // 版本号来自后端真实状态，不写死
+  useEffect(() => {
+    fetch('/api/system/status')
+      .then(r => r.json())
+      .then(d => { if (d?.version?.myapi) setVersion(d.version.myapi) })
+      .catch(() => { /* 保持 —，不造假 */ })
+  }, [])
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -71,7 +81,7 @@ export default function Settings() {
         <div className="space-y-2 text-sm">
           <div className="flex justify-between">
             <span className="text-gray-500">版本</span>
-            <span className="font-mono">0.1.0</span>
+            <span className="font-mono">{version}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-gray-500">项目</span>

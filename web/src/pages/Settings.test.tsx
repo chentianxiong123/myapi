@@ -5,10 +5,10 @@ import Settings from '@/pages/Settings'
 import { ThemeProvider } from '@/contexts/ThemeContext'
 
 /**
- * Settings 是纯前端页面：不调用任何 API（见 src/pages/Settings.tsx）。
- * 这里用 fetch 全部失败来验证「后端不可达也不影响设置页」，并覆盖主题/语言交互。
+ * Settings 版本读后端 /api/system/status（真实版本不写死），失败保持「—」不影响设置页。
+ * 覆盖主题/语言交互与「后端不可达也不崩」。
  */
-describe('Settings 页（设置：无 API 依赖）', () => {
+describe('Settings 页（设置）', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -17,8 +17,10 @@ describe('Settings 页（设置：无 API 依赖）', () => {
     void i18n.changeLanguage('zh')
   })
 
-  it('渲染外观 / 语言 / 关于等静态文本与版本号；fetch 失败也不发请求', async () => {
-    const fetchMock = vi.fn().mockRejectedValue(new Error('no backend'))
+  it('渲染外观 / 语言 / 关于；版本号读后端真实值，失败显示—不造假', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ ok: true, version: { myapi: '1.4.0', adapters: 10, agent_sync: '1.0.0' } }),
+    })
     vi.stubGlobal('fetch', fetchMock)
 
     render(<ThemeProvider><Settings /></ThemeProvider>)
@@ -34,11 +36,10 @@ describe('Settings 页（设置：无 API 依赖）', () => {
     expect(screen.getByText('English')).toBeInTheDocument()
     expect(screen.getByText('关于')).toBeInTheDocument()
     expect(screen.getByText('版本')).toBeInTheDocument()
-    expect(screen.getByText('0.1.0')).toBeInTheDocument()
+    expect(await screen.findByText('1.4.0')).toBeInTheDocument()  // 后端真版本，不再写死 0.1.0
     expect(screen.getByText('myapi · 个人网关 + 下发器')).toBeInTheDocument()
     expect(screen.getByText('一体化（网关 + 下发器）')).toBeInTheDocument()
-    // 纯前端页面，一次 API 都不打
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledWith('/api/system/status')
   })
 
   it('点击深色/浅色切换主题，写入 localStorage 并更新 html.dark', async () => {
@@ -71,6 +72,7 @@ describe('Settings 页（设置：无 API 依赖）', () => {
   it('没有 ThemeProvider 时用默认 context 也能渲染不崩', async () => {
     render(<Settings />)
     expect(await screen.findByText('设置')).toBeInTheDocument()
-    expect(screen.getByText('0.1.0')).toBeInTheDocument()
+    // 无后端 mock，版本保持 —，不写死假版本号
+    expect(screen.getByText('—')).toBeInTheDocument()
   })
 })

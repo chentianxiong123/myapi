@@ -121,7 +121,7 @@ describe('Routing（路由策略页）', () => {
     expect(toastMock).not.toHaveBeenCalledWith('已恢复默认')
   })
 
-  it('保存失败（POST 返回非 ok）时提示后端未实现并结束 busy', async () => {
+  it('保存失败（POST 返回非 ok）时提示真实错误并结束 busy', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: any) => {
       const url = typeof input === 'string' ? input : String(input)
       if (url.startsWith('/api/routing') && init?.method === 'POST') {
@@ -135,7 +135,7 @@ describe('Routing（路由策略页）', () => {
     const saveBtn = screen.getByRole('button', { name: /^保存$/ })
     fireEvent.click(saveBtn)
     await waitFor(() => {
-      expect(toastMock).toHaveBeenCalledWith('后端未实现，仅本地保存')
+      expect(toastMock).toHaveBeenCalledWith(expect.stringContaining('保存失败'))
     })
     expect(saveBtn).not.toBeDisabled() // finally 里 setBusy(false)
   })
