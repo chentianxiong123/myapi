@@ -615,7 +615,8 @@ export default function Providers() {
                             </div>
                           </div>
                           <div className="overflow-x-auto">
-                            <table className="w-full min-w-[560px] text-left text-xs">
+                            {/* 8 列 select 需足够宽，否则「auto（默认）」等文字被挤压重叠；窄屏走横向滚动 */}
+                            <table className="w-full min-w-[1200px] text-left text-xs">
                               <thead>
                                 <tr className="border-b border-gray-200 dark:border-gray-700">
                                   <th className="pb-1 font-medium text-gray-500">Name（上游真实名）</th>
