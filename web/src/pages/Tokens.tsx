@@ -1,35 +1,22 @@
 import { useEffect, useState } from 'react'
 import {
-  Plus, Key, Copy, Trash2, Pencil, Ban, Power, Activity, User, Check, RefreshCw,
+  Plus, Key, Copy, Trash2, Pencil, Power, User, Check,
 } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import StatusBar from '@/components/StatusBar'
 import type { ApiToken } from '@/lib/types'
-
-const DEFAULT_MASTER: ApiToken = {
-  id: 'master', name: '我的主密钥', key: 'sk-myapi-master-abc123', status: 'enabled',
-  unlimited_quota: true, remain_quota: 0, expired_time: '', models: [], ip_limit: '',
-  created_at: '2026-11-01 10:00:00', last_used_at: '2026-11-23 12:30:00', total_requests: 73301,
-}
-
-const DEFAULT_FRIENDS: ApiToken[] = [
-  { id: 'f-1', name: '老张', key: 'sk-myapi-friend-xxx111', status: 'enabled', unlimited_quota: false, remain_quota: 1000000, expired_time: '2026-12-31', models: ['deepseek-*'], ip_limit: '', created_at: '2026-11-10 09:00:00', last_used_at: '2026-11-22 20:15:00', total_requests: 1203 },
-  { id: 'f-2', name: '小李', key: 'sk-myapi-friend-yyy222', status: 'disabled', unlimited_quota: false, remain_quota: 500000, expired_time: '', models: [], ip_limit: '192.168.31.*', created_at: '2026-11-15 14:00:00', last_used_at: '', total_requests: 0 },
-]
 
 function genKey() {
   return `sk-myapi-${Math.random().toString(36).slice(2, 10)}`
 }
 
 export default function Tokens() {
-  const [master, setMaster] = useState<ApiToken>(DEFAULT_MASTER)
   const [friends, setFriends] = useState<ApiToken[]>([])
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState<ApiToken | null>(null)
-  const [showKey, setShowKey] = useState(false)
   const [showFriendKeys, setShowFriendKeys] = useState<Set<string>>(new Set())
 
-  // 多设备身份区分：从网关读设备 keys（auth.api_keys），增删改写回
+  // 后端 /api/tokens 只返回设备/好友密钥（[{name,key}]），没有 master 概念，也没有用量统计
   async function loadTokens() {
     try {
       const r = await fetch('/api/tokens')
@@ -48,11 +35,6 @@ export default function Tokens() {
   async function copyKey(key: string) {
     try { await navigator.clipboard.writeText(key); toast('密钥已复制') }
     catch { toast('复制失败') }
-  }
-
-  function toggleMaster() {
-    setMaster({ ...master, status: master.status === 'enabled' ? 'disabled' : 'enabled' })
-    toast(master.status === 'enabled' ? '主密钥已停用' : '主密钥已启用')
   }
 
   function newFriend() {
@@ -107,7 +89,7 @@ export default function Tokens() {
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-lg font-semibold">密钥管理</h2>
-          <p className="text-sm text-gray-500">自己的 agent 工具共用主密钥；分享给好友单独发密钥</p>
+          <p className="text-sm text-gray-500">主密钥由 gateway.yaml 配置；这里管理分配给好友/设备的独立密钥</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={newFriend} className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700">
@@ -116,27 +98,11 @@ export default function Tokens() {
         </div>
       </div>
 
-      {/* 我的主密钥（独立卡片，非表格） */}
+      {/* 主密钥说明：后端不返回 master，也不返回用量统计，前端不展示假密钥/假统计 */}
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="flex items-center gap-2 text-sm font-semibold"><Key className="h-4 w-4 text-blue-500" />我的主密钥</h3>
-          <div className="flex items-center gap-2">
-            <span className={`rounded px-2 py-0.5 text-xs ${master.status === 'enabled' ? 'bg-green-100 text-green-700 dark:bg-green-900/30' : 'bg-gray-100 text-gray-500 dark:bg-gray-700'}`}>
-              {master.status === 'enabled' ? '启用' : '停用'}
-            </span>
-            <button onClick={toggleMaster} className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${master.status === 'enabled' ? 'border-red-200 text-red-500 hover:bg-red-50' : 'border-green-200 text-green-600 hover:bg-green-50'}`}>
-              <Power className="h-3 w-3" />{master.status === 'enabled' ? '停用' : '启用'}
-            </button>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 rounded-lg bg-gray-50 p-3 dark:bg-gray-700/50">
-          <span className="font-mono text-sm">{showKey ? master.key : master.key.slice(0, 14) + '••••••••••'}</span>
-          <button onClick={() => setShowKey(!showKey)} className="text-gray-400 hover:text-gray-600" title="显示/隐藏"><Check className="h-4 w-4" /></button>
-          <button onClick={() => copyKey(master.key)} className="text-gray-400 hover:text-blue-600" title="复制"><Copy className="h-4 w-4" /></button>
-          <div className="flex-1" />
-          <div className="text-xs text-gray-400">所有 agent 工具共用 · 累计 {master.total_requests.toLocaleString()} 请求 · 最后 {master.last_used_at || '—'}</div>
-        </div>
-        <p className="mt-2 text-xs text-gray-400">自己的 pi / opencode / codex / claude 等全部工具共用这把主密钥；工具区分靠 User-Agent。</p>
+        <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Key className="h-4 w-4 text-blue-500" />主密钥</h3>
+        <p className="text-sm text-gray-500">主密钥由 gateway.yaml 的 auth.api_keys 配置，前端不展示明文，也不统计用量。</p>
+        <p className="mt-2 text-xs text-gray-400">查看使用该密钥的请求请到「通用日志」页；工具区分靠 User-Agent。</p>
       </div>
 
       {/* 好友密钥（表格） */}

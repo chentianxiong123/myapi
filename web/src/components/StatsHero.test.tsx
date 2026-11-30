@@ -28,7 +28,9 @@ describe('StatsHero（统计概览）', () => {
     expect(screen.getByText('请求数')).toBeInTheDocument()
     expect(screen.getByText('总 Tokens')).toBeInTheDocument()
     expect(screen.getByText(/成功/)).toBeInTheDocument()
-    expect(screen.getByText(/240\.0%/)).toBeInTheDocument()
+    // 后端 success_rate 已是百分点（97.6 = 97.6%），不再乘 100
+    expect(screen.getByText(/成功 97\.6%/)).toBeInTheDocument()
+    expect(screen.getByText(/2\.4%/)).toBeInTheDocument()
   })
 
   it('不渲染成本（cost 已彻底删除）', () => {
@@ -60,7 +62,7 @@ describe('StatsHero（统计概览）', () => {
     expect(container.querySelectorAll('svg')).toHaveLength(8)
   })
 
-  it('formatTokens 三档边界：M / k / 原始数字，formatPercent 小数比例', () => {
+  it('formatTokens 三档边界：M / k / 原始数字，百分比按后端百分点直接显示', () => {
     const boundary: StatsSummary = {
       ...stats,
       total_requests: 1_234_567,
@@ -68,9 +70,9 @@ describe('StatsHero（统计概览）', () => {
       total_output_tokens: 355_000,
       total_cache_creation_tokens: 999,
       total_cache_read_tokens: 500_000,
-      success_rate: 0.976,
-      cache_hit_rate: 0.394,
-      error_rate: 0.024,
+      success_rate: 97.6,
+      cache_hit_rate: 39.4,
+      error_rate: 2.4,
       avg_ttft_ms: 245.7,
       avg_speed_tps: 45.6,
     }
@@ -80,7 +82,7 @@ describe('StatsHero（统计概览）', () => {
     expect(cardOf('输入 Tokens')).toHaveTextContent('2.5M')
     expect(cardOf('输入 Tokens')).toHaveTextContent('新鲜 2.0M')
     expect(cardOf('输出 Tokens')).toHaveTextContent('355.0k')
-    expect(cardOf('输出 Tokens')).toHaveTextContent('46 tok/s')
+    expect(cardOf('输出 Tokens')).toHaveTextContent('均速 45.6 tok/s')
     expect(cardOf('缓存读取')).toHaveTextContent('500.0k')
     expect(cardOf('缓存读取')).toHaveTextContent('命中率 39.4%')
     expect(cardOf('缓存写入')).toHaveTextContent('999')

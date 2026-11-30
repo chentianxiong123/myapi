@@ -123,21 +123,21 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
           <span className="text-xs">{log.app_type}</span>
         </div>
       )
-    case 'key_name':
+    case 'key_name': {
+      const isFriend = !!log.key_name?.includes('好友')
       return (
         <div className="flex items-center gap-1">
           <span className="flex h-4 w-4 items-center justify-center rounded-full bg-orange-100 text-[9px] font-bold text-orange-600 dark:bg-orange-900/30">
-            {log.key_name?.includes('好友') ? '友' : '主'}
+            {!log.key_name ? '?' : isFriend ? '友' : '主'}
           </span>
-          <span className={`text-xs ${log.key_name?.includes('好友') ? 'text-orange-600' : 'text-gray-500'}`}>{log.key_name || '主密钥'}</span>
+          <span className={`text-xs ${isFriend ? 'text-orange-600' : 'text-gray-500'}`}>{log.key_name || '未知'}</span>
         </div>
       )
+    }
     case 'provider':
+      // 后端只返回 provider 字符串，没有 channel 编号；缺失时显示 —，不编造 #8
       return (
-        <div>
-          <div className="font-mono text-xs text-purple-600">#{log.status_code > 0 ? '8' : '-'}</div>
-          <div className="mt-0.5 text-xs text-gray-400">{log.provider}</div>
-        </div>
+        <div className="font-mono text-xs text-purple-600">{log.provider || '—'}</div>
       )
     case 'model':
       return (
@@ -195,7 +195,7 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
     case 'cache_write':
       return <span className="font-mono text-xs text-indigo-600">{formatTokens(log.cache_creation_tokens)}</span>
     case 'hit_rate':
-      return <span className="font-mono text-xs">{(log.cache_hit_rate * 100).toFixed(1)}%</span>
+      return <span className="font-mono text-xs">{log.cache_hit_rate.toFixed(1)}%</span>
     case 'speed':
       return <span className="font-mono text-xs text-blue-500">{log.output_speed_tps.toFixed(0)} t/s</span>
     case 'ttft':

@@ -31,20 +31,6 @@ interface RoutingDecision {
   status: 'ok' | 'error'
 }
 
-const MOCK_STATS: CircuitStats[] = [
-  { channel: 'SenseNova · 带key-ipv4', state: 'closed', consecutiveFailures: 0, consecutiveSuccesses: 12, totalRequests: 812, failedRequests: 7 },
-  { channel: 'SenseNova · 带key-ipv6', state: 'open', consecutiveFailures: 6, consecutiveSuccesses: 0, totalRequests: 198, failedRequests: 60 },
-  { channel: 'tavily · 无key-ipv6', state: 'half_open', consecutiveFailures: 0, consecutiveSuccesses: 1, totalRequests: 410, failedRequests: 33 },
-]
-
-const MOCK_DECISIONS: RoutingDecision[] = [
-  { time: '10:23:41', model: 'deepseek-v4-flash', channel: 'SenseNova · 带key-ipv4', reason: '黏性命中（会话 abc123）+ TTFT 最低', ttft_ms: 412, status: 'ok' },
-  { time: '10:23:12', model: 'deepseek-v4-flash', channel: 'SenseNova · 带key-ipv4', reason: '延迟感知（窗口内 380ms 最低）', ttft_ms: 387, status: 'ok' },
-  { time: '10:22:58', model: 'web-search', channel: 'tavily · 无key-ipv6', reason: 'capability 匹配（搜索）', ttft_ms: 1240, status: 'ok' },
-  { time: '10:22:30', model: 'deepseek-v4-flash', channel: 'pie-xian · 带key', reason: '熔断跳过 SenseNova-ipv6 → 切下一个', ttft_ms: 521, status: 'ok' },
-  { time: '10:22:01', model: 'deepseek-v4-flash', channel: 'SenseNova · 带key-ipv6', reason: '请求失败（连续 6 次）→ 熔断', ttft_ms: 8021, status: 'error' },
-]
-
 export default function Routing() {
   const [config, setConfig] = useState<RoutingConfig>(DEFAULT_ROUTING_CONFIG)
   const [stats, setStats] = useState<CircuitStats[]>([])
@@ -70,8 +56,7 @@ export default function Routing() {
       setConfig(DEFAULT_ROUTING_CONFIG)
       setUsingDefault(true)
     } finally {
-      setStats(MOCK_STATS)
-      setDecisions(MOCK_DECISIONS)
+      // 后端暂无熔断统计/决策流端点，不注入假数据；保持空态
       setLoaded(true)
     }
   }
@@ -158,6 +143,9 @@ export default function Routing() {
               </tr>
             </thead>
             <tbody>
+              {decisions.length === 0 && (
+                <tr><td colSpan={6} className="py-6 text-center text-xs text-gray-400">暂无决策记录（后端未提供观测端点）</td></tr>
+              )}
               {decisions.map((d, i) => (
                 <tr key={i} className="border-b border-gray-100 dark:border-gray-800">
                   <td className="py-2 font-mono text-xs text-gray-500">{d.time}</td>
@@ -193,6 +181,9 @@ export default function Routing() {
               </tr>
             </thead>
             <tbody>
+              {stats.length === 0 && (
+                <tr><td colSpan={5} className="py-6 text-center text-xs text-gray-400">暂无熔断数据（后端未提供观测端点）</td></tr>
+              )}
               {stats.map(s => (
                 <tr key={s.channel} className="border-b border-gray-100 dark:border-gray-800">
                   <td className="py-2 font-mono text-xs">{s.channel}</td>

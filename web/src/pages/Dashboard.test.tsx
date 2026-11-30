@@ -6,15 +6,15 @@ import Dashboard from '@/pages/Dashboard'
 const summary = {
   total_requests: 1234,
   success_count: 1172,
-  success_rate: 0.95,
+  success_rate: 95.0,   // 后端返回百分点（95.0 = 95%），不是小数比例
   error_count: 62,
-  error_rate: 0.05,
+  error_rate: 5.0,     // 百分点：5.0 = 5%
   total_input_tokens: 355000,
   total_output_tokens: 101000,
   total_cache_creation_tokens: 12300,
   total_cache_read_tokens: 89000,
   real_total_tokens: 558300,
-  cache_hit_rate: 0.394,
+  cache_hit_rate: 39.4,   // 百分点：39.4 = 39.4%
   avg_ttft_ms: 245,
   avg_latency_ms: 1800,
   avg_speed_tps: 45,
@@ -30,13 +30,13 @@ const providers = [
     status: 'healthy',
     total_requests: 900,
     avg_ttft_ms: 180,
-    error_rate: 0.02,
+    error_rate: 2.0,
     weight: 1,
     total_input_tokens: 10000,
     total_output_tokens: 5000,
     total_cache_read_tokens: 2000,
     total_cache_creation_tokens: 500,
-    cache_hit_rate: 0.3,
+    cache_hit_rate: 30.0,
   },
 ]
 

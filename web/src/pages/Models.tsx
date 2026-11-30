@@ -6,7 +6,7 @@ import type { ExposedModel, ModelRoute, ModelKind } from '@/lib/types'
 // 一个模型（alias）由多条通道供（跨供应商），按权重路由
 // 健康度/熔断/路由分流/通道来源 全部来自真实请求的被动统计
 
-// 被动统计的通道健康（后端未实现，先 mock；字段学 LiteLLM cooldown_handlers）
+// 被动统计的通道健康（接口暂未提供该字段；无数据时一律显示"无数据"，绝不 mock；字段学 LiteLLM cooldown_handlers）
 interface ChannelHealth {
   requests: number        // 窗口内请求数
   success_rate: number    // 成功率 %
@@ -26,11 +26,20 @@ interface ModelWithHealth extends Omit<ExposedModel, 'routes'> {
   routes: ModelRouteHealth[]
 }
 
-// 模型整体健康：由各通道加权聚合
-function modelHealth(m: ModelWithHealth): { status: 'healthy' | 'degraded' | 'error'; successRate: number; avgTtft: number; requests: number } {
+// 模型整体健康：由各通道加权聚合；没有任何请求时是「无数据」，不是健康/100%
+type ModelHealthStatus = 'healthy' | 'degraded' | 'error' | 'no-data'
+
+interface ModelHealthAgg {
+  status: ModelHealthStatus
+  successRate: number
+  avgTtft: number
+  requests: number
+}
+
+function modelHealth(m: ModelWithHealth): ModelHealthAgg {
   const routes = m.routes as ModelRouteHealth[]
   const totalReq = routes.reduce((s, r) => s + r.health.requests, 0)
-  if (totalReq === 0) return { status: 'healthy', successRate: 100, avgTtft: 0, requests: 0 }
+  if (totalReq === 0) return { status: 'no-data', successRate: 0, avgTtft: 0, requests: 0 }
   const weighted = routes.reduce((s, r) => s + r.health.success_rate * r.health.requests, 0) / totalReq
   const ttft = routes.reduce((s, r) => s + r.health.avg_ttft_ms * r.health.requests, 0) / totalReq
   const status = weighted >= 99 ? 'healthy' : weighted >= 90 ? 'degraded' : 'error'
@@ -78,6 +87,7 @@ export default function Models() {
     healthy: models.filter(m => modelHealth(m).status === 'healthy').length,
     degraded: models.filter(m => modelHealth(m).status === 'degraded').length,
     error: models.filter(m => modelHealth(m).status === 'error').length,
+    noData: models.filter(m => modelHealth(m).status === 'no-data').length,
   }
 
   return (
@@ -93,9 +103,10 @@ export default function Models() {
       </div>
 
       {/* 总览卡（学 StatsHero） */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
           { label: '模型总数', value: summary.total, sub: '对外暴露', icon: Layers, color: 'text-blue-600' },
+          { label: '未采集', value: summary.noData, sub: '无请求数据', icon: Activity, color: 'text-gray-500' },
           { label: '健康', value: summary.healthy, sub: '≥99% 成功率', icon: ShieldCheck, color: 'text-green-600' },
           { label: '降级', value: summary.degraded, sub: '90~99%', icon: AlertTriangle, color: 'text-amber-600' },
           { label: '异常', value: summary.error, sub: '<90% / 熔断', icon: PauseCircle, color: 'text-red-600' },
@@ -112,8 +123,9 @@ export default function Models() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {models.map((m) => {
           const agg = modelHealth(m)
-          const statusColor = agg.status === 'healthy' ? 'bg-green-500' : agg.status === 'degraded' ? 'bg-amber-500' : 'bg-red-500'
-          const statusText = agg.status === 'healthy' ? '健康' : agg.status === 'degraded' ? '降级' : '异常'
+          const noData = agg.status === 'no-data'
+          const statusColor = noData ? 'bg-gray-400' : agg.status === 'healthy' ? 'bg-green-500' : agg.status === 'degraded' ? 'bg-amber-500' : 'bg-red-500'
+          const statusText = noData ? '无数据' : agg.status === 'healthy' ? '健康' : agg.status === 'degraded' ? '降级' : '异常'
           return (
             <div key={m.id} className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
               {/* 模型头：alias + 类型 + 整体健康 */}
@@ -131,11 +143,11 @@ export default function Models() {
               <div className="mb-3 grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-gray-50 p-2 dark:bg-gray-700/50">
                   <div className="text-xs text-gray-400">成功率</div>
-                  <div className="font-mono text-sm font-semibold">{agg.successRate.toFixed(1)}%</div>
+                  <div className="font-mono text-sm font-semibold">{noData ? '—' : `${agg.successRate.toFixed(1)}%`}</div>
                 </div>
                 <div className="rounded-lg bg-gray-50 p-2 dark:bg-gray-700/50">
                   <div className="flex items-center justify-center gap-0.5 text-xs text-gray-400"><Clock className="h-3 w-3" />首字</div>
-                  <div className="font-mono text-sm font-semibold">{Math.round(agg.avgTtft)}ms</div>
+                  <div className="font-mono text-sm font-semibold">{noData ? '—' : `${Math.round(agg.avgTtft)}ms`}</div>
                 </div>
                 <div className="rounded-lg bg-gray-50 p-2 dark:bg-gray-700/50">
                   <div className="flex items-center justify-center gap-0.5 text-xs text-gray-400"><Activity className="h-3 w-3" />请求数</div>

@@ -144,12 +144,12 @@ export default function DateRangePicker({
           {/* 精确起止时间（学 new-api datetime-local start_time/end_time） */}
           <div className="mb-3 border-t border-gray-200 pt-3 dark:border-gray-700">
             <div className="mb-1.5 text-xs font-medium text-gray-500">精确时段</div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
               <input type="datetime-local" value={datetimeStart} onChange={e => setDatetimeStart(e.target.value)}
-                className="w-full rounded border border-gray-300 px-1.5 py-1 text-xs dark:border-gray-600 dark:bg-gray-700" />
-              <span className="text-xs text-gray-400">至</span>
+                className="min-w-0 flex-1 rounded border border-gray-300 px-1.5 py-1 text-xs dark:border-gray-600 dark:bg-gray-700" />
+              <span className="shrink-0 text-center text-xs text-gray-400 sm:shrink">至</span>
               <input type="datetime-local" value={datetimeEnd} onChange={e => setDatetimeEnd(e.target.value)}
-                className="w-full rounded border border-gray-300 px-1.5 py-1 text-xs dark:border-gray-600 dark:bg-gray-700" />
+                className="min-w-0 flex-1 rounded border border-gray-300 px-1.5 py-1 text-xs dark:border-gray-600 dark:bg-gray-700" />
             </div>
             <button onClick={applyDatetime}
               className="mt-1.5 w-full rounded bg-blue-600 py-1 text-xs text-white hover:bg-blue-700">

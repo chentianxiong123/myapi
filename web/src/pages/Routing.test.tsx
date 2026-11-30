@@ -37,19 +37,18 @@ function stubFetch(overrides: Record<string, unknown> = {}) {
 describe('Routing（路由策略页）', () => {
   beforeEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); toastMock.mockClear() })
 
-  it('正常 mock API 返回真配置时渲染标题、决策流与熔断状态', async () => {
+  it('正常 mock API 返回真配置时渲染标题；观测区无假数据显示空态', async () => {
     stubFetch()
     render(<Routing />)
 
     expect(await screen.findByRole('heading', { name: '路由策略' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /路由决策流（实时）/ })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /通道熔断状态（实时）/ })).toBeInTheDocument()
-    // 页面内建的观测数据（真渲染，不是空壳）
-    expect(screen.getByText('web-search')).toBeInTheDocument()
-    expect(screen.getAllByText('SenseNova · 带key-ipv4').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('成功').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('失败').length).toBeGreaterThan(0)
-    expect(screen.getByText('熔断中')).toBeInTheDocument()
+    // 后端暂无观测端点 → 不注入假决策/假熔断，显示诚实空态
+    expect(screen.getByText(/暂无决策记录/)).toBeInTheDocument()
+    expect(screen.getByText(/暂无熔断数据/)).toBeInTheDocument()
+    expect(screen.queryByText('web-search')).not.toBeInTheDocument()
+    expect(screen.queryByText('熔断中')).not.toBeInTheDocument()
     // mock 配置确实生效：auto_mode.enabled = false → 复选框未勾选
     expect(screen.getByRole('checkbox', { name: /Auto 自动路由/ })).not.toBeChecked()
   })

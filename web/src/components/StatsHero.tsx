@@ -12,8 +12,9 @@ function formatTokens(n: number): string {
   return n.toLocaleString()
 }
 
+// 后端 success_rate / cache_hit_rate / error_rate 已是百分点（100.0 = 100%），不再乘 100
 function formatPercent(n: number): string {
-  return `${(n * 100).toFixed(1)}%`
+  return `${(n || 0).toFixed(1)}%`
 }
 
 export default function StatsHero({ stats, loading }: Props) {
@@ -37,6 +38,7 @@ export default function StatsHero({ stats, loading }: Props) {
     },
     {
       label: '总 Tokens',
+      value: formatTokens(stats.real_total_tokens ?? 0),
       sub: '含缓存',
       icon: Layers,
       color: 'text-violet-600 bg-violet-50 dark:bg-violet-900/20',
@@ -51,7 +53,7 @@ export default function StatsHero({ stats, loading }: Props) {
     {
       label: '输出 Tokens',
       value: formatTokens(stats.total_output_tokens),
-      sub: `${stats.avg_speed_tps.toFixed(0)} tok/s`,
+      sub: `均速 ${formatTokens(stats.avg_speed_tps ?? 0)} tok/s`,
       icon: ArrowUpFromLine,
       color: 'text-green-600 bg-green-50 dark:bg-green-900/20',
     },
@@ -72,7 +74,7 @@ export default function StatsHero({ stats, loading }: Props) {
     {
       label: '平均首字',
       value: `${stats.avg_ttft_ms.toFixed(0)}ms`,
-      sub: `${stats.avg_speed_tps.toFixed(0)} tok/s`,
+      sub: `均延迟 ${stats.avg_latency_ms.toFixed(0)}ms`,
       icon: Zap,
       color: 'text-orange-600 bg-orange-50 dark:bg-orange-900/20',
     },

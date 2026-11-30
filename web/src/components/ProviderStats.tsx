@@ -47,7 +47,7 @@ export default function ProviderStats({ providers, loading }: Props) {
                 <td className="py-2 font-medium">{p.name}</td>
                 <td className="py-2">{p.total_requests.toLocaleString()}</td>
                 <td className="py-2">{p.avg_ttft_ms.toFixed(0)}ms</td>
-                <td className="py-2">{(p.error_rate * 100).toFixed(1)}%</td>
+                <td className="py-2">{p.error_rate.toFixed(1)}%</td>
                 <td className="py-2">{p.weight}</td>
                 <td className="py-2">
                   <span className="flex items-center gap-1">

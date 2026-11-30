@@ -35,13 +35,12 @@ export default function Providers() {
     try {
       const res = await fetch('/api/proxypools')
       const data = await res.json()
-      setProxyPools(data.pools || [])
-    } catch {
-      // 示例池（学 9router proxyPools）
-      setProxyPools([
-        { id: 'p-1', name: '家里 Clash', proxyUrl: 'http://127.0.0.1:7890', type: 'http', isActive: true, strictProxy: false, testStatus: 'ok' },
-        { id: 'p-2', name: '服务器代理', proxyUrl: 'socks5://192.168.31.12:1080', type: 'socks5', isActive: true, strictProxy: true, testStatus: 'unknown' },
-      ])
+      // 后端 gateway.yaml 段名/响应字段是 proxy_pools；兼容旧字段 pools
+      setProxyPools(data.proxy_pools || data.pools || [])
+    } catch (e: any) {
+      // 加载失败就保持空态，绝不塞示例数据
+      setProxyPools([])
+      toast(`加载代理池失败：${e?.message || '网络错误'}`)
     }
   }
 
@@ -50,79 +49,10 @@ export default function Providers() {
       const res = await fetch('/api/providers')
       const data = await res.json()
       setProviders(data.providers || [])
-    } catch {
-      // 后端还没写，用示例数据（密钥池 + 通道，学 LiteLLM Deployment）
-      setProviders([
-        {
-          name: 'SenseNova',
-          base_url: 'https://token.sensenova.cn/v1',
-          disabled: false,
-          headers: { 'User-Agent': 'opencode/1.18.30' },
-          proxy: '',
-          proxy_pool_id: '',
-          proxy_strategy: 'none',
-          keys: [
-            { name: '主', 'api-key': 'sk-sensenova' },
-            { name: '备用', 'api-key': 'sk-sensenova-backup' },
-          ],
-          channels: [
-            {
-              id: 'c-1', name: '带key-ipv4', path: 'IPv4 直连', key_name: '主', weight: 8,
-              models: [
-                { name: 'deepseek-v4-flash', alias: 'deepseek-v4-flash', protocol: 'openai_chat' },
-                { name: 'sensenova-6.8-flash-lite', protocol: 'openai_chat', kind: 'chat' },
-              ],
-            },
-            {
-              id: 'c-2', name: '带key-ipv6', path: 'IPv6', key_name: '备用', weight: 2,
-              models: [
-                { name: 'deepseek-v4.1-flash', alias: 'deepseek-v4-flash', protocol: 'openai_responses' },
-              ],
-            },
-          ],
-        },
-        {
-          name: 'tavily',
-          base_url: 'https://api.tavily.com',
-          disabled: false,
-          headers: {},
-          proxy: '',
-          proxy_pool_id: '',
-          proxy_strategy: 'none',
-          keys: [
-            { name: '主', 'api-key': 'sk-tavily' },
-          ],
-          channels: [
-            {
-              id: 'c-3', name: '带key-ipv4', path: 'IPv4', key_name: '主', weight: 6,
-              models: [{ name: 'tavily/search', alias: 'tavily/search', protocol: 'openai_chat', kind: 'webSearch' }],
-            },
-            {
-              id: 'c-4', name: '无key-ipv6', path: 'IPv6', key_name: '', weight: 4,
-              models: [{ name: 'tavily/search', alias: 'tavily/search', protocol: 'openai_chat', kind: 'webSearch' }],
-            },
-          ],
-        },
-        {
-          name: 'pie-xian',
-          base_url: 'https://api.pie-xian.com/v1',
-          disabled: false,
-          headers: {},
-          proxy: '',
-          proxy_pool_id: '',
-          proxy_strategy: 'none',
-          keys: [{ name: '主', 'api-key': 'sk-pie' }],
-          channels: [
-            {
-              id: 'c-5', name: '主通道', key_name: '主', weight: 1,
-              models: [
-                { name: 'gemini-3.1-flash-lite', alias: 'gemini-3.5-flash-lite', protocol: 'gemini' },
-                { name: 'hy4-flash-free', alias: 'hy4', protocol: 'ollama' },
-              ],
-            },
-          ],
-        },
-      ])
+    } catch (e: any) {
+      // 加载失败就保持空态，绝不塞示例数据
+      setProviders([])
+      toast(`加载供应商失败：${e?.message || '网络错误'}`)
     } finally {
       setBusy(false)
     }
@@ -340,8 +270,8 @@ export default function Providers() {
     try {
       await postJSON('/api/providers', { providers })
       toast('供应商已保存')
-    } catch {
-      toast('后端未实现，仅本地保存')
+    } catch (e: any) {
+      toast(`保存失败：${e?.message || '网络错误'}`)
     } finally {
       setBusy(false)
     }

@@ -43,6 +43,8 @@ describe('Logs 页（通用日志）', () => {
     expect(screen.getByText('agnes-chat')).toBeInTheDocument()
     expect(screen.getByText('pi')).toBeInTheDocument()
     expect(screen.getByText('codex')).toBeInTheDocument()
+    expect(screen.getByText('deepseek')).toBeInTheDocument()        // provider 用后端真值
+    expect(screen.queryByText('#8')).not.toBeInTheDocument()       // 不再编造 provider 编号
     expect(screen.getAllByText('100').length).toBeGreaterThan(0)   // 行1 输入
     expect(screen.getAllByText('200').length).toBeGreaterThan(0)   // 行1 缓存命中
     expect(screen.getAllByText('80').length).toBeGreaterThan(0)    // 行2 输入
@@ -289,17 +291,24 @@ describe('Logs 页（通用日志）', () => {
     expect(screen.getByText('共 500 条')).toBeInTheDocument()
   })
 
-  it('后端稀疏行：缺省字段使用安全默认值，不伪造速率/命中率', async () => {
+  it('后端稀疏行：缺省字段显示 —/未知，不猜测来源也不伪造速率/命中率', async () => {
     stubFetch({ logs: [{}] })
     render(<Logs />)
-    expect(await screen.findByText('gateway')).toBeInTheDocument()
-    expect(screen.getByText('#-')).toBeInTheDocument()
+    expect(await screen.findByText('显示 1 / 1 条')).toBeInTheDocument()
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2)
+    expect(screen.queryByText('gateway')).not.toBeInTheDocument()
+    expect(screen.queryByText('#-')).not.toBeInTheDocument()
+    expect(screen.queryByText('#8')).not.toBeInTheDocument()
     expect(screen.getByText('0 t/s')).toBeInTheDocument()
     expect(screen.getAllByText('0').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: /^列 / }))
     fireEvent.click(screen.getByRole('button', { name: '命中率' }))
     expect(screen.getAllByText('0.0%').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '使用者' }))
+    expect(screen.getByText('未知')).toBeInTheDocument()
+    expect(screen.queryByText('主密钥')).not.toBeInTheDocument()
   })
 
   it('data.logs 缺失时按空列表处理', async () => {

@@ -311,8 +311,11 @@ pub fn query_summary(root: &std::path::Path) -> Result<Value, String> {
     let avg_ttft: f64 = 0.0; // rollup 不存 ttft，明细部分已裁剪；新数据可参考 query_stats
     let success_rate = if total > 0 { success as f64 / total as f64 * 100.0 } else { 0.0 };
     let error_rate = if total > 0 { errors as f64 / total as f64 * 100.0 } else { 0.0 };
-    // 输出速度：out_tok / 平均延迟（ms→s）
-    let avg_speed = if avg_latency > 0.0 { out_tok as f64 / (avg_latency / 1000.0) } else { 0.0 };
+    // 输出速度：平均每次输出 token / 平均延迟（ms→s）
+    // 不能用总输出 token 除以单次平均延迟——量纲错误会算出 20 万 tok/s 的荒谬值
+    let avg_speed = if avg_latency > 0.0 && total > 0 {
+        (out_tok as f64 / total as f64) / (avg_latency / 1000.0)
+    } else { 0.0 };
     Ok(json!({
         "total_requests": total,
         "success_count": success,

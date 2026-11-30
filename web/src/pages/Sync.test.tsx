@@ -1,40 +1,34 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import Sync from '@/pages/Sync'
 
-/** 按 URL 分发 mock fetch：Sync 只GET一个配置端点，diff 是 POST */
-function stubFetch(overrides: Record<string, unknown> = {}) {
-  const routes: Record<string, unknown> = {
-    '/api/sync/config': {
-      hosts: [mockHost],
-      instances: { omp: [{ name: 'main', host: 'devbox', path: '~/.omp/models.yml' }] },
-      agentConfig: {
-        context_window: 128000, max_tokens: 8192, reasoning: true,
-        default_input_modes: ['text'], image_models: [], include_models: [], exclude_models: [],
-      },
-    },
-    '/api/sync/diff': { ok: true },
-    ...overrides,
-  }
-  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-    const url = typeof input === 'string' ? input : String(input)
-    const key = Object.keys(routes).find(k => url.startsWith(k))
-    if (key) return { ok: true, json: async () => routes[key] }
-    return { ok: false, status: 404, statusText: 'Not Found', json: async () => ({}) }
-  }))
+/**
+ * 后端 GET /api/sync/config 的真实形状：{ok, config: <myapi-config.yaml 解析对象>}
+ * config 里是 hosts 映射 + adapter_instances 映射 + myapi（不是顶层 hosts/instances/agentConfig）
+ */
+const mockConfig = {
+  myapi: {
+    context_window: 128000, max_tokens: 8192, reasoning: true,
+    default_input_modes: ['text'], image_models: [], include_models: [], exclude_models: [],
+  },
+  hosts: { devbox: { ssh: 'tester@10.0.0.5:2222', platform: 'unix' } },
+  adapter_instances: { omp: [{ name: 'main', host: 'devbox', path: '~/.omp/models.yml' }] },
 }
 
-const mockHost = {
-  name: 'devbox',
-  host: '10.0.0.5',
-  port: 2222,
-  user: 'tester',
-  auth_type: 'key',
-  key_path: '~/.ssh/id_test',
-  password: '',
-  ssh_alias: 'devbox',
-  platform: 'unix',
-  notes: '测试机',
+/** 按 URL 分发 mock fetch：config GET、diff POST、apply POST */
+function stubFetch(overrides: Record<string, unknown> = {}) {
+  const routes: Record<string, unknown> = {
+    '/api/sync/config': { ok: true, config: mockConfig },
+    '/api/sync/diff': { ok: true },
+    '/api/apply': { ok: true, result: { applied: ['devbox'] } },
+    ...overrides,
+  }
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : String(input)
+    const key = Object.keys(routes).find(k => url.startsWith(k))
+    if (key) return { ok: true, status: 200, statusText: 'OK', json: async () => routes[key] }
+    return { ok: false, status: 404, statusText: 'Not Found', json: async () => ({}) }
+  }))
 }
 
 /** 页面里的 select 都没绑 label，按 option 文案定位 */
@@ -60,7 +54,7 @@ async function renderSync() {
 describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
   beforeEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('mock API 真数据：渲染主机数与实例数、主机地址、Adapter 实例', async () => {
+  it('真实 API 数据：从 data.config 映射主机数/实例数、主机地址、Adapter 实例与 myapi 配置', async () => {
     stubFetch()
     render(<Sync />)
     expect(await screen.findByText(/1 台主机 · 1 个实例/)).toBeInTheDocument()
@@ -70,25 +64,55 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     expect(screen.getByText('密钥')).toBeInTheDocument()
     expect(screen.getByText('omp')).toBeInTheDocument()
     expect(screen.getByText('1 台')).toBeInTheDocument()
-    // agentConfig 也来自真数据
+    // context_window / max_tokens 来自 config.myapi
     expect(screen.getByDisplayValue('128000')).toBeInTheDocument()
     expect(screen.getByDisplayValue('8192')).toBeInTheDocument()
   })
 
-  it('API 失败/空数据：显示 0 台主机，不造假数据', async () => {
-    stubFetch({ '/api/sync/config': { ok: false, error: 'backend down' } })
+  it('字段名回归：旧顶层 hosts/instances/agentConfig 不再被读取', async () => {
+    stubFetch({
+      '/api/sync/config': {
+        ok: true,
+        hosts: [{ name: 'devbox', host: '10.0.0.5' }],
+        instances: { omp: [{ name: 'main', host: 'devbox', path: '~/.omp/models.yml' }] },
+        agentConfig: { context_window: 999999, max_tokens: 7777 },
+      },
+    })
     render(<Sync />)
     expect(await screen.findByText(/0 台主机 · 0 个实例/)).toBeInTheDocument()
-    // 源码 catch 分支里的示例主机 win11 不应出现
+    expect(screen.queryByDisplayValue('devbox')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('999999')).not.toBeInTheDocument()
+    expect(screen.getByDisplayValue('256000')).toBeInTheDocument() // UI 默认，不是后端数据
+  })
+
+  it('config 为 JSON 字符串时也能解析映射', async () => {
+    stubFetch({ '/api/sync/config': { ok: true, config: JSON.stringify(mockConfig) } })
+    render(<Sync />)
+    expect(await screen.findByText(/1 台主机 · 1 个实例/)).toBeInTheDocument()
+    expect(screen.getByDisplayValue('devbox')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('128000')).toBeInTheDocument()
+  })
+
+  it('config 为空对象 / ok:false / HTTP 错误：显示 0 台主机，不造假数据', async () => {
+    stubFetch({ '/api/sync/config': { ok: true, config: {} } })
+    render(<Sync />)
+    expect(await screen.findByText(/0 台主机 · 0 个实例/)).toBeInTheDocument()
     expect(screen.queryByDisplayValue('win11')).not.toBeInTheDocument()
     expect(screen.queryByText('192.168.31.12')).not.toBeInTheDocument()
-    expect(screen.getByText('omp')).toBeInTheDocument()
-    // 10 个 Adapter 都显示 0 台（单例查询会撞到多个）
+    expect(screen.queryByDisplayValue('devbox')).not.toBeInTheDocument()
+    // 10 个 Adapter 都显示 0 台
     expect(screen.getAllByText('0 台')).toHaveLength(10)
     expect(screen.getByText('— 选择上方功能执行')).toBeInTheDocument()
   })
 
-  it('展开主机后显示 SSH 详情，且字段可编辑', async () => {
+  it('ok:false 的 config 响应同样落到空态', async () => {
+    stubFetch({ '/api/sync/config': { ok: false, error: 'backend down' } })
+    render(<Sync />)
+    expect(await screen.findByText(/0 台主机 · 0 个实例/)).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('devbox')).not.toBeInTheDocument()
+  })
+
+  it('展开主机后显示由 ssh 串解析出的用户名/地址/端口，且字段可编辑', async () => {
     stubFetch()
     const { container } = render(<Sync />)
     await screen.findByText(/1 台主机 · 1 个实例/)
@@ -97,10 +121,12 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     expect(screen.getByText('IP / Hostname')).toBeInTheDocument()
     expect(screen.getByText('SSH 端口')).toBeInTheDocument()
     expect(screen.getByDisplayValue('2222')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('tester')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('tester@10.0.0.5:2222')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('192.168.1.100'), { target: { value: '10.0.0.9' } })
     expect(screen.getByDisplayValue('10.0.0.9')).toBeInTheDocument()
-    // auth_type=key 时渲染的是 SSH 密钥路径（"密码"只是 select 里始终存在的 option 文案）
-    expect(screen.getByDisplayValue('~/.ssh/id_test')).toBeInTheDocument()
+    // auth_type 来自 key_path 兜底（默认密钥认证）
+    expect(screen.getByDisplayValue('~/.ssh/id_ed25519')).toBeInTheDocument()
     expect(container).toBeTruthy()
   })
 
@@ -117,7 +143,7 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     expect(await screen.findByText(/1 台主机 · 1 个实例/)).toBeInTheDocument()
   })
 
-  it('交互：检查 Diff 调用 /api/sync/diff 并写日志', async () => {
+  it('交互：检查 Diff 调用 /api/sync/diff 并写真实返回日志', async () => {
     stubFetch()
     render(<Sync />)
     await screen.findByText(/1 台主机 · 1 个实例/)
@@ -127,16 +153,21 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
       String(c[0]).startsWith('/api/sync/diff'))).toBe(true)
   })
 
-  it('交互：全部同步统计实例数并写日志', async () => {
+  it('全部同步真实 POST /api/apply，展示后端返回，不再伪造"已同步 N 个实例"', async () => {
     stubFetch()
     render(<Sync />)
     await screen.findByText(/1 台主机 · 1 个实例/)
     fireEvent.click(screen.getByRole('button', { name: /全部同步/ }))
-    expect(await screen.findByText(/✓ 已同步 1 个实例/, {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(await screen.findByText(/✓ \/api\/apply 成功/)).toBeInTheDocument()
+    expect(screen.getByText(/后端返回 \{"applied":\["devbox"\]}/)).toBeInTheDocument()
+    expect(screen.queryByText(/✓ 已同步 \d+ 个实例/)).not.toBeInTheDocument()
+    const call = (globalThis.fetch as any).mock.calls.find((c: any[]) => String(c[0]) === '/api/apply')
+    expect(call[1].method).toBe('POST')
+    expect(JSON.parse(call[1].body)).toEqual({})
     expect(screen.getByRole('button', { name: /清空日志/ })).toBeInTheDocument()
   })
 
-  it('交互：展开 Adapter 后可见实例与单点覆盖，单 Adapter 同步', async () => {
+  it('单 Adapter 同步 POST /api/apply 带 adapter 参数，展示后端返回', async () => {
     stubFetch()
     render(<Sync />)
     await screen.findByText(/1 台主机 · 1 个实例/)
@@ -145,21 +176,44 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     expect(screen.getByDisplayValue('main')).toBeInTheDocument()
     expect(screen.getByDisplayValue('~/.omp/models.yml')).toBeInTheDocument()
     expect(screen.getByText('单点覆盖')).toBeInTheDocument()
-    // 10 个 Adapter 都有「同步」按钮，限定到 omp 那一行的按钮容器内
+
     const ompSyncBtn = within(screen.getByText('omp').parentElement!).getByRole('button', { name: '同步' })
     fireEvent.click(ompSyncBtn)
-    expect(await screen.findByText(/✓ omp 已同步/, {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(await screen.findByText(/✓ \/api\/apply 成功/)).toBeInTheDocument()
+    expect(screen.queryByText(/✓ omp 已同步/)).not.toBeInTheDocument()
+    const call = (globalThis.fetch as any).mock.calls.find((c: any[]) => String(c[0]) === '/api/apply')
+    expect(JSON.parse(call[1].body)).toEqual({ adapter: 'omp' })
   })
 
-  // ---------- 补充：catch / 全字段编辑 / 实例 CRUD / 单点覆盖 / 日志 ----------
+  it('/api/apply 返回 ok:false 时展示真实错误，不报成功', async () => {
+    stubFetch({ '/api/apply': { ok: false, error: '下发失败：目标不可达' } })
+    render(<Sync />)
+    await screen.findByText(/1 台主机 · 1 个实例/)
+    fireEvent.click(screen.getByRole('button', { name: /全部同步/ }))
+    expect(await screen.findByText(/⚠ 全部同步失败：下发失败：目标不可达/)).toBeInTheDocument()
+    expect(screen.queryByText(/✓ \/api\/apply 成功/)).not.toBeInTheDocument()
+  })
 
-  it('fetch 抛错：走 catch 分支渲染内置示例主机与实例', async () => {
+  it('/api/apply 抛错时展示真实异常信息', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/apply') throw new Error('apply offline')
+      if (url.startsWith('/api/sync/config')) return { ok: true, json: async () => ({ ok: true, config: mockConfig }) }
+      return { ok: true, json: async () => ({ ok: true }) }
+    }))
+    render(<Sync />)
+    await screen.findByText(/1 台主机 · 1 个实例/)
+    fireEvent.click(screen.getByRole('button', { name: /全部同步/ }))
+    expect(await screen.findByText(/⚠ 全部同步请求失败：apply offline/)).toBeInTheDocument()
+  })
+
+  it('fetch 抛错：走 catch 分支保持真实空态，不渲染旧示例主机与实例', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
     render(<Sync />)
-    expect(await screen.findByText(/3 台主机 · 6 个实例/)).toBeInTheDocument()
-    expect(screen.getByDisplayValue('win11')).toBeInTheDocument()
-    expect(screen.getByText('192.168.31.12')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('localhost')).toBeInTheDocument()
+    expect(await screen.findByText(/0 台主机 · 0 个实例/)).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('win11')).not.toBeInTheDocument()
+    expect(screen.queryByText('192.168.31.12')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('localhost')).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('devbox')).not.toBeInTheDocument()
   })
 
@@ -191,14 +245,12 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     expect(screen.getByDisplayValue('devbox-alias')).toBeInTheDocument()
     expect(screen.getByDisplayValue('新备注')).toBeInTheDocument()
 
-    // 切换密码认证 → 渲染密码输入框（认证方式 select 的另一侧）
     fireEvent.change(selectWithOption('SSH 密钥'), { target: { value: 'password' } })
     const pwd = document.querySelector('input[type="password"]') as HTMLInputElement
     expect(pwd).toBeInTheDocument()
     fireEvent.change(pwd, { target: { value: 's3cr3t' } })
     expect(screen.getByDisplayValue('s3cr3t')).toBeInTheDocument()
 
-    // 删除主机（头部 trash）
     const header = screen.getByPlaceholderText('主机名').parentElement as HTMLElement
     fireEvent.click(within(header).getAllByRole('button').find(b => b.className.includes('text-red-500'))!)
     expect(await screen.findByText(/0 台主机 · 1 个实例/)).toBeInTheDocument()
@@ -253,7 +305,6 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     fireEvent.click(screen.getByText('omp'))
     expect(await screen.findByText('单点覆盖')).toBeInTheDocument()
 
-    // 覆盖区默认折叠 → 展开
     const header = screen.getByText('单点覆盖').parentElement as HTMLElement
     fireEvent.click(within(header).getAllByRole('button')[0])
     expect(screen.getByText(/未启用——此工具使用全局默认值/)).toBeInTheDocument()
@@ -274,12 +325,10 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     expect(screen.getByDisplayValue('4096')).toBeInTheDocument()
     expect(screen.getByDisplayValue('text, audio')).toBeInTheDocument()
 
-    // 清空数值/思考模式 → setOverrideIf 的删除字段分支
     fireEvent.change(screen.getByPlaceholderText('全局 128000'), { target: { value: '' } })
     fireEvent.change(reasoningOverride, { target: { value: '' } })
     expect((screen.getByPlaceholderText('全局 128000') as HTMLInputElement).value).toBe('')
 
-    // 禁用覆盖
     fireEvent.click(enableCb)
     expect(enableCb).not.toBeChecked()
     expect(screen.getByText(/0 个已覆盖/)).toBeInTheDocument()
@@ -299,14 +348,12 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
 
   it('边界：展开再折叠、空实例 adapter 添加实例、数字输入清空走默认值', async () => {
     await renderSync()
-    // 主机展开再折叠（toggleHost 的 delete 一侧）
     const hostToggle = screen.getAllByRole('button').find(b => b.className === 'text-gray-400')!
     fireEvent.click(hostToggle)
     expect(await screen.findByText('IP / Hostname')).toBeInTheDocument()
     fireEvent.click(hostToggle)
     expect(screen.queryByText('IP / Hostname')).not.toBeInTheDocument()
 
-    // adapter 展开再折叠（toggleAdapter 的 delete 一侧）+ 空实例数组兜底
     fireEvent.click(screen.getByText('pi'))
     expect(await within(adapterBox('pi')).findByText('添加实例')).toBeInTheDocument()
     fireEvent.click(within(adapterBox('pi')).getByRole('button', { name: /添加实例/ }))
@@ -314,7 +361,6 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     fireEvent.click(screen.getByText('pi'))
     expect(within(adapterBox('pi')).queryByText('添加实例')).not.toBeInTheDocument()
 
-    // 覆盖区展开再折叠（toggleOverride 的 delete 一侧）
     fireEvent.click(screen.getByText('omp'))
     const overrideHeader = within(adapterBox('omp')).getByText('单点覆盖').parentElement as HTMLElement
     const overrideToggle = within(overrideHeader).getAllByRole('button')[0]
@@ -323,7 +369,6 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     fireEvent.click(overrideToggle)
     expect(within(adapterBox('omp')).queryByText(/未启用——此工具使用全局默认值/)).not.toBeInTheDocument()
 
-    // 数字输入清空 → parseInt('') || 默认值（host 端口 22、全局窗口/输出 0）
     fireEvent.click(hostToggle)
     fireEvent.change(screen.getByDisplayValue('2222'), { target: { value: '' } })
     expect(screen.getByDisplayValue('22')).toBeInTheDocument()
@@ -333,25 +378,23 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     expect(screen.getAllByDisplayValue('0').length).toBeGreaterThanOrEqual(2)
   })
 
-  it('日志：页面清空按钮与 StatusBar 清空回调，Diff 失败写错误日志', async () => {
+  it('日志：页面清空按钮与 StatusBar 清空回调，Diff 失败写真实错误日志', async () => {
     await renderSync()
     fireEvent.click(screen.getByRole('button', { name: /检查 Diff/ }))
     expect(await screen.findByText(/✓ diff 检查完成/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '清空' }))
     expect(screen.getByText('— 选择上方功能执行')).toBeInTheDocument()
 
-    // StatusBar 的 onClear（清空日志）
     fireEvent.click(screen.getByRole('button', { name: /检查 Diff/ }))
     await screen.findByText(/✓ diff 检查完成/)
     fireEvent.click(screen.getByRole('button', { name: '清空日志' }))
     expect(screen.getByText('— 选择上方功能执行')).toBeInTheDocument()
 
-    // diff POST 抛错 → catch 分支
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
       if (String(input).includes('/api/sync/diff')) throw new Error('no backend')
       return { ok: true, json: async () => ({}) }
     }))
     fireEvent.click(screen.getByRole('button', { name: /检查 Diff/ }))
-    expect(await screen.findByText(/⚠ 后端未实现/)).toBeInTheDocument()
+    expect(await screen.findByText(/⚠ diff 请求失败：no backend/)).toBeInTheDocument()
   })
 })

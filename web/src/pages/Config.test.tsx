@@ -103,14 +103,29 @@ describe('Config 页（网关配置 + 运行时参数）', () => {
     expect(screen.getByDisplayValue('3')).toBeInTheDocument()
   })
 
-  it('/api/config 失败时保持加载空态，不造假数据', async () => {
+  it('/api/config 失败时显示「未加载到配置」，不造假数据', async () => {
     const fetchMock = stubFetch({ configOk: false })
     render(<Config />)
-    // config 响应无 data.config → 保持加载态，且不出现源码 catch 里的兜底假数据
-    expect(await screen.findByText('加载中…')).toBeInTheDocument()
+    // 响应 ok:false 且无 data.config → 配置保持 null，显示诚实空态
+    expect(await screen.findByText('未加载到配置')).toBeInTheDocument()
+    expect(screen.queryByText('加载中…')).not.toBeInTheDocument()
     expect(screen.queryByText('Provider 管理')).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('SenseNova')).not.toBeInTheDocument()
     expect(fetchMock.mock.calls.some((c: any[]) => String(c[0]).startsWith('/api/config'))).toBe(true)
+  })
+
+  it('/api/config 空响应/结构不完整时显示未加载到配置，不崩溃', async () => {
+    stubFetch({ config: {} })
+    const { unmount } = render(<Config />)
+    expect(await screen.findByText('未加载到配置')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('DeepSeek 官方')).not.toBeInTheDocument()
+    unmount()
+
+    // 只有 config.providers、缺 routing：同样回落到诚实空态，而不是渲染时崩掉
+    stubFetch({ config: { providers: [] } })
+    render(<Config />)
+    expect(await screen.findByText('未加载到配置')).toBeInTheDocument()
+    expect(screen.queryByText('Provider 管理')).not.toBeInTheDocument()
   })
 
   it('/api/settings 失败时运行时参数显示诚实空态', async () => {
@@ -191,12 +206,25 @@ describe('Config 页（网关配置 + 运行时参数）', () => {
     expect(await screen.findByText('保存失败：DB 只读')).toBeInTheDocument()
   })
 
-  it('/api/config 请求异常时加载源码内置兜底配置（SenseNova）', async () => {
+  it('/api/config 请求异常时保持空态，不加载源码内置假配置', async () => {
     stubFetch({ configGetThrow: true })
     render(<Config />)
-    expect(await screen.findByDisplayValue('SenseNova')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('deepseek-flash')).toBeInTheDocument()
-    expect(screen.getByText('Provider 管理')).toBeInTheDocument()
+    expect(await screen.findByText('未加载到配置')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('SenseNova')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('deepseek-flash')).not.toBeInTheDocument()
+    expect(screen.queryByText('Provider 管理')).not.toBeInTheDocument()
+  })
+
+  it('点「重载」时若 API 失败，同样回落到诚实空态', async () => {
+    stubFetch()
+    render(<Config />)
+    await screen.findByDisplayValue('DeepSeek 官方')
+
+    stubFetch({ configGetThrow: true })
+    fireEvent.click(screen.getByRole('button', { name: /重载/ }))
+    expect(await screen.findByText('未加载到配置')).toBeInTheDocument()
+    expect(screen.queryByText('Provider 管理')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('SenseNova')).not.toBeInTheDocument()
   })
 
   it('编辑 Base URL 与 API Key 输入框时更新配置值', async () => {

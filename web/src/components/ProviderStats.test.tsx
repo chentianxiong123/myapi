@@ -23,7 +23,7 @@ function provider(overrides: Partial<ProviderStat> = {}): ProviderStat {
 }
 
 const PROVIDERS: ProviderStat[] = [
-  provider({ name: 'deepseek', status: 'healthy', total_requests: 1234, avg_ttft_ms: 180.6, error_rate: 0.125, weight: 8 }),
+  provider({ name: 'deepseek', status: 'healthy', total_requests: 1234, avg_ttft_ms: 180.6, error_rate: 12.5, weight: 8 }),
   provider({ name: 'sensenova', status: 'cooldown', total_requests: 500, avg_ttft_ms: 240, error_rate: 0.5, weight: 2 }),
   provider({ name: 'tavily', status: 'error', total_requests: 12, avg_ttft_ms: 99, error_rate: 1, weight: 1 }),
   // 未知状态走 statusIcon 的 default 分支（真组件对后端新增状态应降级显示）
@@ -47,7 +47,7 @@ describe('ProviderStats（供应商状态表）', () => {
     expect(screen.getByText('deepseek')).toBeInTheDocument()
     expect(screen.getByText('1,234')).toBeInTheDocument()   // total_requests.toLocaleString()
     expect(screen.getByText('181ms')).toBeInTheDocument()   // 180.6.toFixed(0)
-    expect(screen.getByText('12.5%')).toBeInTheDocument()   // (0.125 * 100).toFixed(1)
+    expect(screen.getByText('12.5%')).toBeInTheDocument()   // 后端 error_rate 已是百分点
     expect(screen.getByText('8')).toBeInTheDocument()
     expect(container.querySelectorAll('tbody tr')).toHaveLength(4)
   })

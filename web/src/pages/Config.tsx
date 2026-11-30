@@ -30,6 +30,7 @@ interface GatewayConfig {
 
 export default function Config() {
   const [config, setConfig] = useState<GatewayConfig | null>(null)
+  const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -37,24 +38,17 @@ export default function Config() {
   }, [])
 
   async function loadConfig() {
+    setLoaded(false)
     try {
       const res = await fetch('/api/config')
       const data = await res.json()
-      if (data.config) {
-        setConfig(data.config)
-      }
+      // 没有 data.config（或结构不完整）就保持 null，绝不塞内置假配置
+      const cfg = data.config
+      setConfig(cfg && Array.isArray(cfg.providers) && cfg.routing ? cfg : null)
     } catch {
-      setConfig({
-        providers: [
-          {
-            name: 'SenseNova',
-            base_url: 'https://token.sensenova.cn/v1',
-            api_key: 'sk-xxx',
-            models: [{ name: 'deepseek-flash', alias: 'deepseek-v4-flash', weight: 8 }],
-          },
-        ],
-        routing: { strategy: 'latency-based', session_affinity: true, passthrough_headers: true },
-      })
+      setConfig(null)
+    } finally {
+      setLoaded(true)
     }
   }
 
@@ -87,7 +81,12 @@ export default function Config() {
     setConfig({ ...config!, providers: config!.providers.filter((_, i) => i !== idx) })
   }
 
-  if (!config) return <div className="animate-pulse text-gray-500">加载中…</div>
+  // 加载中显示 loading 空态；加载完成仍无配置（失败/空响应）显示诚实空态
+  if (!config) return (
+    <div className={loaded ? 'text-gray-500' : 'animate-pulse text-gray-500'}>
+      {loaded ? '未加载到配置' : '加载中…'}
+    </div>
+  )
 
   return (
     <div className="space-y-4">

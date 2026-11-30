@@ -48,7 +48,18 @@ describe('Chat 页（在线测试 / 网关链路）', () => {
     const select = screen.getByRole('combobox')
     expect(select).toHaveValue('')
     expect(screen.getByRole('option', { name: '（无模型）' })).toBeInTheDocument()
-    // 源码 catch 分支里的示例模型不应出现
+    // 源码 catch 分支曾塞进的 5 个示例模型都不应再出现（真实空态）
+    for (const fake of ['deepseek-v4-flash', 'agnes-3.0-flash', 'gemini-3.5-flash-lite', 'hy4', 'sensenova-6.8-flash']) {
+      expect(screen.queryByRole('option', { name: fake })).not.toBeInTheDocument()
+    }
+  })
+
+  it('fetch 直接抛错同样落到真实空态，不塞假模型', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
+    render(<Chat />)
+    const select = await screen.findByRole('combobox')
+    await waitFor(() => expect(select).toHaveValue(''))
+    expect(screen.getByRole('option', { name: '（无模型）' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'deepseek-v4-flash' })).not.toBeInTheDocument()
   })
 

@@ -1,25 +1,29 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Plug, Search, Eye, Plus, Trash2, Save, RefreshCw, Power, Server,
 } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import type { McpToolConfig, McpServerConfig } from '@/lib/types'
 
-// MCP 接口：搜索/识图作为 MCP 工具暴露给 agent（学 9router encodeMcpTools）
-const DEFAULT_TOOLS: McpToolConfig[] = [
-  { tool: 'search', enabled: true, models: ['tavily/search', 'exa/search'], max_results: 5, search_type: 'web' },
-  { tool: 'vision', enabled: true, models: ['gemini-3.5-flash-lite', 'sensenova-6.8-flash'], max_results: 0, search_type: '' },
-]
-
-const DEFAULT_SERVERS: McpServerConfig[] = [
-  { id: 'mcp-1', name: 'myapi-search', command: 'myapi', args: '--mcp search', env: { MYAPI_KEY: 'sk-myapi-master' }, transport: 'stdio', url: '', enabled: true },
-  { id: 'mcp-2', name: 'myapi-vision', command: 'myapi', args: '--mcp vision', env: {}, transport: 'stdio', url: '', enabled: false },
-]
-
 export default function Mcp() {
-  const [tools, setTools] = useState<McpToolConfig[]>(DEFAULT_TOOLS)
-  const [servers, setServers] = useState<McpServerConfig[]>(DEFAULT_SERVERS)
+  const [tools, setTools] = useState<McpToolConfig[]>([])
+  const [servers, setServers] = useState<McpServerConfig[]>([])
   const [busy, setBusy] = useState(false)
+
+  // 唯一事实来源是后端 /api/mcp；拉取失败就保持真实空态，不塞示例配置
+  useEffect(() => {
+    let active = true
+    fetch('/api/mcp').then(r => r.json()).then(data => {
+      if (!active) return
+      setTools(Array.isArray(data?.tools) ? data.tools : [])
+      setServers(Array.isArray(data?.servers) ? data.servers : [])
+    }).catch(() => {
+      if (!active) return
+      setTools([])
+      setServers([])
+    })
+    return () => { active = false }
+  }, [])
 
   function toggleTool(i: number) {
     setTools(tools.map((t, idx) => idx === i ? { ...t, enabled: !t.enabled } : t))
@@ -43,10 +47,15 @@ export default function Mcp() {
   async function saveAll() {
     setBusy(true)
     try {
-      await fetch('/api/mcp', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tools, servers }) })
-      toast('MCP 配置已保存')
-    } catch {
-      toast('后端未实现，仅本地保存')
+      const res = await fetch('/api/mcp', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tools, servers }) })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        toast(data?.error || `保存失败（${res.status}）`)
+      } else {
+        toast('MCP 配置已保存')
+      }
+    } catch (e: any) {
+      toast(e?.message || '保存失败')
     } finally { setBusy(false) }
   }
 
@@ -83,6 +92,7 @@ export default function Mcp() {
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Plug className="h-4 w-4" />工具映射（模型 → MCP 工具）</h3>
         <div className="space-y-3">
+          {tools.length === 0 && <p className="text-xs text-gray-400">暂无 MCP 工具配置（数据来自 /api/mcp）</p>}
           {tools.map((t, i) => (
             <div key={t.tool} className="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
               <div className="flex items-center gap-2">
@@ -126,9 +136,10 @@ export default function Mcp() {
           <button onClick={addServer} className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700"><Plus className="h-3 w-3" />添加 Server</button>
         </div>
         <div className="space-y-2">
+          {servers.length === 0 && <p className="text-xs text-gray-400">暂无 MCP Server 配置（数据来自 /api/mcp）</p>}
           {servers.map((s, i) => (
             <div key={s.id} className="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input value={s.name} onChange={e => updateServer(i, 'name', e.target.value)} placeholder="server 名（如 myapi-search）"
                   className="w-40 rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" />
                 <select value={s.transport} onChange={e => updateServer(i, 'transport', e.target.value)}

@@ -24,8 +24,8 @@ export default function Chat() {
       setModels(list)
       if (list.length && !model) setModel(list[0])
     }).catch(() => {
-      setModels(['deepseek-v4-flash', 'agnes-3.0-flash', 'gemini-3.5-flash-lite', 'hy4', 'sensenova-6.8-flash'])
-      setModel('deepseek-v4-flash')
+      setModels([])
+      setModel('')
     })
   }, [])
 

@@ -57,14 +57,15 @@ describe('Tokens 页（密钥管理）', () => {
   beforeEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
   afterEach(() => { vi.unstubAllGlobals() })
 
-  it('渲染 /api/tokens 真数据（好友列表 + 主密钥统计）', async () => {
+  it('渲染 /api/tokens 真数据（好友列表 + 主密钥配置说明，无假统计）', async () => {
     const fetchMock = stubFetch()
     render(<Tokens />)
     expect(await screen.findByText('老张')).toBeInTheDocument()
     expect(screen.getByText('小李')).toBeInTheDocument()
     expect(screen.getByText('密钥管理')).toBeInTheDocument()
-    expect(screen.getByText('我的主密钥')).toBeInTheDocument()
-    expect(screen.getByText(/73,301/)).toBeInTheDocument()
+    expect(screen.getByText('主密钥')).toBeInTheDocument()
+    expect(screen.getByText(/auth\.api_keys/)).toBeInTheDocument()
+    expect(screen.queryByText(/73,301|sk-myapi-master-abc123/)).not.toBeInTheDocument()
     expect(screen.getByText(/2 好友 · 2 启用 · 0 请求/)).toBeInTheDocument()
     expect(fetchMock.mock.calls.some((c: any[]) => String(c[0]).startsWith('/api/tokens'))).toBe(true)
   })
@@ -75,8 +76,9 @@ describe('Tokens 页（密钥管理）', () => {
     expect(await screen.findByText('还没有好友密钥——点右上「分享给好友」创建')).toBeInTheDocument()
     expect(screen.queryByText('老张')).not.toBeInTheDocument()
     expect(screen.queryByText('小李')).not.toBeInTheDocument()
-    // 主密钥卡片是页面固有内容，不来自接口，仍正常展示
-    expect(screen.getByText('我的主密钥')).toBeInTheDocument()
+    // 主密钥区只是配置说明，不来自接口也不含假密钥/假统计
+    expect(screen.getByText('主密钥')).toBeInTheDocument()
+    expect(screen.queryByText(/sk-myapi-master-abc123|73,301/)).not.toBeInTheDocument()
   })
 
   it('fetch 整体 reject 时也保持空列表', async () => {
@@ -141,21 +143,18 @@ describe('Tokens 页（密钥管理）', () => {
     expect(await screen.findByText('已删除')).toBeInTheDocument()
   })
 
-  it('主密钥停用/启用切换 + 复制密钥', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  it('主密钥区只有配置说明：无假密钥/假统计，也没有假的状态切换', async () => {
     stubFetch({ initial: [] })
     render(<><Tokens /><Toast /></>)
     expect(await screen.findByText('还没有好友密钥——点右上「分享给好友」创建')).toBeInTheDocument()
 
-    expect(screen.getByRole('button', { name: '停用' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '停用' }))
-    expect(screen.getByRole('button', { name: '启用' })).toBeInTheDocument()
+    expect(screen.getByText('主密钥')).toBeInTheDocument()
+    expect(screen.getByText(/auth\.api_keys/)).toBeInTheDocument()
+    expect(screen.queryByText(/sk-myapi-master-abc123|73,301/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '停用' })).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getAllByTitle('复制')[0])
-    expect(writeText).toHaveBeenCalledWith('sk-myapi-master-abc123')
-    expect(await screen.findByText('密钥已复制')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '启用' })).not.toBeInTheDocument()
+    expect(screen.queryByTitle('显示/隐藏')).not.toBeInTheDocument()
+    expect(screen.queryByTitle('复制')).not.toBeInTheDocument()
   })
 
   it('后端行缺 name/key：使用兜底 id，并能进入编辑弹窗', async () => {
@@ -168,26 +167,15 @@ describe('Tokens 页（密钥管理）', () => {
     expect(await screen.findByText('编辑好友密钥')).toBeInTheDocument()
   })
 
-  it('主密钥切回启用、显示/隐藏完整密钥、复制失败、清空日志按钮', async () => {
+  it('好友密钥复制失败时提示网络错误；清空日志按钮可用', async () => {
     const writeText = vi.fn().mockRejectedValue(new Error('denied'))
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-    stubFetch({ initial: [] })
+    stubFetch()
     render(<><Tokens /><Toast /></>)
-    expect(await screen.findByText('还没有好友密钥——点右上「分享给好友」创建')).toBeInTheDocument()
+    const row = await screen.findByText('老张').then(el => el.closest('tr')!)
+    const copyBtn = row.querySelectorAll('td')[1].querySelectorAll('button')[1]
 
-    fireEvent.click(screen.getByRole('button', { name: '停用' }))
-    expect(await screen.findByText('主密钥已停用')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '启用' }))
-    expect(await screen.findByText('主密钥已启用')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '停用' })).toBeInTheDocument()
-
-    fireEvent.click(screen.getByTitle('显示/隐藏'))
-    expect(screen.getByText('sk-myapi-master-abc123')).toBeInTheDocument()
-    fireEvent.click(screen.getByTitle('显示/隐藏'))
-    expect(screen.queryByText('sk-myapi-master-abc123')).not.toBeInTheDocument()
-    expect(screen.getByText('sk-myapi-maste••••••••••')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByTitle('复制'))
+    fireEvent.click(copyBtn)
     expect(await screen.findByText('复制失败')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '清空日志' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '清空日志' }))

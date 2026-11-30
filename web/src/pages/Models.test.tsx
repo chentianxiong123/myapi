@@ -46,31 +46,33 @@ describe('Models（模型健康度台，只读 / 不造假数据）', () => {
     expect(screen.queryByText(/deepseek-v4-flash/)).not.toBeInTheDocument()
   })
 
-  it('真实模型是空健康：0 请求 / 100.0% / 0ms、无熔断、无伪造通道来源', async () => {
+  it('真实模型无请求数据：显示无数据、成功率/首字为 —、0 请求、无伪造通道来源', async () => {
     stubFetch(REAL_MODELS)
     render(<Models />)
 
     await screen.findByText('mock-model')
 
-    // 聚合指标标签仍在，但值是诚实的空统计（不是旧的 80% / 60% 假数据）
+    // 聚合指标标签仍在，但未采集时不再显示假的 100% / 0ms
     expect(screen.getAllByText('成功率')).toHaveLength(2)
     expect(screen.getAllByText('首字')).toHaveLength(2)
     expect(screen.getAllByText('请求数')).toHaveLength(2)
-    expect(screen.getAllByText('100.0%')).toHaveLength(2)
-    expect(screen.getAllByText('0ms')).toHaveLength(2)
+    expect(screen.getAllByText('—')).toHaveLength(4) // 2 个模型 × 成功率/首字
+    expect(screen.queryByText('100.0%')).not.toBeInTheDocument()
+    expect(screen.queryByText('0ms')).not.toBeInTheDocument()
     screen.getAllByText('请求数').forEach(label => {
       expect(label.nextElementSibling).toHaveTextContent('0')
     })
     // routes: [] → 没有通道行，因此 owned_by 不会被伪装成通道来源
     expect(screen.queryByText(/mock-provider/)).not.toBeInTheDocument()
-    // 没有整数百分比的路由命中比行（100.0% 是空健康的成功率兜底，不是命中比）
     expect(screen.queryAllByText(/^\d+%$/)).toHaveLength(0)
     expect(screen.queryByText(/熔断中/)).not.toBeInTheDocument()
-    // 总体状态：空健康按 healthy 计，降级/异常为 0
+    // 总体状态：全部计入「未采集」，健康/降级/异常均为 0
     expect(screen.getByText('模型总数').parentElement).toHaveTextContent('模型总数2')
-    expect(screen.getAllByText('健康').length).toBeGreaterThan(0)
+    expect(screen.getByText('未采集').parentElement).toHaveTextContent('未采集2')
+    expect(screen.getByText('健康').parentElement).toHaveTextContent('健康0')
     expect(screen.getByText('降级').parentElement).toHaveTextContent('降级0')
     expect(screen.getByText('异常').parentElement).toHaveTextContent('异常0')
+    expect(screen.getAllByText('无数据')).toHaveLength(2)
   })
 
   it('纯只读：整页没有任何编辑按钮', async () => {

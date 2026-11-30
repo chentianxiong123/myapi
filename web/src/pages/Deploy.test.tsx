@@ -53,20 +53,21 @@ describe('Deploy（部署页）', () => {
     expect(screen.getByText('10.0.0.1:8317')).toBeInTheDocument()
     expect(screen.getByText(':9090')).toBeInTheDocument()
     expect(screen.getByText(/每 15s/)).toBeInTheDocument()
-    expect(screen.getAllByText(/12,?845/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(5) // 总请求卡 + 每行 4 个指标列
+    expect(screen.getByText('暂无指标端点')).toBeInTheDocument()
     expect(screen.getByText('3 实例')).toBeInTheDocument()
     expect(screen.getByDisplayValue(/error timeout http_502/)).toBeInTheDocument()
   })
 
-  it('API 失败时回退示例实例，不显示假 API 数据', async () => {
+  it('API 失败时显示空实例列表，不回退示例假数据', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('backend down')))
     render(<Deploy />)
 
-    expect(await screen.findByText('gw-phone')).toBeInTheDocument()
-    expect(screen.getByText('gw-win11')).toBeInTheDocument()
-    expect(screen.getByText('gw-pve')).toBeInTheDocument()
-    expect(screen.getByText(':8380')).toBeInTheDocument()
-    expect(screen.queryByText('gw-alpha')).not.toBeInTheDocument()
+    expect(await screen.findByText('0 实例')).toBeInTheDocument()
+    expect(screen.queryByText('gw-phone')).not.toBeInTheDocument()
+    expect(screen.queryByText('gw-win11')).not.toBeInTheDocument()
+    expect(screen.queryByText('gw-pve')).not.toBeInTheDocument()
+    expect(screen.queryByText('192.168.31.213:8317')).not.toBeInTheDocument()
   })
 
   it('API 返回空数据时显示空实例列表（0 实例）', async () => {
@@ -125,7 +126,7 @@ describe('Deploy（部署页）', () => {
       String(c[0]).startsWith('/api/deploy/instances') && c[1]?.method === 'PUT')).toBe(true)
   })
 
-  it('保存失败（PUT 抛错）时提示后端未实现并结束 busy', async () => {
+  it('保存失败（PUT 抛错）时展示真实错误并结束 busy', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: any) => {
       const url = typeof input === 'string' ? input : String(input)
       if (url.startsWith('/api/deploy/instances') && init?.method === 'PUT') throw new Error('PUT failed')
@@ -137,7 +138,7 @@ describe('Deploy（部署页）', () => {
     const saveBtn = screen.getByRole('button', { name: /^保存$/ })
     fireEvent.click(saveBtn)
     await waitFor(() => {
-      expect(toastMock).toHaveBeenCalledWith('后端未实现，仅本地保存')
+      expect(toastMock).toHaveBeenCalledWith('PUT failed')
     })
     expect(saveBtn).not.toBeDisabled()
   })
@@ -160,13 +161,22 @@ describe('Deploy（部署页）', () => {
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith('同步失败'))
   })
 
-  it('立即同步成功但缺少 lastSync 时使用当前时间', async () => {
+  it('立即同步成功但后端未返回 lastSync 时保持空态，不用本地时间伪造', async () => {
     stubFetch({ '/api/deploy/sync-db': { ok: true } })
     render(<Deploy />)
     await screen.findByText('gw-alpha')
 
     fireEvent.click(screen.getByRole('button', { name: /立即同步/ }))
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith('SQLite 已同步到备用节点'))
+    expect(screen.getByText(/上次同步：—/)).toBeInTheDocument()
+  })
+
+  it('API 未提供 sync.lastSync 时初始显示 —，不伪造「上次同步」时间', async () => {
+    stubFetch({ '/api/deploy/instances': { instances, entry } })
+    render(<Deploy />)
+    await screen.findByText('gw-alpha')
+
+    expect(screen.getByText(/上次同步：—/)).toBeInTheDocument()
   })
 
   it('立即同步请求抛错时按 error.message 提示，无 message 时回退', async () => {

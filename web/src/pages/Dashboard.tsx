@@ -94,7 +94,7 @@ export default function Dashboard() {
                   <td className="py-2">{m.count}</td>
                   <td className="py-2 font-mono text-xs">{m.input.toLocaleString()}</td>
                   <td className="py-2 font-mono text-xs">{m.output.toLocaleString()}</td>
-                  <td className="py-2 font-mono text-xs">{(m.cache_hit * 100).toFixed(1)}%</td>
+                  <td className="py-2 font-mono text-xs">{m.cache_hit.toFixed(1)}%</td>
                 </tr>
               ))}
             </tbody>

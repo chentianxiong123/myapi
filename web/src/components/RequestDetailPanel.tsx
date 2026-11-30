@@ -40,7 +40,7 @@ export default function RequestDetailPanel({ log, onClose }: Props) {
     { label: '输出 Tokens', value: formatTokens(log.output_tokens) },
     { label: '缓存读取', value: formatTokens(log.cache_read_tokens) },
     { label: '缓存写入', value: formatTokens(log.cache_creation_tokens) },
-    { label: '缓存命中率', value: `${(log.cache_hit_rate * 100).toFixed(1)}%` },
+    { label: '缓存命中率', value: `${log.cache_hit_rate.toFixed(1)}%` },
     { label: '真实总 Tokens', value: formatTokens(log.real_total_tokens) },
     { label: '', value: '' },
     { label: '首字时间', value: `${log.ttft_ms}ms`, color: elapsedColor(log.ttft_ms) },

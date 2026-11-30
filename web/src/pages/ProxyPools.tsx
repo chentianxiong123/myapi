@@ -1,22 +1,29 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  Plus, Trash2, Globe, Zap, RefreshCw, Pencil, Check, X, Power, Shield,
+  Plus, Trash2, Globe, Zap, Pencil, Check, X, Power, Shield,
 } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import type { ProxyPool } from '@/lib/types'
 
-// 学 9router proxyPools：池 = 代理 URL + 类型 + 状态 + 策略（Provider 引用池）
-const DEFAULT_POOLS: ProxyPool[] = [
-  { id: 'p-1', name: '家里 Clash', proxyUrl: 'http://127.0.0.1:7890', type: 'http', isActive: true, strictProxy: false, testStatus: 'ok' },
-  { id: 'p-2', name: '服务器代理', proxyUrl: 'socks5://192.168.31.12:1080', type: 'socks5', isActive: true, strictProxy: true, testStatus: 'unknown' },
-  { id: 'p-3', name: '备用（失效）', proxyUrl: 'http://192.168.31.14:8080', type: 'http', isActive: false, strictProxy: false, testStatus: 'fail' },
-]
-
 export default function ProxyPools() {
-  const [pools, setPools] = useState<ProxyPool[]>(DEFAULT_POOLS)
+  // 只展示后端真实数据：加载失败/空响应都保持空态，绝不塞示例池
+  const [pools, setPools] = useState<ProxyPool[]>([])
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState<ProxyPool | null>(null)
-  const [testing, setTesting] = useState<Set<string>>(new Set())
+
+  useEffect(() => { loadPools() }, [])
+
+  async function loadPools() {
+    try {
+      const res = await fetch('/api/proxypools')
+      const data = await res.json()
+      // 后端 gateway.yaml 段名/响应字段是 proxy_pools；兼容旧字段 pools
+      setPools(data.proxy_pools || data.pools || [])
+    } catch (e: any) {
+      setPools([])
+      toast(`加载代理池失败：${e?.message || '网络错误'}`)
+    }
+  }
 
   function addPool() {
     setEditing({ id: `p-${Date.now()}`, name: '', proxyUrl: '', type: 'http', isActive: true, strictProxy: false, testStatus: 'unknown' })
@@ -37,18 +44,9 @@ export default function ProxyPools() {
   function toggleActive(p: ProxyPool) {
     setPools(pools.map(x => x.id === p.id ? { ...x, isActive: !x.isActive } : x))
   }
-  async function testPool(p: ProxyPool) {
-    setTesting(s => new Set(s).add(p.id))
-    try {
-      // 模拟测试（学 9router testStatus）：用代理 URL 探测
-      await new Promise(r => setTimeout(r, 600))
-      setPools(pools.map(x => x.id === p.id ? { ...x, testStatus: 'ok' } : x))
-      toast(`${p.name} 代理可用`)
-    } catch {
-      setPools(pools.map(x => x.id === p.id ? { ...x, testStatus: 'fail' } : x))
-    } finally {
-      setTesting(s => { const ns = new Set(s); ns.delete(p.id); return ns })
-    }
+  function testPool(p: ProxyPool) {
+    // 后端尚无 /api/proxypools/test，不能伪造探测成功；保持原状态并如实告知
+    toast(`${p.name}：探测需后端支持（暂无 /api/proxypools/test 接口）`)
   }
 
   const active = pools.filter(p => p.isActive).length
@@ -91,27 +89,27 @@ export default function ProxyPools() {
         </div>
         <div className="divide-y divide-gray-100 dark:divide-gray-800">
           {pools.map(p => (
-            <div key={p.id} className="flex items-center gap-3 p-3">
+            <div key={p.id} className="flex flex-wrap items-center gap-3 p-3">
               <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${p.testStatus === 'ok' ? 'bg-green-100 text-green-600 dark:bg-green-900/20' : p.testStatus === 'fail' ? 'bg-red-100 text-red-500 dark:bg-red-900/20' : 'bg-gray-100 text-gray-500 dark:bg-gray-700'}`}>
                 <Globe className="h-4 w-4" />
               </div>
-              <div className="flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">{p.name}</span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate font-medium">{p.name}</span>
                   <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] uppercase text-gray-500 dark:bg-gray-700">{p.type}</span>
                   {p.strictProxy && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-600 dark:bg-amber-900/20">严格</span>}
                   <span className={`rounded px-1.5 py-0.5 text-[10px] ${p.testStatus === 'ok' ? 'bg-green-100 text-green-600 dark:bg-green-900/20' : p.testStatus === 'fail' ? 'bg-red-100 text-red-500 dark:bg-red-900/20' : 'bg-gray-100 text-gray-500 dark:bg-gray-700'}`}>
                     {p.testStatus === 'ok' ? '可用' : p.testStatus === 'fail' ? '失效' : '未测'}
                   </span>
                 </div>
-                <div className="mt-0.5 font-mono text-xs text-gray-400">{p.proxyUrl}</div>
+                <div className="mt-0.5 truncate font-mono text-xs text-gray-400" title={p.proxyUrl}>{p.proxyUrl}</div>
               </div>
               <button
                 onClick={() => testPool(p)}
-                disabled={testing.has(p.id)}
+                title="探测需后端支持（暂无 /api/proxypools/test 接口）"
                 className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${p.testStatus === 'ok' ? 'border-green-200 bg-green-50 text-green-700 dark:bg-green-900/20' : 'border-gray-300 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700'}`}
               >
-                {testing.has(p.id) ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
+                <Zap className="h-3 w-3" />
                 测试
               </button>
               <button onClick={() => toggleActive(p)} title={p.isActive ? '停用' : '启用'}
@@ -161,10 +159,6 @@ export default function ProxyPools() {
           </div>
         </div>
       )}
-
-      <div className="flex justify-end gap-2">
-        <button onClick={() => setPools(DEFAULT_POOLS)} className="text-xs text-gray-400 hover:text-gray-600">重置示例</button>
-      </div>
     </div>
   )
 }

@@ -5,12 +5,16 @@ import { postJSON } from '@/lib/api'
 
 // Providers 的保存/拉取/检测都走 api.postJSON，直接 mock 整个 api 模块比 mock fetch 更稳
 vi.mock('@/lib/api', () => ({ postJSON: vi.fn() }))
+// toast 全局单例：spy 住以便断言加载/保存失败时的真实报错
+const { toastMock } = vi.hoisted(() => ({ toastMock: vi.fn() }))
+vi.mock('@/components/Toast', () => ({ toast: toastMock, default: () => null }))
 
 /** 按 URL 分发 mock fetch（页面挂载时只读这两个 GET） */
 function stubFetch(overrides: Record<string, unknown> = {}) {
   const routes: Record<string, unknown> = {
     '/api/providers': { providers: [mockProvider] },
-    '/api/proxypools': { pools: [mockPool] },
+    // 后端真实响应字段是 proxy_pools（gateway.yaml 段名），不是 pools
+    '/api/proxypools': { proxy_pools: [mockPool] },
     ...overrides,
   }
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
@@ -76,6 +80,7 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    toastMock.mockClear()
     vi.mocked(postJSON).mockResolvedValue({ ok: true } as any)
   })
 
@@ -101,9 +106,13 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
     expect(screen.getByDisplayValue('主通道')).toBeInTheDocument()
     expect(screen.getByDisplayValue('mock-model-a')).toBeInTheDocument()
     expect(screen.getByDisplayValue('mock-alias-a')).toBeInTheDocument()
-    // 代理池来自 /api/proxypools 的真数据，不是示例池
+    // 代理池来自 /api/proxypools 的真数据（proxy_pools 字段），不是示例池
     expect(screen.getByText('家里代理（http · 可用）')).toBeInTheDocument()
     expect(screen.queryByText('家里 Clash（http · 可用）')).not.toBeInTheDocument()
+
+    // 再次点击折叠：toggleExpand 的 delete 一侧
+    fireEvent.click(getExpandButton())
+    expect(screen.queryByText('密钥池')).not.toBeInTheDocument()
   })
 
   it('API 失败/空数据时显示空列表，不造假数据', async () => {
@@ -184,24 +193,45 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
 
   // ---------- 补充：catch / 展开折叠 / CRUD / 边界分支 ----------
 
-  it('fetch 抛错：走 catch 分支渲染内置示例供应商与示例代理池，再次点击折叠', async () => {
+  it('fetch 抛错：catch 显示空列表并报错，不渲染任何示例数据', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
     render(<Providers />)
-    expect(await screen.findByDisplayValue('SenseNova')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('tavily')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('pie-xian')).toBeInTheDocument()
-    expect(screen.getByText('2 密钥 · 2 通道 · 3 模型')).toBeInTheDocument()
+    expect(await screen.findByText('Providers')).toBeInTheDocument()
+    // 供应商与代理池都保持空态：catch 里的假数据已全部删除
+    expect(screen.queryByPlaceholderText('provider-name')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('SenseNova')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('tavily')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('pie-xian')).not.toBeInTheDocument()
+    expect(screen.queryByText('家里 Clash（http · 可用）')).not.toBeInTheDocument()
+    expect(screen.getByText('空闲')).toBeInTheDocument()
+    expect(toastMock).toHaveBeenCalledWith('加载代理池失败：offline')
+    expect(toastMock).toHaveBeenCalledWith('加载供应商失败：offline')
+  })
 
+  it('代理池字段：优先读后端真实字段 proxy_pools，兼容旧字段 pools', async () => {
+    stubFetch({
+      '/api/proxypools': {
+        proxy_pools: [{ ...mockPool, id: 'real-1', name: '真实池' }],
+        pools: [{ ...mockPool, id: 'legacy-1', name: '旧字段池' }],
+      },
+    })
+    render(<Providers />)
+    await screen.findByDisplayValue('MockProvider')
     fireEvent.click(getExpandButton())
-    expect(await screen.findByText('密钥池')).toBeInTheDocument()
-    // 示例代理池来自 catch 分支，不是 API/mock 的池
-    expect(screen.getByText('家里 Clash（http · 可用）')).toBeInTheDocument()
-    expect(screen.getByText('服务器代理（socks5 · 未测）')).toBeInTheDocument()
-    expect(screen.queryByText('家里代理（http · 可用）')).not.toBeInTheDocument()
+    await screen.findByText('密钥池')
+    expect(screen.getByText('真实池（http · 可用）')).toBeInTheDocument()
+    expect(screen.queryByText('旧字段池（http · 可用）')).not.toBeInTheDocument()
+  })
 
-    // 折叠分支（toggleExpand 的 delete 一侧）
+  it('代理池字段：仅返回旧字段 pools 时也能读到（兜底兼容）', async () => {
+    stubFetch({
+      '/api/proxypools': { pools: [{ ...mockPool, id: 'legacy-2', name: '兼容池' }] },
+    })
+    render(<Providers />)
+    await screen.findByDisplayValue('MockProvider')
     fireEvent.click(getExpandButton())
-    expect(screen.queryByText('密钥池')).not.toBeInTheDocument()
+    await screen.findByText('密钥池')
+    expect(screen.getByText('兼容池（http · 可用）')).toBeInTheDocument()
   })
 
   it('密钥池：添加(含重名自增)/改名/改密钥/删除 + 测试密钥的空值/成功/失败/异常', async () => {
@@ -417,6 +447,8 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
     fireEvent.click(screen.getByRole('button', { name: /保存/ }))
     await waitFor(() => expect(postJSON).toHaveBeenCalledWith('/api/providers', expect.anything()))
     expect(screen.getByText('空闲')).toBeInTheDocument()
+    // 真实报错，不再是「后端未实现，仅本地保存」
+    expect(toastMock).toHaveBeenCalledWith('保存失败：save boom')
   })
 
   it('边界：空密钥池/缺 headers、拉取失败兜底文案、能力反选、StatusBar 清空回调', async () => {
@@ -499,7 +531,7 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
         }],
       },
       '/api/proxypools': {
-        pools: [{ ...mockPool, testStatus: 'fail' }],
+        proxy_pools: [{ ...mockPool, testStatus: 'fail' }],
       },
     })
     render(<Providers />)

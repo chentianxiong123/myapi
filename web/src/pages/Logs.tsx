@@ -9,8 +9,7 @@ import {
 } from '@/lib/requestLogColumns'
 
 /** 后端 /api/logs 行（gateway_logs::query_recent 返回）→ 前端 RequestLog 适配。
- * 后端缺的字段（app_type/session_id/key_name/is_stream/duration_s/output_speed_tps）
- * 给合理默认，不伪造数据。 */
+ * 后端缺的字段（app_type/key_name 等）显示 — / 未知，不猜测来源，不伪造数据。 */
 function adaptLog(row: any, i: number): RequestLog {
   const inTok = row.input_tokens ?? 0
   const outTok = row.output_tokens ?? 0
@@ -24,8 +23,8 @@ function adaptLog(row: any, i: number): RequestLog {
     model: row.model ?? '',
     request_model: row.request_model ?? undefined,
     provider: row.provider ?? '',
-    app_type: row.app_type ?? 'gateway',
-    key_name: row.downstream_key ?? '主密钥',
+    app_type: row.app_type ?? '—',
+    key_name: row.downstream_key ?? '未知',
     session_id: row.session_id ?? '',
     input_tokens: inTok,
     fresh_input_tokens: inTok,

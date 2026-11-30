@@ -64,6 +64,79 @@ function defaultOverride(): AdapterOverride {
   return { enabled: false }
 }
 
+/** 解析 ssh 串（[user@]host[:port]）；解析不出就留空，不猜主机 */
+function parseSsh(ssh: string): { user: string; host: string; port: number } {
+  const at = ssh.lastIndexOf('@')
+  const user = at >= 0 ? ssh.slice(0, at) : ''
+  const rest = at >= 0 ? ssh.slice(at + 1) : ssh
+  const colon = rest.lastIndexOf(':')
+  const host = colon >= 0 ? rest.slice(0, colon) : rest
+  const port = colon >= 0 ? parseInt(rest.slice(colon + 1), 10) : 22
+  return { user, host, port: Number.isFinite(port) && port > 0 ? port : 22 }
+}
+
+/**
+ * 后端 GET /api/sync/config 返回 {ok, config}，config 是 myapi-config.yaml 解析后的对象：
+ *   hosts: { <名字>: { ssh, platform, ... } }        —— 映射 → Host[]
+ *   adapter_instances: { <adapter>: [{ name, host, path }] } —— 映射 → 实例数组
+ *   myapi: { context_window, max_tokens, ... }       —— 全局 Agent 配置
+ * 绝不从顶层 hosts/instances/agentConfig 读（那是旧字段名，读不到）。
+ */
+function mapConfig(config: any): {
+  hosts: Host[]
+  instances: Record<string, AdapterInstance[]>
+  agentConfig: AgentGlobalConfig
+} {
+  const rawHosts = config?.hosts && typeof config.hosts === 'object' ? config.hosts : {}
+  const hosts: Host[] = Object.entries(rawHosts).map(([name, raw]: [string, any]) => {
+    const ssh = String(raw?.ssh ?? '')
+    const parsed = parseSsh(ssh)
+    const platform = raw?.platform === 'win' || raw?.platform === 'macos' ? raw.platform : 'unix'
+    return {
+      name,
+      host: String(raw?.host ?? parsed.host),
+      port: Number(raw?.port ?? parsed.port),
+      user: String(raw?.user ?? parsed.user),
+      auth_type: raw?.auth_type === 'password' ? 'password' : 'key',
+      key_path: String(raw?.key_path ?? '~/.ssh/id_ed25519'),
+      password: String(raw?.password ?? ''),
+      ssh_alias: String(raw?.ssh_alias ?? ssh),
+      platform,
+      notes: String(raw?.notes ?? ''),
+    }
+  })
+
+  const rawInstances = config?.adapter_instances && typeof config.adapter_instances === 'object'
+    ? config.adapter_instances : {}
+  const instances: Record<string, AdapterInstance[]> = {}
+  Object.entries(rawInstances).forEach(([adapter, list]: [string, any]) => {
+    if (!Array.isArray(list)) return
+    instances[adapter] = list.filter(i => i && typeof i === 'object').map((i: any) => ({
+      name: String(i.name ?? ''),
+      host: String(i.host ?? ''),
+      path: String(i.path ?? ''),
+    }))
+  })
+
+  const m = config?.myapi ?? {}
+  const agentConfig: AgentGlobalConfig = {
+    context_window: Number(m.context_window ?? DEFAULT_AGENT_CONFIG.context_window),
+    max_tokens: Number(m.max_tokens ?? DEFAULT_AGENT_CONFIG.max_tokens),
+    reasoning: Boolean(m.reasoning ?? DEFAULT_AGENT_CONFIG.reasoning),
+    default_input_modes: Array.isArray(m.default_input_modes) ? m.default_input_modes.map(String) : [...DEFAULT_AGENT_CONFIG.default_input_modes],
+    image_models: Array.isArray(m.image_models) ? m.image_models.map(String) : [],
+    include_models: Array.isArray(m.include_models) ? m.include_models.map(String) : [],
+    exclude_models: Array.isArray(m.exclude_models) ? m.exclude_models.map(String) : [],
+  }
+  return { hosts, instances, agentConfig }
+}
+
+const EMPTY_CONFIG = {
+  hosts: [] as Host[],
+  instances: {} as Record<string, AdapterInstance[]>,
+  agentConfig: DEFAULT_AGENT_CONFIG,
+}
+
 export default function Sync() {
   const [hosts, setHosts] = useState<Host[]>([])
   const [instances, setInstances] = useState<Record<string, AdapterInstance[]>>({})
@@ -80,24 +153,25 @@ export default function Sync() {
   async function loadSyncConfig() {
     try {
       const res = await fetch('/api/sync/config')
-      const data = await res.json()
-      setHosts(data.hosts || [])
-      setInstances(data.instances || {})
-      if (data.agentConfig) setAgentConfig(data.agentConfig)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        setHosts(EMPTY_CONFIG.hosts); setInstances(EMPTY_CONFIG.instances); setAgentConfig(EMPTY_CONFIG.agentConfig)
+        return
+      }
+      // 后端把整份 YAML 解析后放在 data.config 里；字符串兜底仅支持 JSON 文本
+      let config = data?.config
+      if (typeof config === 'string') {
+        try { config = JSON.parse(config) } catch { config = {} }
+      }
+      const mapped = mapConfig(config)
+      setHosts(mapped.hosts)
+      setInstances(mapped.instances)
+      setAgentConfig(mapped.agentConfig)
     } catch {
-      setHosts([
-        { name: 'win11', host: '192.168.31.12', port: 22, user: 'a1', auth_type: 'key', key_path: '~/.ssh/id_ed25519', password: '', ssh_alias: 'win11', platform: 'win', notes: '主力开发机' },
-        { name: 'meilan-phone1', host: '192.168.31.213', port: 22, user: 'root', auth_type: 'key', key_path: '~/.ssh/id_rsa', password: '', ssh_alias: 'meilan-phone1', platform: 'unix', notes: '手机 Debian 服务器' },
-        { name: 'localhost', host: '127.0.0.1', port: 22, user: 'a1', auth_type: 'key', key_path: '~/.ssh/id_ed25519', password: '', ssh_alias: '', platform: 'unix', notes: '本机' },
-      ])
-      setInstances({
-        omp: [{ name: 'main', host: 'localhost', path: '~/.omp/agent/models.yml' }],
-        dsh: [{ name: 'main', host: 'localhost', path: '~/.dsh/profiles/web/cordis.patch.yml' }],
-        picoclaw: [{ name: 'phone', host: 'meilan-phone1', path: '~/.picoclaw/config.json' }],
-        crush: [{ name: 'phone', host: 'meilan-phone1', path: '~/.config/crush/crushrc' }],
-        openclaw: [{ name: 'win', host: 'win11', path: '~/.openclaw/openclaw.json' }],
-        hermes: [{ name: 'win', host: 'win11', path: '.../hermes/config.yaml' }],
-      })
+      // 拉取失败：真实空态，绝不塞示例主机/实例
+      setHosts(EMPTY_CONFIG.hosts)
+      setInstances(EMPTY_CONFIG.instances)
+      setAgentConfig(EMPTY_CONFIG.agentConfig)
     }
   }
 
@@ -131,24 +205,46 @@ export default function Sync() {
 
   async function checkDiff() {
     setBusy(true); addLog('检查 diff...')
-    try { await fetch('/api/sync/diff', { method: 'POST' }); addLog('✓ diff 检查完成') }
-    catch { addLog('⚠ 后端未实现') } finally { setBusy(false) }
-  }
-
-  async function syncAll() {
-    setBusy(true); addLog('开始同步...')
     try {
-      const total = Object.values(instances).reduce((s, a) => s + a.length, 0)
-      await new Promise(r => setTimeout(r, 1000))
-      addLog(`✓ 已同步 ${total} 个实例`); toast(`已同步 ${total} 个实例`)
+      const res = await fetch('/api/sync/diff', { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        addLog(`⚠ diff 失败：${data?.error || res.status + ' ' + res.statusText}`)
+      } else {
+        addLog('✓ diff 检查完成（后端返回 ok）')
+      }
+    } catch (e: any) {
+      addLog(`⚠ diff 请求失败：${e?.message || e}`)
     } finally { setBusy(false) }
   }
 
-  async function syncAdapter(adapter: string) {
-    setBusy(true); addLog(`同步 ${adapter}...`)
-    try { await new Promise(r => setTimeout(r, 500)); addLog(`✓ ${adapter} 已同步`); toast(`${adapter} 已同步`) }
-    finally { setBusy(false) }
+  /** 下发始终走真实 POST /api/apply，日志/提示只展示后端实际返回，不伪造成功 */
+  async function applyConfig(label: string, body: Record<string, unknown>) {
+    setBusy(true); addLog(`${label}：POST /api/apply`)
+    try {
+      const res = await fetch('/api/apply', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        const error = data?.error || data?.result?.error || `${res.status} ${res.statusText}`
+        addLog(`⚠ ${label}失败：${error}`)
+        toast(`${label}失败：${error}`)
+      } else {
+        const detail = data?.result !== undefined ? `（后端返回 ${JSON.stringify(data.result)}）` : '（后端返回成功）'
+        addLog(`✓ /api/apply 成功${detail}`)
+        toast(`${label}：后端返回成功`)
+      }
+    } catch (e: any) {
+      const error = e?.message || String(e)
+      addLog(`⚠ ${label}请求失败：${error}`)
+      toast(`${label}失败：${error}`)
+    } finally { setBusy(false) }
   }
+
+  async function syncAll() { await applyConfig('全部同步', {}) }
+
+  async function syncAdapter(adapter: string) { await applyConfig(`同步 ${adapter}`, { adapter }) }
 
   function updateAgentConfig(field: keyof AgentGlobalConfig, value: any) {
     setAgentConfig(c => ({ ...c, [field]: value }))

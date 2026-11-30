@@ -7,18 +7,12 @@ import { toast } from '@/components/Toast'
 import StatusBar from '@/components/StatusBar'
 import type { DeployInstance, GatewayEntry, SqliteSync } from '@/lib/types'
 
-const DEFAULT_INSTANCES: DeployInstance[] = [
-  { id: 'i-1', name: 'gw-phone', role: 'master', address: '192.168.31.213:8317', region: '手机 meilan-phone1', status: 'running', cpu: 12, mem: 38, requests: 45231, heartbeatMs: 5000, sqlitePath: '/opt/myapi/data/gateway.db' },
-  { id: 'i-2', name: 'gw-win11', role: 'backup', address: '192.168.31.12:8317', region: 'win11', status: 'running', cpu: 8, mem: 25, requests: 18742, heartbeatMs: 5000, sqlitePath: 'C:\\myapi\\data\\gateway.db' },
-  { id: 'i-3', name: 'gw-pve', role: 'backup', address: '192.168.31.14:8317', region: 'pve', status: 'stopped', cpu: 0, mem: 0, requests: 0, heartbeatMs: 5000, sqlitePath: '/srv/myapi/data/gateway.db' },
-]
-
 const DEFAULT_ENTRY: GatewayEntry = { listen: 8380, readTimeout: 120, nextUpstream: 'error timeout http_502 http_503 http_504' }
 
 const DEFAULT_SYNC: SqliteSync = {
   enabled: true, sourcePath: '/opt/myapi/data/gateway.db',
   targetHost: '192.168.31.12', targetPath: 'C:\\myapi\\data\\gateway.db',
-  intervalSec: 60, lastSync: new Date().toISOString(),
+  intervalSec: 60, lastSync: '',
 }
 
 export default function Deploy() {
@@ -38,7 +32,7 @@ export default function Deploy() {
       if (data.entry && Object.keys(data.entry).length) setEntry({ ...DEFAULT_ENTRY, ...data.entry })
       if (data.sync && Object.keys(data.sync).length) setSync({ ...DEFAULT_SYNC, ...data.sync })
     } catch {
-      setInstances(DEFAULT_INSTANCES)
+      setInstances([])
     } finally { setLoading(false) }
   }
 
@@ -55,7 +49,6 @@ export default function Deploy() {
   }
 
   const running = instances.filter(i => i.status === 'running').length
-  const totalRequests = instances.reduce((s, i) => s + i.requests, 0)
   const masterCount = instances.filter(i => i.role === 'master').length
   const backupCount = instances.filter(i => i.role === 'backup').length
 
@@ -68,7 +61,8 @@ export default function Deploy() {
       })
       const data = await res.json()
       if (data.ok) {
-        setSync({ ...sync, lastSync: data.lastSync || new Date().toISOString() })
+        // 只展示后端真实返回的时间；后端没给就保持空态（—），不用本地时间伪造
+        setSync({ ...sync, lastSync: data.lastSync || '' })
         toast('SQLite 已同步到备用节点')
       } else {
         toast(data.error || '同步失败')
@@ -113,8 +107,8 @@ export default function Deploy() {
     try {
       await fetch('/api/deploy/instances', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instances, entry, sync }) })
       toast('部署配置已保存')
-    } catch {
-      toast('后端未实现，仅本地保存')
+    } catch (e: any) {
+      toast(e?.message || '保存失败')
     } finally { setBusy(false) }
   }
 
@@ -151,7 +145,7 @@ export default function Deploy() {
           { label: '固定入口', value: `:${entry.listen}`, sub: '客户端认的地址', icon: Network, color: 'text-blue-600' },
           { label: '主节点', value: `${masterCount}`, sub: '持有入口', icon: Server, color: 'text-green-600' },
           { label: '备用节点', value: `${backupCount}`, sub: `${running} 运行`, icon: HeartPulse, color: 'text-violet-600' },
-          { label: '总请求', value: totalRequests.toLocaleString(), sub: '累计', icon: Activity, color: 'text-orange-600' },
+          { label: '总请求', value: '—', sub: '暂无指标端点', icon: Activity, color: 'text-orange-600' },
         ].map(card => (
           <div key={card.label} className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
             <div className="flex items-center gap-2 text-xs text-gray-400"><card.icon className={`h-4 w-4 ${card.color}`} />{card.label}</div>
@@ -316,10 +310,11 @@ export default function Deploy() {
                         <option value="stopped">停止</option>
                       </select>
                     </td>
-                    <td className="px-3 py-2"><div className="flex items-center gap-1 font-mono text-xs"><Cpu className="h-3 w-3 text-gray-400" />{i.cpu}%</div></td>
-                    <td className="px-3 py-2"><div className="flex items-center gap-1 font-mono text-xs"><MemoryStick className="h-3 w-3 text-gray-400" />{i.mem}%</div></td>
-                    <td className="px-3 py-2 font-mono text-xs">{i.requests.toLocaleString()}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{i.heartbeatMs / 1000}s</td>
+                    {/* 暂无真实指标端点：不用本地推测值伪造 CPU/内存/请求/心跳 */}
+                    <td className="px-3 py-2 font-mono text-xs text-gray-400">—</td>
+                    <td className="px-3 py-2 font-mono text-xs text-gray-400">—</td>
+                    <td className="px-3 py-2 font-mono text-xs text-gray-400">—</td>
+                    <td className="px-3 py-2 font-mono text-xs text-gray-400">—</td>
                     <td className="px-3 py-2"><button onClick={() => removeInstance(i.id)} className="text-red-500 hover:text-red-700"><Trash2 className="h-3 w-3" /></button></td>
                   </tr>
                 ))}
