@@ -6,6 +6,7 @@
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use crate::config_io::read_gateway_section;
 use std::sync::{Mutex, OnceLock};
 
 /// 内存模式锚点连接：`file::memory:?cache=shared` 在最后一个连接关闭时销毁，
@@ -338,8 +339,23 @@ pub fn query_summary(root: &std::path::Path) -> Result<Value, String> {
 }
 
 /// 按供应商聚合：/stats/providers（对齐前端 ProviderStat）
+/// base_url / weight 来自 gateway.yaml 真实配置，cache_hit_rate 来自日志真实 token 计数，不再硬编码
 pub fn query_provider_stats(root: &std::path::Path) -> Result<Value, String> {
     ensure_ready(root)?;
+    // 从配置读 name → (base_url, 通道权重之和)；没有配置时用空/0，不造假
+    let providers_cfg = read_gateway_section(root, "providers");
+    let mut cfg_map: std::collections::HashMap<String, (String, u32)> = std::collections::HashMap::new();
+    if let Some(arr) = providers_cfg.as_array() {
+        for p in arr {
+            let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if name.is_empty() { continue }
+            let base = p.get("base_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let weight: u32 = p.get("channels").and_then(|v| v.as_array())
+                .map(|cs| cs.iter().map(|c| c.get("weight").and_then(|w| w.as_u64()).unwrap_or(1) as u32).sum())
+                .unwrap_or(0);
+            cfg_map.insert(name, (base, weight));
+        }
+    }
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
     let mut stmt = conn.prepare(
@@ -361,19 +377,27 @@ pub fn query_provider_stats(root: &std::path::Path) -> Result<Value, String> {
         let errors: i64 = row.get(2)?;
         let err_rate = if total > 0 { errors as f64 / total as f64 * 100.0 } else { 0.0 };
         let status = if err_rate > 10.0 { "error" } else if err_rate > 0.0 { "cooldown" } else { "healthy" };
+        let in_tok: i64 = row.get::<_, i64>(5)?;
+        let cache_read: i64 = row.get::<_, i64>(7)?;
+        let name = row.get::<_, String>(0)?;
+        let (base_url, weight) = cfg_map.get(&name).cloned().unwrap_or((String::new(), 0));
+        // 命中率 = cache_read / (input + cache_read)（与 /stats/summary 同一口径）
+        let hit_rate = if in_tok + cache_read > 0 {
+            (cache_read as f64 / (in_tok + cache_read) as f64 * 10000.0).round() / 100.0
+        } else { 0.0 };
         Ok(json!({
-            "name": row.get::<_, String>(0)?,
-            "base_url": "",
+            "name": name,
+            "base_url": base_url,
             "status": status,
             "total_requests": total,
             "avg_ttft_ms": (row.get::<_, f64>(3).unwrap_or(0.0) * 10.0).round() / 10.0,
             "error_rate": (err_rate * 100.0).round() / 100.0,
-            "weight": 1,
-            "total_input_tokens": row.get::<_, i64>(5)?,
+            "weight": weight,
+            "total_input_tokens": in_tok,
             "total_output_tokens": row.get::<_, i64>(6)?,
-            "total_cache_read_tokens": row.get::<_, i64>(7)?,
+            "total_cache_read_tokens": cache_read,
             "total_cache_creation_tokens": row.get::<_, i64>(8)?,
-            "cache_hit_rate": 0.0,
+            "cache_hit_rate": hit_rate,
         }))
     }).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -511,6 +535,26 @@ mod tests {
         // p1 排第一（请求数多）
         assert_eq!(data[0].get("name").and_then(|x| x.as_str()), Some("p1"));
         assert_eq!(data[0].get("total_requests").and_then(|x| x.as_i64()), Some(2));
+        // 无配置时不造假：base_url 空 / weight 0
+        assert_eq!(data[0].get("base_url").and_then(|x| x.as_str()), Some(""));
+        assert_eq!(data[0].get("weight").and_then(|x| x.as_u64()), Some(0));
+    }
+
+    #[tokio::test]
+    async fn query_provider_stats_reads_real_config_and_cache_rate() {
+        let (_d, root) = temp_db();
+        // 写真实 gateway.yaml：p1 base_url + 两条通道权重 3+2=5
+        std::fs::write(root.join("config").join("gateway.yaml"),
+            "providers:\n  - name: p1\n    base_url: http://real.example/v1\n    channels:\n      - id: c1\n        name: c1\n        weight: 3\n        models: []\n      - id: c2\n        name: c2\n        weight: 2\n        models: []\n").unwrap();
+        // p1 日志：input=100 cache_read=300 → 命中率 300/(100+300)=75%
+        let mut e = entry("gpt", "p1", "ch1", 200, 100, 500, 100, 50);
+        e.cache_read_tokens = Some(300);
+        log_request(root.clone(), e).await;
+        let v = query_provider_stats(&root).unwrap();
+        let d = &v["data"][0];
+        assert_eq!(d["base_url"].as_str(), Some("http://real.example/v1"), "base_url 来自配置不写死空串");
+        assert_eq!(d["weight"].as_u64(), Some(5), "weight = 通道权重之和 3+2");
+        assert_eq!(d["cache_hit_rate"].as_f64(), Some(75.0), "命中率由真实 token 算，不写死 0");
     }
 
     #[tokio::test]
