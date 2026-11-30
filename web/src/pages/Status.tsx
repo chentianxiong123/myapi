@@ -86,7 +86,7 @@ export default function Status() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="sticky top-0 z-20 flex items-center justify-between border-b border-gray-200/60 bg-gray-50/95 px-4 py-2 backdrop-blur md:px-6 dark:border-gray-700/60 dark:bg-gray-900/95">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           <Activity className="h-5 w-5" />系统监测
         </h2>

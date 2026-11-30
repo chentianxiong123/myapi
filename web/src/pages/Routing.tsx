@@ -100,7 +100,7 @@ export default function Routing() {
         </div>
       )}
       {/* 头部 + Auto 开关 */}
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50/95 px-4 py-2 backdrop-blur md:flex-row md:items-center md:justify-between md:px-6 dark:border-gray-700/60 dark:bg-gray-900/95">
         <div>
           <h2 className="text-lg font-semibold">路由策略</h2>
           <p className="text-sm text-gray-500">

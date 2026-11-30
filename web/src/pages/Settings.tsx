@@ -18,7 +18,7 @@ export default function Settings() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <h2 className="text-lg font-semibold">设置</h2>
+      <h2 className="sticky top-0 z-20 bg-gray-50/95 px-4 py-2 text-lg font-semibold backdrop-blur md:px-6 dark:bg-gray-900/95">设置</h2>
 
       {/* 外观 */}
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">

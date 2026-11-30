@@ -93,8 +93,8 @@ export default function Sidebar({ active, onSelect }: Props) {
 
   return (
     <>
-      {/* 移动端顶栏（<md）*/}
-      <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-3 border-b border-gray-200 bg-white px-3 md:hidden dark:border-gray-700 dark:bg-gray-800">
+      {/* 移动端顶栏（<md）：高度与桌面 AppHeader 用同一变量锁定 */}
+      <header className="fixed inset-x-0 top-0 z-40 flex h-[var(--app-header-height,3.5rem)] items-center gap-3 border-b border-gray-200 bg-white px-3 md:hidden dark:border-gray-700 dark:bg-gray-800">
         <button onClick={() => setMobileOpen(true)} className="rounded-lg p-1.5 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700">
           <Menu className="h-5 w-5" />
         </button>
@@ -121,16 +121,13 @@ export default function Sidebar({ active, onSelect }: Props) {
         </div>
       )}
 
-      {/* 桌面侧边栏（≥md）*/}
+      {/* 桌面侧边栏（≥md）：h-full 占满 flex 父容器剩余高度（父=100svh 减去顶栏），不再用 h-screen。
+          logo 统一放顶栏 AppHeader，侧栏不再重复显示。 */}
       <aside
-        className={`hidden h-screen flex-col border-r border-gray-200 bg-white transition-all md:flex dark:border-gray-700 dark:bg-gray-800 ${
+        className={`hidden h-full flex-col border-r border-gray-200 bg-white transition-all md:flex dark:border-gray-700 dark:bg-gray-800 ${
           collapsed ? 'md:w-16' : 'md:w-56'
         }`}
       >
-        <div className="flex h-14 items-center gap-2 border-b border-gray-200 px-4 dark:border-gray-700">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-xs text-white">MY</div>
-          {!collapsed && <span className="font-bold">myapi</span>}
-        </div>
         <NavContent showLabel={!collapsed} showCollapse />
       </aside>
     </>

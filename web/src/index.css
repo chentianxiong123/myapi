@@ -2,6 +2,21 @@
 @tailwind components;
 @tailwind utilities;
 
+/* 固定顶栏高度：App 布局用它锁定侧栏/主区高度（对齐 newapi 的 --app-header-height 做法） */
+:root {
+  --app-header-height: 3.5rem;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+/* 页面整体不滚动，滚动只发生在内部内容区（newapi 式高级感：页面固定、内部滚动） */
+html {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 body {
   @apply bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;

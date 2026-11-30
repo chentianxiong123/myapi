@@ -127,7 +127,7 @@ export default function Logs() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50/95 px-4 py-2 backdrop-blur md:flex-row md:items-center md:justify-between md:px-6 dark:border-gray-700/60 dark:bg-gray-900/95">
         <h2 className="text-lg font-semibold">通用日志</h2>
         <div className="flex gap-2">
           <button onClick={() => exportCSV(filtered, 'request-logs')}

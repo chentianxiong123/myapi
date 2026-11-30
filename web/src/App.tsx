@@ -13,6 +13,7 @@ import Tokens from './pages/Tokens'
 import Deploy from './pages/Deploy'
 import Status from './pages/Status'
 import Sidebar from './components/Sidebar'
+import AppHeader from './components/AppHeader'
 import Toast from './components/Toast'
 
 // 页面路由表：hash (#/xxx) 驱动，支持深链、刷新保持、浏览器前进后退，零依赖
@@ -56,13 +57,23 @@ export default function App() {
 
   const Page = PAGES[tab] || Dashboard
 
+  // 布局（对齐 newapi）：整页 flex-col 锁死不滚动；顶栏固定；下方 side+main 占满剩余高度；
+  // 只有 main 内部滚动。min-h-0 是让 flex 子项可收缩、内部滚动生效的关键；
+  // 100svh 避开移动端地址栏导致的裁切。
   return (
-    <div className="flex h-screen overflow-hidden">
-      <Sidebar active={tab} onSelect={select} />
-      <main className="flex-1 overflow-y-auto p-4 pt-16 md:p-6 md:pt-6">
-        <Toast />
-        <Page />
-      </main>
+    <div className="flex h-svh flex-col overflow-hidden">
+      <AppHeader active={tab} />
+      <div className="flex min-h-0 flex-1">
+        <Sidebar active={tab} onSelect={select} />
+        {/* 移动端：给 Sidebar 自带的 fixed 顶栏留位（不随 main 滚动）。
+            min-w-0 关键：flex 子项默认 min-width:auto 会被内部宽内容撑破，导致整页横向溢出。 */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col pt-[var(--app-header-height,3.5rem)] md:pt-0">
+          <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
+            <Toast />
+            <Page />
+          </main>
+        </div>
+      </div>
     </div>
   )
 }
