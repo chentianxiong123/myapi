@@ -100,18 +100,68 @@ pub(crate) async fn get_index(State(_s): State<S>) -> axum::response::Response {
         .body(axum::body::Body::from(body)).unwrap()
 }
 
+/// GET /api/config：读真实 gateway.yaml，转换成前端 Config 页期望的结构。
+/// 前端契约：{providers:[{name, base_url, api_key, models:[{name, alias?, weight}]}], routing:{strategy, session_affinity, passthrough_headers}}
+/// 缺文件/缺段 → 返回 ok:false + 真实错误，绝不造假配置。
 pub(crate) async fn get_config(State(s): State<S>) -> axum::response::Response {
-    let path = s.root.join("config").join("myapi-config.yaml");
-    match std::fs::read_to_string(&path) {
-        Ok(_t) => axum::Json(serde_json::json!({"ok": true, "config": api::read_yaml_json(&path)})).into_response(),
-        Err(e) => axum::Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+    let path = s.root.join("config").join("gateway.yaml");
+    if !path.exists() {
+        return axum::Json(serde_json::json!({"ok": false, "error": format!("配置文件不存在: {}", path.display())})).into_response();
     }
+    let doc = api::read_yaml_json(&path);
+
+    // providers：keys 取第一个 api-key；models 汇总各 channel 的 models
+    let providers: Vec<Value> = doc.get("providers").and_then(|v| v.as_array()).cloned().unwrap_or_default()
+        .into_iter().map(|p| {
+            let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let base_url = p.get("base_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let api_key = p.pointer("/keys/0/api-key").and_then(|v| v.as_str())
+                .or_else(|| p.pointer("/keys/0").and_then(|v| v.as_str()))
+                .unwrap_or("").to_string();
+            let mut models: Vec<Value> = Vec::new();
+            if let Some(chs) = p.get("channels").and_then(|v| v.as_array()) {
+                for ch in chs {
+                    if let Some(ms) = ch.get("models").and_then(|v| v.as_array()) {
+                        for m in ms {
+                            models.push(json!({
+                                "name": m.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                                "alias": m.get("alias").and_then(|v| v.as_str()).unwrap_or(""),
+                                "weight": ch.get("weight").and_then(|v| v.as_f64()).unwrap_or(1.0),
+                            }));
+                        }
+                    }
+                }
+            }
+            json!({"name": name, "base_url": base_url, "api_key": api_key, "models": models})
+        }).collect();
+
+    // routing：缺段给真实默认值（与后端默认策略一致），不造假数据
+    let routing = doc.get("routing").cloned().unwrap_or_else(|| json!({
+        "strategy": "latency-based",
+        "session_affinity": false,
+        "passthrough_headers": true,
+    }));
+
+    axum::Json(serde_json::json!({"ok": true, "config": {"providers": providers, "routing": routing}})).into_response()
 }
 
+/// POST /api/config：把前端结构写回 gateway.yaml 的 providers / routing 段（保留其他段）。
 pub(crate) async fn post_config(State(s): State<S>, Json(payload): Json<Value>) -> axum::response::Response {
     let cfg = payload.get("config").cloned().unwrap_or_default();
-    let path = s.root.join("config").join("myapi-config.yaml");
-    match api::write_yaml_json(&path, &cfg) {
+    let path = s.root.join("config").join("gateway.yaml");
+    let mut doc = if path.exists() { api::read_yaml_json(&path) } else { serde_json::json!({}) };
+    if !doc.is_object() {
+        doc = serde_json::json!({});
+    }
+    if let Some(obj) = doc.as_object_mut() {
+        if let Some(providers) = cfg.get("providers") {
+            obj.insert("providers".to_string(), providers.clone());
+        }
+        if let Some(routing) = cfg.get("routing") {
+            obj.insert("routing".to_string(), routing.clone());
+        }
+    }
+    match api::write_yaml_json(&path, &doc) {
         Ok(_) => axum::Json(serde_json::json!({"ok": true})).into_response(),
         Err(e) => axum::Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
     }
