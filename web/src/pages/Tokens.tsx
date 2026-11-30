@@ -71,7 +71,7 @@ export default function Tokens() {
   return (
     <div className="space-y-4">
       {/* 头部 */}
-      <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50/95 px-4 py-2 backdrop-blur md:flex-row md:items-center md:justify-between md:px-6 dark:border-gray-700/60 dark:bg-gray-900/95">
+      <div className="sticky -top-4 z-20 md:-top-6 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 px-4 py-2 md:flex-row md:items-center md:justify-between md:px-6 dark:border-gray-700/60 dark:bg-gray-900">
         <div>
           <h2 className="text-lg font-semibold">密钥管理</h2>
           <p className="text-sm text-gray-500">主密钥由 gateway.yaml 配置；这里管理分配给好友/设备的独立密钥</p>
