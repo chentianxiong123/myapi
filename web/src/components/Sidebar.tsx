@@ -51,7 +51,7 @@ export default function Sidebar({ active, onSelect }: Props) {
 
   const NavContent = ({ showLabel, showCollapse }: { showLabel: boolean; showCollapse: boolean }) => (
     <>
-      <nav className="flex-1 space-y-1 overflow-y-auto p-2">
+      <nav className="sidebar-scroll flex-1 space-y-1 overflow-y-auto p-2">
         {navItems.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
