@@ -44,7 +44,7 @@ export default function Dashboard() {
   ]
 
   return (
-    <div className="h-full space-y-4 overflow-y-auto overscroll-contain p-4 md:p-6">
+    <div className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 md:px-6 md:pb-6">
       <div className="flex items-center justify-between">
         <DateRangePicker selection={range} onChange={setRange} />
       </div>

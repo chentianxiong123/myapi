@@ -93,14 +93,14 @@ export default function Routing() {
   if (!loaded) return <div className="animate-pulse text-gray-500">加载中…</div>
 
   return (
-    <div className="h-full space-y-4 overflow-y-auto overscroll-contain p-4 md:p-6">
+    <div className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 md:px-6 md:pb-6">
       {usingDefault && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
           后端未配置路由策略，当前显示的是默认建议值（未保存前不会影响网关）
         </div>
       )}
       {/* 头部 + Auto 开关 */}
-      <div className="sticky -top-4 z-20 md:-top-6 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 px-4 py-2 md:flex-row md:items-center md:justify-between md:px-6 dark:border-gray-700/60 dark:bg-gray-900">
+      <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
         <div>
           <h2 className="text-lg font-semibold">路由策略</h2>
           <p className="text-sm text-gray-500">
