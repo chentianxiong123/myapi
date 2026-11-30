@@ -114,15 +114,8 @@ pub fn probe_hosts(hosts_csv: &str) -> Value {
 }
 
 /// 对应 get_version()
+/// 版本号来自编译期 Cargo.toml（env!），永远有真值；不再依赖外部 VERSION= 文件（缺失曾显示 "?"）。
 pub fn get_version() -> Value {
-    let mut ver = String::from("?");
-    if let Ok(text) = std::fs::read_to_string(root().join(crate::adapters::DEFAULT_PROVIDER_ID)) {
-        for line in text.lines() {
-            if let Some(rest) = line.strip_prefix("VERSION=") {
-                let v: String = rest.chars().filter(|c| *c != '"' && *c != ' ').collect();
-                if !v.is_empty() { ver = v; break; }
-            }
-        }
-    }
+    let ver = env!("CARGO_PKG_VERSION");
     json!({(crate::adapters::DEFAULT_PROVIDER_ID): ver, "agent_sync": "1.0.0", "adapters": crate::adapters::available_names().len()})
 }
