@@ -1,8 +1,23 @@
 import { defineConfig, devices } from '@playwright/test'
+import { existsSync } from 'node:fs'
 
-// 可选：离线/网络受限时用本机已有 Chromium（>npx playwright install 下载失败场景）
-// 用法：PW_CHROMIUM_EXECUTABLE=<path-to-chrome.exe> npx playwright test
-const executablePath = process.env.PW_CHROMIUM_EXECUTABLE
+/**
+ * 优先复用系统已装浏览器，绝不触发 npx playwright install 下载。
+ * 顺序：显式覆盖 > 系统 Chrome > 本机已有 Chromium > Playwright 默认（本机已装时才可用）
+ */
+function findBrowser(): string | undefined {
+  const home = process.env.LOCALAPPDATA ?? process.env.HOME ?? ''
+  const candidates = [
+    process.env.PW_CHROMIUM_EXECUTABLE,
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    `${home}\\ms-playwright\\chromium-1248\\chrome-win64\\chrome.exe`,
+    `${home}/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome`,
+  ]
+  return candidates.find(p => p && existsSync(p))
+}
+const executablePath = findBrowser()
 const launchOptions = executablePath ? { executablePath } : {}
 
 export default defineConfig({
