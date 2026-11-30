@@ -1,5 +1,10 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// 可选：离线/网络受限时用本机已有 Chromium（>npx playwright install 下载失败场景）
+// 用法：PW_CHROMIUM_EXECUTABLE=<path-to-chrome.exe> npx playwright test
+const executablePath = process.env.PW_CHROMIUM_EXECUTABLE
+const launchOptions = executablePath ? { executablePath } : {}
+
 export default defineConfig({
   // E2E 测试目录（与单元测试 src/**/*.test.tsx 分开，Vitest 不收集）
   testDir: './e2e',
@@ -12,6 +17,8 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
+    // 可选本机 Chromium 覆盖（不影响默认安装）
+    launchOptions,
     // baseURL 与 Vite dev server 一致
     baseURL: 'http://localhost:5173',
     // 失败留痕

@@ -20,3 +20,4 @@ mod routing_policy;
 mod circuit_keyword;
 mod thinking_caps;
 mod channel_probe;
+mod monitoring_api;

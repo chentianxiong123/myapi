@@ -62,4 +62,26 @@ test.describe('移动端', () => {
     await page.getByRole('button', { name: '供应商' }).click()
     await expect(page.locator('main h2')).toContainText('Providers')
   })
+
+  test('系统监测页无水平溢出（两列网格在窄屏堆叠）', async ({ page }) => {
+    // mock API 避免依赖后端
+    await page.route('**/api/system/status', r => r.fulfill({ json: {
+      ok: true, status: 'healthy', version: { myapi: '1.4.0' }, uptime_secs: 100,
+      started_at: '2026-11-30T00:00:00Z', log_storage: 'File',
+      rollup: { retain_days: 30, interval_secs: 3600, max_rows: 50000 },
+    } }))
+    await page.route('**/api/storage/status', r => r.fulfill({ json: { ok: true, data: {
+      log_db: { path: '/data/gateway-logs.db', bytes: 2048, rows: 12, rollup_rows: 3 },
+      runtime_db: { path: '/data/runtime.db', bytes: 512, settings_count: 2 }, retain_days: 30,
+    } } }))
+    await page.route('**/stats/errors**', r => r.fulfill({ json: { hours: 24, buckets: [{ bucket: '2xx', count: 5 }], top_errors: [] } }))
+    await page.route('**/stats/latency**', r => r.fulfill({ json: { hours: 24, buckets: [{ label: '<100ms', count: 5 }], total: 5, avg_ms: 50, max_ms: 80 } }))
+    await page.goto('/')
+    await page.locator('header button').first().click()
+    await page.getByRole('button', { name: '系统监测' }).click()
+    await expect(page.locator('main h2')).toContainText('系统监测')
+    const overflow = await page.evaluate(() =>
+      document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow, '系统监测页不应出现水平溢出').toBeLessThanOrEqual(1)
+  })
 })

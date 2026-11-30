@@ -50,15 +50,15 @@ pub fn query_latency_histogram(root: &Path, hours: i64) -> Result<Value, String>
     let cutoff = crate::gateway_logs::iso_hours_ago(hours);
     // 桶边界：<100, 100-500, 500-1000, 1000-3000, 3000-10000, >=10000 ms
     let sql = "SELECT
-        SUM(CASE WHEN latency_ms < 100 THEN 1 ELSE 0 END) AS b0,
-        SUM(CASE WHEN latency_ms >= 100 AND latency_ms < 500 THEN 1 ELSE 0 END) AS b1,
-        SUM(CASE WHEN latency_ms >= 500 AND latency_ms < 1000 THEN 1 ELSE 0 END) AS b2,
-        SUM(CASE WHEN latency_ms >= 1000 AND latency_ms < 3000 THEN 1 ELSE 0 END) AS b3,
-        SUM(CASE WHEN latency_ms >= 3000 AND latency_ms < 10000 THEN 1 ELSE 0 END) AS b4,
-        SUM(CASE WHEN latency_ms >= 10000 THEN 1 ELSE 0 END) AS b5,
+        COALESCE(SUM(CASE WHEN latency_ms < 100 THEN 1 ELSE 0 END),0) AS b0,
+        COALESCE(SUM(CASE WHEN latency_ms >= 100 AND latency_ms < 500 THEN 1 ELSE 0 END),0) AS b1,
+        COALESCE(SUM(CASE WHEN latency_ms >= 500 AND latency_ms < 1000 THEN 1 ELSE 0 END),0) AS b2,
+        COALESCE(SUM(CASE WHEN latency_ms >= 1000 AND latency_ms < 3000 THEN 1 ELSE 0 END),0) AS b3,
+        COALESCE(SUM(CASE WHEN latency_ms >= 3000 AND latency_ms < 10000 THEN 1 ELSE 0 END),0) AS b4,
+        COALESCE(SUM(CASE WHEN latency_ms >= 10000 THEN 1 ELSE 0 END),0) AS b5,
         COUNT(*) AS total,
-        AVG(latency_ms) AS avg_ms,
-        MAX(latency_ms) AS max_ms
+        COALESCE(AVG(latency_ms),0) AS avg_ms,
+        COALESCE(MAX(latency_ms),0) AS max_ms
         FROM request_logs WHERE ts >= ?1";
     let (b0,b1,b2,b3,b4,b5,total,avg,max) = conn.query_row(sql, params![cutoff], |r| {
         Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?,

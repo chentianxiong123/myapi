@@ -52,6 +52,8 @@ pub fn get_or(root: &Path, key: &str, default: &str) -> String {
 
 /// 写设置（upsert，updated_at 用当前 UTC 秒 ISO）
 pub fn set(root: &Path, key: &str, value: &str) -> Result<(), String> {
+    // 自愈：DB 文件/表可能尚未创建（如测试 router 未走 main 启动流程）
+    init_table(root)?;
     let p = settings_db_path(root);
     if let Some(parent) = p.parent() {
         let _ = std::fs::create_dir_all(parent);
