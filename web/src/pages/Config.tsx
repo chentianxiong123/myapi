@@ -90,6 +90,10 @@ export default function Config() {
 
   return (
     <div className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 md:px-6 md:pb-6">
+      <div className="sticky top-0 z-20 border-b border-gray-200/60 bg-gray-50 py-3 dark:border-gray-700/60 dark:bg-gray-900">
+        <h2 className="text-lg font-semibold">配置</h2>
+        <p className="text-sm text-gray-500">gateway.yaml 的可视化编辑：Provider、路由与代理池</p>
+      </div>
       {/* 网关配置：Provider */}
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <div className="mb-4 flex items-center justify-between">
@@ -98,7 +102,7 @@ export default function Config() {
             <Plus className="h-3 w-3" />添加
           </button>
         </div>
-        <div className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 md:px-6 md:pb-6">
+        <div className="space-y-4">
           {config.providers.map((p, idx) => (
             <div key={idx} className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
               <div className="mb-3 flex items-center justify-between">

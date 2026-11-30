@@ -45,8 +45,14 @@ export default function Dashboard() {
 
   return (
     <div className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 md:px-6 md:pb-6">
-      <div className="flex items-center justify-between">
-        <DateRangePicker selection={range} onChange={setRange} />
+      <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
+        <div>
+          <h2 className="text-lg font-semibold">仪表盘</h2>
+          <p className="text-sm text-gray-500">网关整体运行概览：请求量、成功率、token 与供应商分布</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <DateRangePicker selection={range} onChange={setRange} />
+        </div>
       </div>
       {error && (
         <div className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/30 dark:text-red-300">
