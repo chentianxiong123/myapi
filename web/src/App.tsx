@@ -68,7 +68,8 @@ export default function App() {
         {/* 移动端：给 Sidebar 自带的 fixed 顶栏留位（不随 main 滚动）。
             min-w-0 关键：flex 子项默认 min-width:auto 会被内部宽内容撑破，导致整页横向溢出。 */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col pt-[var(--app-header-height,3.5rem)] md:pt-0">
-          <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
+          {/* main 不滚动：overflow-hidden。滚动交给每个页面自己的内部容器（页面根 div 加 h-full overflow-y-auto） */}
+          <main className="min-h-0 flex-1 overflow-hidden">
             <Toast />
             <Page />
           </main>

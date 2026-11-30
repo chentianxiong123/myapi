@@ -89,7 +89,7 @@ export default function Config() {
   )
 
   return (
-    <div className="space-y-4">
+    <div className="h-full space-y-4 overflow-y-auto overscroll-contain p-4 md:p-6">
       {/* 网关配置：Provider */}
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <div className="mb-4 flex items-center justify-between">
@@ -98,7 +98,7 @@ export default function Config() {
             <Plus className="h-3 w-3" />添加
           </button>
         </div>
-        <div className="space-y-4">
+        <div className="h-full space-y-4 overflow-y-auto overscroll-contain p-4 md:p-6">
           {config.providers.map((p, idx) => (
             <div key={idx} className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
               <div className="mb-3 flex items-center justify-between">

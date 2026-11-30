@@ -93,7 +93,7 @@ export default function Routing() {
   if (!loaded) return <div className="animate-pulse text-gray-500">加载中…</div>
 
   return (
-    <div className="space-y-4">
+    <div className="h-full space-y-4 overflow-y-auto overscroll-contain p-4 md:p-6">
       {usingDefault && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
           后端未配置路由策略，当前显示的是默认建议值（未保存前不会影响网关）

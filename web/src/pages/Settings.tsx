@@ -17,7 +17,7 @@ export default function Settings() {
   }, [])
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto h-full max-w-2xl space-y-6 overflow-y-auto overscroll-contain p-4 md:p-6">
       <h2 className="sticky -top-4 z-20 md:-top-6 bg-gray-50 px-4 py-2 text-lg font-semibold md:px-6 dark:bg-gray-900">设置</h2>
 
       {/* 外观 */}

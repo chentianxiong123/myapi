@@ -85,7 +85,7 @@ export default function Status() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="h-full space-y-4 overflow-y-auto overscroll-contain p-4 md:p-6">
       <div className="sticky -top-4 z-20 flex items-center justify-between border-b border-gray-200/60 bg-gray-50 px-4 py-2 md:-top-6 md:px-6 dark:border-gray-700/60 dark:bg-gray-900">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           <Activity className="h-5 w-5" />系统监测

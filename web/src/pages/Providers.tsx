@@ -283,7 +283,7 @@ export default function Providers() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="h-full space-y-4 overflow-y-auto overscroll-contain p-4 md:p-6">
       {diffTarget && diffResult && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={closeDiff}>
           <div className="w-full max-w-lg rounded-xl bg-white p-4 shadow-2xl dark:bg-gray-800" onClick={e => e.stopPropagation()}>

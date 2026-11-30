@@ -275,7 +275,7 @@ export default function Sync() {
   const totalInstances = Object.values(instances).reduce((s, a) => s + a.length, 0)
 
   return (
-    <div className="space-y-4">
+    <div className="h-full space-y-4 overflow-y-auto overscroll-contain p-4 md:p-6">
       {/* 顶部操作 */}
       <div className="sticky -top-4 z-20 md:-top-6 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 px-4 py-2 md:flex-row md:items-center md:justify-between md:px-6 dark:border-gray-700/60 dark:bg-gray-900">
         <div>
