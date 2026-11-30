@@ -52,6 +52,7 @@ export default function Routing() {
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [usingDefault, setUsingDefault] = useState(false)
 
   useEffect(() => { load() }, [])
 
@@ -59,9 +60,15 @@ export default function Routing() {
     try {
       const res = await fetch('/api/routing')
       const data = await res.json()
-      setConfig(data.routing || DEFAULT_ROUTING_CONFIG)
+      const r = data?.routing
+      // 后端可能返回 [] / null / 缺字段的残缺对象；只有结构完整才采纳，否则用默认值并诚实标注
+      const valid = r && !Array.isArray(r) && typeof r === 'object'
+        && r.auto_mode && r.sticky && r.circuit_breaker && r.timeout
+      setConfig(valid ? { ...DEFAULT_ROUTING_CONFIG, ...r } : DEFAULT_ROUTING_CONFIG)
+      setUsingDefault(!valid)
     } catch {
       setConfig(DEFAULT_ROUTING_CONFIG)
+      setUsingDefault(true)
     } finally {
       setStats(MOCK_STATS)
       setDecisions(MOCK_DECISIONS)
@@ -102,6 +109,11 @@ export default function Routing() {
 
   return (
     <div className="space-y-4">
+      {usingDefault && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+          后端未配置路由策略，当前显示的是默认建议值（未保存前不会影响网关）
+        </div>
+      )}
       {/* 头部 + Auto 开关 */}
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>

@@ -26,36 +26,6 @@ interface ModelWithHealth extends Omit<ExposedModel, 'routes'> {
   routes: ModelRouteHealth[]
 }
 
-const DEFAULT_MODELS: ModelWithHealth[] = [
-  {
-    id: 'm-1', alias: 'deepseek-v4-flash', kind: 'chat',
-    routes: [
-      { id: 'r-1', provider_name: 'SenseNova', channel_name: '带key-ipv4', real_name: 'deepseek-v4-flash', weight: 8, health: { requests: 812, success_rate: 99.1, avg_ttft_ms: 180, error_count: 7 } },
-      { id: 'r-2', provider_name: 'SenseNova', channel_name: '带key-ipv6', real_name: 'deepseek-v4.1-flash', weight: 2, health: { requests: 198, success_rate: 96.5, avg_ttft_ms: 240, error_count: 7, cooldown_until: Date.now() + 120000, cooldown_reason: '失败率 100%（近 1 分钟 ≥ 5 次）' } },
-    ],
-  },
-  {
-    id: 'm-2', alias: 'tavily/search', kind: 'webSearch',
-    routes: [
-      { id: 'r-3', provider_name: 'tavily', channel_name: '带key-ipv4', real_name: 'tavily/search', weight: 6, health: { requests: 640, success_rate: 98.8, avg_ttft_ms: 320, error_count: 8 } },
-      { id: 'r-4', provider_name: 'tavily', channel_name: '无key-ipv6', real_name: 'tavily/search', weight: 4, health: { requests: 410, success_rate: 92.1, avg_ttft_ms: 510, error_count: 33 } },
-    ],
-  },
-  {
-    id: 'm-3', alias: 'text-embedding-3-small', kind: 'embedding',
-    routes: [
-      { id: 'r-5', provider_name: 'openai', channel_name: '主通道', real_name: 'text-embedding-3-small', weight: 10, health: { requests: 980, success_rate: 100, avg_ttft_ms: 90, error_count: 0 } },
-    ],
-  },
-  {
-    id: 'm-4', alias: 'agnes-3.0-flash', kind: 'chat',
-    routes: [
-      { id: 'r-6', provider_name: 'agnes', channel_name: '主通道', real_name: 'agnes-3.0-flash', weight: 5, health: { requests: 500, success_rate: 97.0, avg_ttft_ms: 200, error_count: 15 } },
-      { id: 'r-7', provider_name: 'pie-xian', channel_name: '主通道', real_name: 'agnes-2.5-flash', weight: 5, health: { requests: 500, success_rate: 0, avg_ttft_ms: 0, error_count: 500, cooldown_until: Date.now() + 300000, cooldown_reason: '失败率 100%（持续）' } },
-    ],
-  },
-]
-
 // 模型整体健康：由各通道加权聚合
 function modelHealth(m: ModelWithHealth): { status: 'healthy' | 'degraded' | 'error'; successRate: number; avgTtft: number; requests: number } {
   const routes = m.routes as ModelRouteHealth[]
@@ -86,12 +56,18 @@ export default function Models() {
 
   async function loadModels() {
     try {
-      // 后端未实现，回退 mock（被动统计示例）
       const res = await fetch('/v1/models')
       const data = await res.json()
-      setModels(data.data?.length ? data.data : DEFAULT_MODELS)
+      const list = Array.isArray(data?.data) ? data.data : []
+      // 真实模型只有 id/owned_by，没有被动健康数据 → 映射成空健康结构（0 请求 / 无熔断），不编造统计
+      setModels(list.map((m: any) => ({
+        id: m.id || '',
+        alias: m.id || '',
+        kind: 'chat' as ModelKind,
+        routes: [],
+      })))
     } catch {
-      setModels(DEFAULT_MODELS)
+      setModels([])
     } finally { setLoading(false) }
   }
 
