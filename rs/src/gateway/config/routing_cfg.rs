@@ -205,9 +205,6 @@ pub enum RoutingStrategy {
 pub struct RoutingConfig {
     #[serde(default)]
     pub strategy: RoutingStrategy,
-    /// Auto 模式开关（model=auto 时才生效）
-    #[serde(default = "def_auto_enabled")]
-    pub auto_mode_enabled: bool,
     /// 最大重试数（failover 尝试多少条通道）
     #[serde(default = "def_max_retries")]
     pub max_retries: usize,
@@ -230,11 +227,9 @@ pub struct RoutingConfig {
 
 pub(crate) fn def_max_retries() -> usize { 3 }
 
-pub(crate) fn def_auto_enabled() -> bool { true }
-
 impl Default for RoutingConfig {
     fn default() -> Self {
-        Self { strategy: RoutingStrategy::default(), auto_mode_enabled: def_auto_enabled(), max_retries: def_max_retries(),
+        Self { strategy: RoutingStrategy::default(), max_retries: def_max_retries(),
             circuit_breaker: None, sticky: None, timeout: None, latency_window_seconds: None, when_all_unhealthy: None }
     }
 }

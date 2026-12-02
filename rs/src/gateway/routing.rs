@@ -1,16 +1,6 @@
 //! routing（从 gateway.rs 精确拆分）
 use super::*;
 
-/// Auto 候选项：某通道的某模型 + 上游真实名 + key
-#[derive(Debug, Clone)]
-pub struct AutoCandidate {
-    pub provider: Provider,
-    pub channel: Channel,
-    pub upstream_model: String,
-    pub api_key: String,
-    pub score: f64, // 排序分（延迟，越低越优先）
-    pub protocol: Option<String>,
-}
 
 /// 用户定义模型链中供一次请求实际尝试的节点。
 pub fn model_health_view(
@@ -744,64 +734,6 @@ pub(crate) fn upstream_caps_of(config: &GatewayConfig, selected: &SelectedChanne
 
 /// Auto 模式：聚合所有可用通道的模型，硬能力匹配（缺 vision 不接带图请求），
 /// 按延迟升序排成 fallback 链（跳过熔断通道）。
-pub fn auto_candidates(
-    config: &GatewayConfig,
-    payload: &serde_json::Value,
-    health: &HealthMap,
-    class_filter: Option<&str>,
-) -> Vec<AutoCandidate> {
-    let required = detect_required_caps(payload);
-    let hs = health.try_read().ok();
-    let cb = config.cb();
-    let mut out: Vec<AutoCandidate> = Vec::new();
-
-    for provider in &config.providers {
-        if provider.disabled {
-            continue;
-        }
-        for channel in &provider.channels {
-            for m in &channel.models {
-                // 档位过滤：pro/flash 请求只收对应 class 的模型（空=不过滤，全部）
-                if let Some(cf) = class_filter {
-                    if m.class.as_deref() != Some(cf) {
-                        continue;
-                    }
-                }
-                // 硬能力匹配：请求需要的能力模型必须都有
-                let has_all = required
-                    .iter()
-                    .all(|c| m.capabilities.iter().any(|mc| mc == c));
-                if !has_all {
-                    continue;
-                }
-
-                let h_opt = hs.as_ref().and_then(|map| map.get(&channel.id));
-                let available = h_opt.map(|h| is_available(h, cb)).unwrap_or(true);
-                if !available {
-                    continue;
-                }
-
-                let score = h_opt
-                    .map(avg_ttft_with_buffer)
-                    .unwrap_or(NEUTRAL_LATENCY_SCORE);
-                out.push(AutoCandidate {
-                    provider: provider.clone(),
-                    channel: channel.clone(),
-                    upstream_model: m.name.clone(),
-                    api_key: resolve_key(provider, channel).unwrap_or_default(),
-                    score,
-                    protocol: m.protocol.clone(),
-                });
-            }
-        }
-    }
-    out.sort_by(|a, b| {
-        a.score
-            .partial_cmp(&b.score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    out
-}
 
 /// 按对外模型名选通道。
 /// 匹配规则：遍历所有供应商的所有通道，通道的 models 里 alias==请求模型名 或 name==请求模型名 则命中。

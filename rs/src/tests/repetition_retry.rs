@@ -135,12 +135,15 @@ async fn degenerate_auto_model_skips_same_model_channels() {
         {"id": "clean", "name": "clean", "key_name": "主", "models": [{"name": "clean-model"}]},
     ]);
     write_config(dir.path(), &format!("{}/v1", upstream.uri()), channels, json!({
-        "routing": {"auto_mode_enabled": true}
+        "model_routes": {"chain-name": {
+            "strategy": "fallback",
+            "candidates": [{"model": "loop-model", "priority": 100}, {"model": "clean-model", "priority": 90}]
+        }}
     }));
     let state = S::new(dir.path().to_path_buf());
 
-    let (status, body) = post_stream(&state, "auto").await;
-    assert_eq!(status, StatusCode::OK, "auto 应换到干净模型: {body}");
+    let (status, body) = post_stream(&state, "chain-name").await;
+    assert_eq!(status, StatusCode::OK, "链应换到干净模型: {body}");
     assert!(body.contains("clean answer"));
     assert!(!body.contains("好。执行。OK。"));
     assert_eq!(upstream.received_requests().await.unwrap().len(), 2, "loop-model 不应被同模型重试");

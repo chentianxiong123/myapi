@@ -81,116 +81,16 @@ pub async fn forward_generic(
     }
 
     // 档位（auto/pro/flash 是客户端配置的 model 名，保留字）：网关按档位过滤候选
-    //   auto → 全部（网关随意，不偏）；pro → 只 class:pro；flash → 只 class:flash
-    let is_tier =
-        requested_model == "auto" || requested_model == "pro" || requested_model == "flash";
-    if is_tier && (requested_model != "auto" || config.routing.auto_mode_enabled) {
-        let class_filter = match requested_model.as_str() {
-            "pro" => Some("pro"),
-            "flash" => Some("flash"),
-            _ => None, // auto：全部
-        };
-        let candidates = auto_candidates(&config, &payload, health, class_filter);
-        if candidates.is_empty() {
-            // 带硬需求（当前轮带图）但无满足能力的模型 → 409 显式失败，不静默降级
-            let req = detect_required_caps(&payload);
-            if !req.is_empty() {
-                return (
-                    axum::http::StatusCode::CONFLICT,
-                    axum::Json(
-                        serde_json::json!({"error": {"type": "capability_unavailable",
-                        "message": format!("无满足能力的模型可用（需要 {}）", req.join("/")),
-                        "required": req}}),
-                    ),
-                )
-                    .into_response();
-            }
-            return error_response(404, &format!("{}: 无可用模型", requested_model));
-        }
-        let mut last_err = String::new();
-        let mut attempted: u32 = 0; // 已重试次数（退避指数用）
-        let mut last_context_err: Option<String> = None;
-        // 退化模型只试一次：同模型换通道/重试会重新播种循环，必须换模型。
-        let mut degenerate_models: std::collections::HashSet<String> =
-            std::collections::HashSet::new();
-        for cand in &candidates {
-            if degenerate_models.contains(&cand.upstream_model) {
-                continue;
-            }
-            let sel = SelectedChannel {
-                provider: cand.provider.clone(),
-                channel: cand.channel.clone(),
-                upstream_model: cand.upstream_model.clone(),
-                api_key: cand.api_key.clone(),
-                protocol: cand.protocol.clone(),
-            };
-            // 限流：通道配了 rpm 且超限 → 跳过（防打爆上游）
-            if let Some(rpm) = cand.channel.rpm {
-                if is_rate_limited(rates, &cand.channel.id, rpm) {
-                    continue;
-                }
-            }
-            let policy = resolve_retry_policy(&config.retry, cand.channel.retry.as_ref());
-            match forward_one(
-                root,
-                &config,
-                health,
-                &sel,
-                &requested_model,
-                &payload,
-                upstream_path,
-                dkey.as_deref(),
-                &policy,
-                pin_key.as_deref(),
-                app_type,
-            )
-            .await
-            {
-                Ok(resp) => return resp,
-                Err(e) => {
-                    if let Some(model) = e.degenerate_model() {
-                        degenerate_models.insert(model.to_string());
-                    }
-                    // context 不足：豁免 max_retries，继续试下一个（换更大窗口通道，全废才反馈）
-                    if e.is_context() {
-                        last_context_err = Some(e.message());
-                        continue;
-                    }
-                    // 错误分类（学 LiteLLM）：致命 4xx（鉴权/参数）重试也没用 → 直接透传
-                    if !e.is_retryable() {
-                        return error_response(e.status().unwrap_or(502), &e.message());
-                    }
-                    last_err = e.message();
-                    // 退化不占普通重试次数：必须继续寻找不同上游模型。
-                    if e.is_degenerate() {
-                        continue;
-                    }
-                    // 可重试：退避（0.5×2→8s + jitter，尊重 retry-after）再 failover
-                    if !e.is_degenerate() && attempted as usize + 1 < candidates.len() {
-                        tokio::time::sleep(retry_delay(&policy, attempted, e.retry_after())).await;
-                    }
-                    attempted += 1;
-                    continue; // fallback 下一个
-                }
-            }
-        }
-        if let Some(ctx) = last_context_err {
-            return error_response(
-                502,
-                &format!("auto: 所有候选都装不下上下文（最后: {}）", ctx),
-            );
-        }
-        if !degenerate_models.is_empty() {
-            let skipped = degenerate_models.into_iter().collect::<Vec<_>>().join(", ");
-            return error_response(
-                502,
-                &format!(
-                    "auto: 所有候选失败, 最后错误: {}；已拒绝同模型重试: {}",
-                    last_err, skipped
-                ),
-            );
-        }
-        return error_response(502, &format!("auto: 所有候选失败, 最后错误: {}", last_err));
+    // 三档位（auto/pro/flash）已废弃：下游只通过命名模型链（model_routes）的链名使用模型。
+    // 旧客户端若仍发送档位名，明确拒绝并提示改用链，避免静默降级到错误模型。
+    if requested_model == "auto" || requested_model == "pro" || requested_model == "flash" {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            axum::Json(serde_json::json!({
+                "error": {"message": "auto/pro/flash 档位已废弃，请使用命名模型链（model_routes）配置的链名",
+                          "type": "invalid_request_error"}
+            })),
+        ).into_response();
     }
 
     // 响应缓存查询（学 LiteLLM caching）：非流式 + 启用缓存 → 命中直接返回
@@ -948,17 +848,7 @@ pub(crate) async fn forward_one(
         } else {
             tap
         };
-        // 流式 model 回显档位名（对齐非流式）：档位请求时把 SSE data chunk 的 model 字段改成客户端配的档位名
-        let tap: std::pin::Pin<
-            Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
-        > = if requested_model == "pro" || requested_model == "flash" || requested_model == "auto" {
-            Box::pin(ModelRewriteStream {
-                inner: tap,
-                model: requested_model.to_string(),
-            })
-        } else {
-            tap
-        };
+        // 三档位已废弃：不再对 SSE data 的 model 字段做档位回显（下游只用链名，链名即真实回显）。
         // 模型运行健康只在流被完整消费后结算，客户端中止流则不产生样本。
         let (model_outcome_tx, model_outcome_rx) = tokio::sync::oneshot::channel();
         let tap = Box::pin(ModelOutcomeTap {
@@ -1099,24 +989,8 @@ pub(crate) async fn forward_one(
                 msg: "上游返回非法 JSON".to_string(),
             });
         }
-        // 档位请求：响应 model 字段回显档位名（客户端配的 model 名，对称）；
-        // 客户端如 Claude Code 用它配的 model 名做内部判断（上下文窗口），真实模型名已记日志
-        let body_bytes = if requested_model == "pro"
-            || requested_model == "flash"
-            || requested_model == "auto"
-        {
-            match serde_json::from_slice::<serde_json::Value>(&body_bytes) {
-                Ok(mut v) => {
-                    if v.is_object() {
-                        v["model"] = serde_json::json!(requested_model);
-                    }
-                    serde_json::to_vec(&v).unwrap_or(body_bytes)
-                }
-                Err(_) => body_bytes, // 已在上方容错 502，理论不可达
-            }
-        } else {
-            body_bytes
-        };
+        // 三档位已废弃：非流式不再对响应 model 字段做档位回显（下游只用链名，链名即真实回显）。
+        let body_bytes = { body_bytes };
         let (in_tok, out_tok, cache_read, cache_creation) = parse_usage(&body_bytes);
         record_model_sample(
             health,

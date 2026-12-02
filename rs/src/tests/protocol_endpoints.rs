@@ -80,7 +80,7 @@ async fn messages_endpoint_multi_turn_history() {
     let dir = TempDir::new().unwrap();
     write_gateway_yaml(dir.path(), &format!("{}/v1", upstream.uri()), one_channel("ch1", "up-model"));
     let router = build_router(S::new(dir.path().to_path_buf()));
-    let body = json!({"model": "auto", "max_tokens": 100, "messages": [
+    let body = json!({"model": "up-model", "max_tokens": 100, "messages": [
         {"role": "user", "content": "第一轮"},
         {"role": "assistant", "content": "第一轮回复"},
         {"role": "user", "content": "第二轮"},
@@ -108,7 +108,7 @@ async fn responses_endpoint_multi_turn_history() {
     let dir = TempDir::new().unwrap();
     write_gateway_yaml(dir.path(), &format!("{}/v1", upstream.uri()), one_channel("ch1", "up-model"));
     let router = build_router(S::new(dir.path().to_path_buf()));
-    let body = json!({"model": "auto", "instructions": "you are helper",
+    let body = json!({"model": "up-model", "instructions": "you are helper",
         "input": [
             {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "第一轮"}]},
             {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "第一轮回复"}]},

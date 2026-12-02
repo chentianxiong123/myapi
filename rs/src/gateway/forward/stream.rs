@@ -55,49 +55,6 @@ impl ForwardError {
 /// SSE 流式 usage 捕获：包装字节流，逐 chunk 透传客户端的同时累积缓冲，
 /// 扫描 `data:` 行里的 usage token（OpenAI 最后 chunk / Anthropic message_delta）。
 /// 流结束后把 (input_tokens, output_tokens) 通过 oneshot channel 发给后台任务补记日志。
-/// 流式 SSE 的 model 字段改写为档位名（客户端配的 model 名，对齐非流式回显）。
-pub(crate) struct ModelRewriteStream {
-    pub(crate) inner: std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>>,
-    pub(crate) model: String,
-}
-
-impl futures_core::Stream for ModelRewriteStream {
-    type Item = Result<bytes::Bytes, std::io::Error>;
-    fn poll_next(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Self::Item>> {
-        let this = &mut *self;
-        match this.inner.as_mut().poll_next(cx) {
-            std::task::Poll::Ready(Some(Ok(chunk))) => {
-                let replaced = rewrite_chunk_model(&chunk, &this.model);
-                std::task::Poll::Ready(Some(Ok(bytes::Bytes::from(replaced))))
-            }
-            other => other,
-        }
-    }
-}
-
-/// 把 chunk 内所有 `"model":"..."` / `"model": "..."` 的值改成档位名。
-pub(crate) fn rewrite_chunk_model(chunk: &[u8], model: &str) -> Vec<u8> {
-    let s = String::from_utf8_lossy(chunk);
-    if !s.contains("\"model\":") { return chunk.to_vec(); }
-    let mut out = s.to_string();
-    // 支持 serde_json（无空格）与上游透传（有空格）两种格式
-    for needle in ["\"model\":\"", "\"model\": \""] {
-        let mut idx = 0;
-        while let Some(pos) = out[idx..].find(needle) {
-            let start = idx + pos + needle.len();
-            if let Some(end_rel) = out[start..].find('"') {
-                let end = start + end_rel;
-                out.replace_range(start..end, model);
-                idx = end + model.len();
-            } else { break; }
-        }
-    }
-    out.into_bytes()
-}
-
 /// 模型最终结果 tap：普通 2xx 仅在流完整结束后记健康；传输异常/整流拒绝记失败。
 pub(crate) struct ModelOutcomeTap {
     pub(crate) inner: std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>>,
