@@ -11,11 +11,14 @@ model_routes:
   coding:
     public_models: [coding]
     strategy: fallback              # fallback | round_robin | scored_failover
+    priority_mode: strict           # scored_failover 时：strict（不越级）| bounded（次一档显著占优可顶替）
     max_attempts: 0                 # 0=整条可用模型链；否则最多进入多少个模型节点
     sticky_requests: 1               # round_robin 每个节点连续使用次数
     candidates:                      # fallback 的数组顺序即人工链顺序
       - model: deepseek-v4-pro
         priority: 100
+        cost_per_1m_input: 0.5       # 可选：每 1M 输入 token 成本（cost_weight>0 时参与评分）
+        cost_per_1m_output: 1.5      # 可选：每 1M 输出 token 成本
       - model: qwen-coder
         priority: 90
       - model: kimi-coder
@@ -28,6 +31,16 @@ model_routes:
       window: 20
       reorder_interval_seconds: 60
       hysteresis: 0.1
+      ttft_weight: 1.0               # 首字延迟权重
+      output_speed_weight: 0.0       # 输出速度权重（>0 启用，token/s 归一化奖励）
+      cost_weight: 0.0               # 成本权重（>0 启用，需在节点填 cost_per_1m_*）
+      degeneration_penalty: 20.0     # reasoning 退化惩罚
+      promotion_hysteresis: 5.0      # bounded 模式下跨档提升的最小分差
+    probe:                            # 主动质量探测（默认关闭）
+      enabled: false
+      interval_seconds: 300           # 每 5 分钟探测一次首选模型
+      max_tokens: 8
+      timeout_seconds: 10
 ```
 
 `model` 填 ChannelModel 的上游模型名或其对外 alias。链键本身可直接当模型名请求；`public_models` 是可选额外别名。模型链名和别名不能与 `auto`、`pro`、`flash` 冲突。候选模型不能在同一链重复。
@@ -35,16 +48,16 @@ model_routes:
 ## 执行语义
 
 - `fallback`：严格照 candidates 顺序逐模型尝试；每个模型内部使用现有通道 failover 和通道熔断。
-- `round_robin`：跨请求轮换首选模型；失败仍按轮换后的剩余链路继续尝试。状态在进程内，重启后重置。
-- `scored_failover`：priority 数值较大的节点优先；分数只在相同 priority 内重排。每个模型至少达到 `min_samples` 才参与比较，窗口内的近期成功率、首响应延迟和 reasoning 退化共同计分。缺样本时保留人工配置顺序。
+- `round_robin`：跨请求轮换首选模型；失败仍按轮换后的剩余链路继续尝试。状态持久化到 SQLite，重启后保留。
+- `scored_failover`：priority 数值较大的节点优先；分数只在相同 priority 内重排（`priority_mode=strict`）。设 `priority_mode=bounded` 时，次一档模型在超过 `promotion_hysteresis` 分时允许顶替最前。每个模型至少达到 `min_samples` 才参与比较，窗口内的近期成功率、首响应延迟、输出速度（`output_speed_weight>0`）、成本（`cost_weight>0` 且节点填了 `cost_per_1m_*`）和 reasoning 退化共同计分。缺样本时保留人工配置顺序。
 
 运行分数不会写回配置，也不能证明模型回答质量；它只衡量当前实例观察到的运行可用性。能力与上下文是硬约束，不以健康分代替。每节点通道尝试数受全局 `retry.max_retries` 控制；链节点数受 `max_attempts` 控制。reasoning 退化仍遵守同上游模型禁止重试。
 
-模型健康样本、轮换位置、动态排序和最近路由决策目前都是进程内状态，重启后重新冷启动。冷启动期间不会因无数据把模型判差。UI 上的数据来自真实转发样本，不代表外部主动探测，也不取代通道熔断器。
+模型健康样本、轮换位置、动态排序和最近路由决策都会写入 SQLite（`gateway_logs.db`），重启后重新加载，不再冷启动丢失。冷启动期间不会因无数据把模型判差。UI 上的数据来自真实转发样本，也包含 `probe.enabled=true` 时的主动探测样本；主动探测不会取代通道熔断器。
 
 ## Web 与 API
 
-Routing 页面可新建链、编辑 alias/策略/priority、调整节点顺序、设置能力和上下文要求，并查看近期样本、成功率、延迟、退化计数与路由决策。
+Routing 页面可新建链、编辑 alias/策略/priority/成本、调整节点顺序、设置能力/上下文要求、评分权重、优先级模式和主动探测，并查看近期样本、成功率、延迟、退化计数与路由决策。
 
 - `GET /api/model-routes` / `POST /api/model-routes`：读取/保存链配置。POST 会校验，非法配置返回 `400`，不会覆盖已保存配置。
 - `GET /api/model-routes/status`：返回模型健康视图和最近路由决策。
@@ -56,8 +69,10 @@ Routing 页面可新建链、编辑 alias/策略/priority、调整节点顺序�
 
 ## 当前限制与后续
 
-- 健康状态为当前进程内被动观察；尚未落 SQLite，也没有主动模型质量探测。
-- 动态评分目前只重排同一 priority，不允许跨优先级调整。
+- 健康状态为被动观察 + 可选主动探测；样本/轮换/评分/决策已落 SQLite，跨重启保留。
+- 动态评分默认只重排同一 priority（`strict`）；`bounded` 允许次一档在显著占优时顶替，不整体重排跨档。
+- 决策日志是最近 500 条（内存 100 条 + SQLite），延迟值在探测阶段可能为空；请求统计仍可在请求日志页查看。
+- 主动探测默认关闭；开启会真实调用上游（每个探测周期每链一次最小请求），按 `max_tokens` 控制成本。
 - `priority` 表达用户指定层级；fallback 则完全按节点列表顺序。
 - 决策日志目前是内存中的最近 100 条，延迟值在探测阶段可能为空；请求统计仍可在请求日志页查看。
 - 候选排序和熔断状态按 Channel 维护；模型运行评分按 Channel + 上游模型维护，避免多模型共用一份成功率。
