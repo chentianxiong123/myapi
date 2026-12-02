@@ -12,24 +12,16 @@ use tokio::sync::RwLock;
 
 // ==================== 数据结构（对接前端 types.ts 的 Provider/Channel）====================
 
-/// 列出所有对外可用模型名（/v1/models 用）：聚合所有通道的 alias/name
+/// 列出所有对外可用模型名（/v1/models 用）：**只暴露命名链**（链键名 + public_models 别名）。
+/// 不聚合 Provider/Channel 的具体上游模型（避免噪音），也不再暴露 auto/pro/flash 三档位（已废弃）。
+/// 未配置任何链时返回空列表；转发仍用链名→模型节点→通道，不受影响。
 pub fn list_models(config: &GatewayConfig) -> Vec<serde_json::Value> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
-    for p in &config.providers {
-        if p.disabled {
-            continue;
-        }
-        for c in &p.channels {
-            for m in &c.models {
-                let external = m.alias.clone().unwrap_or_else(|| m.name.clone());
-                if seen.insert(external.clone()) {
-                    out.push(serde_json::json!({
-                        "id": external,
-                        "object": "model",
-                        "owned_by": p.name,
-                    }));
-                }
+    for (name, route) in &config.model_routes {
+        for alias in std::iter::once(name).chain(route.public_models.iter().filter(|a| *a != name)) {
+            if seen.insert(alias.clone()) {
+                out.push(serde_json::json!({ "id": alias, "object": "model", "owned_by": "model_route" }));
             }
         }
     }
