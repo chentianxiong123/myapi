@@ -80,19 +80,6 @@ pub async fn forward_generic(
         .await;
     }
 
-    // 档位（auto/pro/flash 是客户端配置的 model 名，保留字）：网关按档位过滤候选
-    // 三档位（auto/pro/flash）已废弃：下游只通过命名模型链（model_routes）的链名使用模型。
-    // 旧客户端若仍发送档位名，明确拒绝并提示改用链，避免静默降级到错误模型。
-    if requested_model == "auto" || requested_model == "pro" || requested_model == "flash" {
-        return (
-            axum::http::StatusCode::BAD_REQUEST,
-            axum::Json(serde_json::json!({
-                "error": {"message": "auto/pro/flash 档位已废弃，请使用命名模型链（model_routes）配置的链名",
-                          "type": "invalid_request_error"}
-            })),
-        ).into_response();
-    }
-
     // 响应缓存查询（学 LiteLLM caching）：非流式 + 启用缓存 → 命中直接返回
     if config.response_cache.enabled
         && !payload

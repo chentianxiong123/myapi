@@ -133,9 +133,6 @@ pub fn validate_model_routes(
         if name.trim().is_empty() || route.candidates.is_empty() {
             return Err("链路名称和模型节点不能为空".into());
         }
-        if matches!(name.as_str(), "auto" | "pro" | "flash") {
-            return Err(format!("链路名称与兼容模型名冲突: {name}"));
-        }
         if route.max_attempts > 100
             || route.sticky_requests == 0
             || route.scoring.window == 0
@@ -167,11 +164,8 @@ pub fn validate_model_routes(
         }
         for alias in std::iter::once(name).chain(route.public_models.iter().filter(|a| *a != name))
         {
-            if alias.trim().is_empty()
-                || matches!(alias.as_str(), "auto" | "pro" | "flash")
-                || !names.insert(alias.clone())
-            {
-                return Err(format!("链路别名为空、重复或占用了兼容模型名: {alias}"));
+            if alias.trim().is_empty() || !names.insert(alias.clone()) {
+                return Err(format!("链路别名为空或重复: {alias}"));
             }
         }
         let mut models = std::collections::HashSet::new();

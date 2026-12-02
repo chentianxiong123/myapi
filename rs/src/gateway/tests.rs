@@ -39,8 +39,24 @@ mod list_models_tests {
         });
         let ids: Vec<String> = list_models(&cfg).iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
         assert_eq!(ids, vec!["coding", "coder", "vision"], "必须只返回链名+别名，且保持配置顺序");
-        assert!(!ids.iter().any(|id| matches!(id.as_str(), "auto" | "pro" | "flash")), "三档位不得出现");
         assert!(!ids.iter().any(|id| id.contains("deepseek") || id.contains("gpt-4o")), "上游具体模型不得出现");
+    }
+
+    #[test]
+    fn route_named_auto_pro_flash_is_allowed_and_exposed() {
+        // auto/pro/flash 不再是保留字：可以作为合法链名，/v1/models 照常暴露。
+        let mut cfg = GatewayConfig::default();
+        for name in ["auto", "pro", "flash"] {
+            cfg.model_routes.insert(name.into(), ModelRouteConfig {
+                strategy: ModelRouteStrategy::Fallback,
+                public_models: vec![],
+                candidates: vec![ModelRouteNode { model: format!("model-{name}"), priority: 100, cost_per_1m_input: None, cost_per_1m_output: None }],
+                ..Default::default()
+            });
+        }
+        assert!(validate_model_routes(&cfg.model_routes).is_ok(), "auto/pro/flash 应允许作为链名");
+        let ids: Vec<String> = list_models(&cfg).iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(ids, vec!["auto", "flash", "pro"], "auto/pro/flash 链名应被 /v1/models 暴露（BTreeMap 字母序）");
     }
 
     #[test]
