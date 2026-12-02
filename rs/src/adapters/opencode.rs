@@ -131,7 +131,7 @@ impl Adapter for OpencodeAdapter {
         let mut models = serde_json::Map::new();
         let ctx = ir.models.first().map(|m| m.context_window).unwrap_or(200000);
         let maxt = ir.models.first().map(|m| m.max_tokens).unwrap_or(8192);
-        for t in ["auto", "pro", "flash"] {
+        for t in crate::adapters::model_names_for_inject(ir) {
             models.insert(t.to_string(), json!({
                 "name": t,
                 "capabilities": { "tools": true, "input": ["text"], "output": ["text"],

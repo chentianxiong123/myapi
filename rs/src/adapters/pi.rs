@@ -118,7 +118,7 @@ impl Adapter for PiAdapter {
             let ctx = ir.models.first().map(|m| m.context_window).unwrap_or(200000);
             let maxt = ir.models.first().map(|m| m.max_tokens).unwrap_or(8192);
             let mut models: Vec<Value> = Vec::new();
-            for t in ["auto", "pro", "flash"] {
+            for t in crate::adapters::model_names_for_inject(ir) {
                 models.push(json!({"id": t, "name": t, "reasoning": false,
                     "input": ["text"], "contextWindow": ctx, "maxTokens": maxt}));
             }

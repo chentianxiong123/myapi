@@ -110,7 +110,7 @@ impl HermesAdapter {
             c.insert(YV::String("api_key".into()), YV::String(ir.api_key.clone()));
             let mut models_map = Mapping::new();
             // 统一只下发 3 个档位名（auto/pro/flash），调度在网关黑盒
-            for t in ["auto", "pro", "flash"] { models_map.insert(YV::String(t.to_string()), YV::Mapping(Default::default())); }
+            for t in crate::adapters::model_names_for_inject(ir) { models_map.insert(YV::String(t), YV::Mapping(Default::default())); }
             c.insert(YV::String("models".into()), YV::Mapping(models_map));
         }
         // 3) model.default（保留原值，若不在 myapi 清单内则取第一个）
@@ -119,10 +119,11 @@ impl HermesAdapter {
             let mk = YV::String("model".into());
             let mc = d.get_mut(&mk).unwrap().as_mapping_mut().unwrap();
             let default = mc.get(&YV::String("default".into())).and_then(|v| v.as_str()).unwrap_or("").to_string();
-            // 默认档位：不在档位清单（auto/pro/flash）内则设 auto
-            let has = ["auto", "pro", "flash"].contains(&default.as_str());
-            if !has {
-                mc.insert(YV::String("default".into()), YV::String("auto".into()));
+            // 默认模型：不在注入清单（链名/上游模型）内则取清单第一个
+            let names = crate::adapters::model_names_for_inject(ir);
+            if !names.contains(&default) {
+                let first = names.first().cloned().unwrap_or_else(|| String::new());
+                mc.insert(YV::String("default".into()), YV::String(first));
             }
         }
         data

@@ -123,17 +123,19 @@ impl Adapter for CrushAdapter {
         lines.push(format!(
             "provider add {} --type {} --base-url \"{}\" --api-key \"{}\"",
             MYAPI_ID, MYAPI_TYPE, Self::loopback_url(&ir.base_url), ir.api_key));
-        // 统一只下发 3 个档位名（auto/pro/flash），调度在网关黑盒
+        // 统一只下发注入清单（链名；无 model_routes 时回退上游模型 id），调度在网关黑盒
         let cw = 200000;
         let mt = 8192;
-        for t in ["auto", "pro", "flash"] {
+        let inject_names = crate::adapters::model_names_for_inject(ir);
+        for t in &inject_names {
             lines.push(format!(
                 "model add {}/{} --name \"{}\" --context-window {} --default-max-tokens {}",
                 MYAPI_ID, t, t, cw, mt));
         }
-        // crush 的 large/small（大/小任务）映射档位：large→pro（质量）、small→flash（速度）
-        lines.push(format!("model large {}/pro", MYAPI_ID));
-        lines.push(format!("model small {}/flash", MYAPI_ID));
+        // crush 的 large/small（大/小任务）不再分档位，统一指向默认注入模型（链名）
+        let first = inject_names.first().cloned().unwrap_or_else(|| String::new());
+        lines.push(format!("model large {}/{}", MYAPI_ID, first));
+        lines.push(format!("model small {}/{}", MYAPI_ID, first));
         lines.push(END_MARK.to_string());
         Rendered::Text(lines.join("\n"))
     }
@@ -217,11 +219,12 @@ mod tests {
         let out = adapter().render(&ir("http://x:8317/v1", &["m1", "m2", "m3"]));
         match out {
             Rendered::Text(t) => {
-                assert!(t.contains("model add myapi/auto"));
-                assert!(t.contains("model add myapi/pro"));
-                assert!(t.contains("model add myapi/flash"));
-                assert!(t.contains("model large myapi/pro"), "large→pro（质量）");
-                assert!(t.contains("model small myapi/flash"), "small→flash（速度）");
+                // 无 model_routes → 回退注入上游模型 id（m1/m2/m3）
+                assert!(t.contains("model add myapi/m1"));
+                assert!(t.contains("model add myapi/m2"));
+                assert!(t.contains("model add myapi/m3"));
+                assert!(t.contains("model large myapi/m1"), "large→第一个注入模型");
+                assert!(t.contains("model small myapi/m1"), "small→第一个注入模型");
             }
             _ => panic!(),
         }

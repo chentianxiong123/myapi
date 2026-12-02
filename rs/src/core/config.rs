@@ -64,6 +64,10 @@ pub struct CPASettings {
     pub default_input_modes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub image_models: Vec<String>,
+    /// 要同步给客户端的命名链名（model_routes 的键）。声明后适配器只注入这些链名，
+    /// 不再注入 auto/pro/flash 档位或上游真实模型名；为空则回退注入上游模型 id。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_routes: Vec<String>,
 }
 fn def_base_url() -> String { "http://YOUR_CPA_IP:8317/v1".into() }
 fn def_api_key() -> String { "YOUR_MYAPI_API_KEY".into() }
@@ -234,6 +238,10 @@ pub fn build_provider_ir(cfg: &SyncConfig, cpa_models: Vec<ModelIR>) -> Provider
     let mut meta = HashMap::new();
     meta.insert("context_window".into(), Value::from(cfg.myapi.context_window));
     meta.insert("auto_compact_token_limit".into(), Value::from(cfg.myapi.auto_compact_token_limit));
+    // 声明了命名链 → 适配器只注入链名（不再注入 auto/pro/flash 档位或上游模型）。
+    if !cfg.myapi.model_routes.is_empty() {
+        meta.insert("model_routes".into(), serde_json::to_value(&cfg.myapi.model_routes).unwrap_or_default());
+    }
     ProviderIR {
         provider_id: cfg.myapi.provider_id.clone(),
         api: "openai-completions".into(),

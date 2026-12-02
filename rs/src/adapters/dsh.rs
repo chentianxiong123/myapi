@@ -111,7 +111,7 @@ impl DshAdapter {
         let mut models: Vec<YV> = Vec::new();
         let ctx = ir.models.first().map(|m| m.context_window).unwrap_or(200000);
         let maxt = ir.models.first().map(|m| m.max_tokens).unwrap_or(8192);
-        for t in ["auto", "pro", "flash"] {
+        for t in crate::adapters::model_names_for_inject(ir) {
             let mut mm = Mapping::new();
             mm.insert(YV::String("id".into()), YV::String(t.to_string()));
             mm.insert(YV::String("contextWindow".into()), YV::from(ctx));

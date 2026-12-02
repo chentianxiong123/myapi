@@ -79,7 +79,7 @@ impl PicoclawAdapter {
         }).collect();
         let mut model_list = kept;
         // 统一只下发 3 个档位名（auto/pro/flash），调度在网关黑盒
-        for t in ["auto", "pro", "flash"] {
+        for t in crate::adapters::model_names_for_inject(ir) {
             model_list.push(json!({
                 "model_name": t,
                 "provider": MYAPI_PROVIDER,
