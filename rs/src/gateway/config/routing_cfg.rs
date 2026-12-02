@@ -32,6 +32,10 @@ pub struct GatewayConfig {
     /// 模型级降级链（gpt-4 挂→降级 gpt-4o，区别于通道级 failover，学 LiteLLM fallbacks）
     #[serde(default)]
     pub model_fallback: ModelFallbackConfig,
+    /// 命名模型链：用户定义的模型节点、优先级和链内执行策略。
+    /// 缺少此段时完全保持旧的 explicit/model_fallback 行为。
+    #[serde(default)]
+    pub model_routes: std::collections::BTreeMap<String, ModelRouteConfig>,
     /// 通道测试配置（默认模型 + 测试对话，用户可编辑）
     #[serde(default)]
     pub test: TestConfig,

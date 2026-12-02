@@ -5,6 +5,104 @@ use super::helpers::*;
 use std::sync::Arc;
 use serde_json::json;
 
+#[tokio::test]
+async fn model_routes_preserve_fallback_order_and_round_robin_across_requests() {
+    let mut cfg = two_chan_cfg(RoutingStrategy::LatencyBased);
+    let models = ["route-test-a", "route-test-b"];
+    for (channel, model) in cfg.providers[0].channels.iter_mut().zip(models) {
+        channel.models[0].name = model.into();
+        channel.models[0].alias = None;
+    }
+    let health = health_map();
+    let route = ModelRouteConfig {
+        public_models: vec!["route-test".into()],
+        candidates: vec![ModelRouteNode { model: models[0].into(), priority: 10 }, ModelRouteNode { model: models[1].into(), priority: 10 }],
+        ..Default::default()
+    };
+    cfg.model_routes.insert("route-test-profile".into(), route);
+    let payload = json!({"messages":[{"role":"user","content":"hello"}]});
+    let first = model_route_targets(&cfg, "route-test", &payload, &health).unwrap();
+    assert_eq!(first.iter().map(|target| target.model.as_str()).collect::<Vec<_>>(), models);
+
+    cfg.model_routes.get_mut("route-test-profile").unwrap().strategy = ModelRouteStrategy::RoundRobin;
+    cfg.model_routes.get_mut("route-test-profile").unwrap().sticky_requests = 1;
+    let rotated1 = model_route_targets(&cfg, "route-test", &payload, &health).unwrap();
+    let rotated2 = model_route_targets(&cfg, "route-test", &payload, &health).unwrap();
+    assert_ne!(rotated1[0].model, rotated2[0].model, "round robin 要跨请求切换首选节点");
+}
+
+#[tokio::test]
+async fn scored_route_reorders_only_within_priority_and_after_min_samples() {
+    let mut cfg = two_chan_cfg(RoutingStrategy::LatencyBased);
+    for (channel, model) in cfg.providers[0].channels.iter_mut().zip(["score-test-a", "score-test-b"]) {
+        channel.models[0].name = model.into();
+        channel.models[0].alias = None;
+    }
+    cfg.model_routes.insert("score-test-profile".into(), ModelRouteConfig {
+        strategy: ModelRouteStrategy::ScoredFailover,
+        scoring: ModelRouteScoring { min_samples: 3, window: 10, reorder_interval_seconds: 60, hysteresis: 0.1 },
+        candidates: vec![ModelRouteNode { model:"score-test-a".into(), priority: 100 }, ModelRouteNode { model:"score-test-b".into(), priority: 100 }],
+        ..Default::default()
+    });
+    let health = health_map();
+    let payload = json!({"messages":[{"role":"user","content":"hello"}]});
+    let cold = model_route_targets(&cfg, "score-test-profile", &payload, &health).unwrap();
+    assert_eq!(cold[0].model, "score-test-a", "冷启动必须保持人工顺序");
+    for _ in 0..3 {
+        record_model_sample(&health, "ch1", "score-test-a", false, 100).await;
+        record_model_sample(&health, "ch2", "score-test-b", true, 50).await;
+    }
+    let ranked = model_route_targets(&cfg, "score-test-profile", &payload, &health).unwrap();
+    assert_eq!(ranked[0].model, "score-test-b", "同一优先级内应采用近期健康评分");
+
+    cfg.model_routes.get_mut("score-test-profile").unwrap().candidates[1].priority = 90;
+    let bounded = model_route_targets(&cfg, "score-test-profile", &payload, &health).unwrap();
+    assert_eq!(bounded[0].model, "score-test-a", "动态评分不能越过用户配置的优先级边界");
+}
+
+#[test]
+fn route_health_score_uses_rolling_samples_not_lifetime_average() {
+    let mut cfg = two_chan_cfg(RoutingStrategy::LatencyBased);
+    let channel = &mut cfg.providers[0].channels[0];
+    channel.models[0].name = "rolling-model".into();
+    channel.models[0].alias = None;
+    let health = health_map();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        record_model_sample(&health, "ch1", "rolling-model", false, 100).await;
+        record_model_sample(&health, "ch1", "rolling-model", false, 100).await;
+        record_model_sample(&health, "ch1", "rolling-model", true, 100).await;
+    });
+    let status = model_health_view(&cfg, "rolling-model", &health, 2, 2);
+    assert_eq!(status["recent_samples"], 2);
+    assert_eq!(status["success_rate"], 50.0);
+}
+
+#[test]
+fn route_requires_declared_window_and_filters_unknown_window() {
+    // 链路 min_context_window 必须同时是硬约束：未声明窗口的模型不能进链（无法证明装得下）。
+    let mut cfg = two_chan_cfg(RoutingStrategy::LatencyBased);
+    cfg.providers[0].channels[0].models[0].name = "declared-big".into();
+    cfg.providers[0].channels[0].models[0].alias = None;
+    cfg.providers[0].channels[0].models[0].context_window = Some(200_000);
+    cfg.providers[0].channels[1].models[0].name = "unknown-window".into();
+    cfg.providers[0].channels[1].models[0].alias = None;
+    cfg.providers[0].channels[1].models[0].context_window = None;
+    cfg.model_routes.insert("window-profile".into(), ModelRouteConfig {
+        requirements: ModelRouteRequirements { capabilities: vec![], min_context_window: 128_000 },
+        candidates: vec![
+            ModelRouteNode { model: "declared-big".into(), priority: 100 },
+            ModelRouteNode { model: "unknown-window".into(), priority: 90 },
+        ],
+        ..Default::default()
+    });
+    let health = health_map();
+    let payload = json!({"messages":[{"role":"user","content":"hello"}]});
+    let targets = model_route_targets(&cfg, "window-profile", &payload, &health).unwrap();
+    assert_eq!(targets.iter().map(|target| target.model.as_str()).collect::<Vec<_>>(), vec!["declared-big"],
+        "未声明上下文窗口的模型在链路要求最低窗口时必须被硬过滤");
+}
+
 #[test]
 fn multi_provider_candidates_merged() {
     // 2 个 provider 各 1 通道 → auto_candidates 合并候选

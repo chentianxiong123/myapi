@@ -12,7 +12,202 @@ pub struct AutoCandidate {
     pub protocol: Option<String>,
 }
 
-/// 当前 user turn = 最后一条 assistant/model 之后到末尾的消息（学 9router `trailingUserItems`）。
+/// 用户定义模型链中供一次请求实际尝试的节点。
+pub fn model_health_view(config: &GatewayConfig, model: &str, health: &HealthMap, window: usize, min_samples: usize) -> serde_json::Value {
+    let Some(map) = health.try_read().ok() else { return serde_json::json!({"model": model, "samples": 0, "success_rate": null, "avg_ttft_ms": null, "score": null}); };
+    let mut total = 0u64;
+    let mut samples = Vec::new();
+    for provider in &config.providers {
+        for channel in &provider.channels {
+            for definition in channel.models.iter().filter(|m| m.alias.as_deref() == Some(model) || m.name == model) {
+                if let Some(metric) = map.get(&channel.id).and_then(|h| h.model_stats.get(&definition.name)) {
+                    total += metric.total_requests;
+                    samples.extend(metric.samples.iter().cloned());
+                }
+            }
+        }
+    }
+    samples.sort_by_key(|sample| sample.at_ms);
+    if samples.len() > window { samples.drain(..samples.len() - window); }
+    let sample_count = samples.len();
+    let successes = samples.iter().filter(|sample| sample.success).count();
+    let success_rate = if sample_count == 0 { None } else { Some((successes as f64 / sample_count as f64 * 10000.0).round() / 100.0) };
+    let ttft: Vec<u64> = samples.iter().filter_map(|sample| sample.ttft_ms).collect();
+    let avg_ttft = if ttft.is_empty() { None } else { Some((ttft.iter().map(|x| *x as f64).sum::<f64>() / ttft.len() as f64 * 10.0).round() / 10.0) };
+    let degenerations = samples.iter().filter(|sample| sample.degeneration).count() as u64;
+    let score = (sample_count >= min_samples).then(|| successes as f64 / sample_count as f64 * 100.0
+        - (avg_ttft.unwrap_or(1000.0) / 100.0).min(50.0) - degenerations as f64 * 20.0);
+    serde_json::json!({"model": model, "samples": total, "recent_samples": sample_count, "success_rate": success_rate,
+        "avg_ttft_ms": avg_ttft, "degeneration_count": degenerations, "score": score, "minimum_samples": min_samples})
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelRouteTarget {
+    pub model: String,
+    pub priority: i32,
+}
+
+/// 找到请求模型对应的命名链。键名本身始终可作为 public model，public_models 是额外别名。
+pub fn model_route_for<'a>(config: &'a GatewayConfig, requested_model: &str) -> Option<(&'a str, &'a ModelRouteConfig)> {
+    config.model_routes.iter().find(|(name, route)| {
+        name.as_str() == requested_model || route.public_models.iter().any(|alias| alias == requested_model)
+    }).map(|(name, route)| (name.as_str(), route))
+}
+
+#[derive(Debug, Clone)]
+struct RotationState { fingerprint: String, index: usize, used: usize }
+#[derive(Debug, Clone)]
+struct ScoredOrderState { fingerprint: String, updated_at: u64, order: Vec<String> }
+
+static ROUTE_ROTATION: std::sync::OnceLock<std::sync::Mutex<HashMap<String, RotationState>>> = std::sync::OnceLock::new();
+static ROUTE_SCORED_ORDER: std::sync::OnceLock<std::sync::Mutex<HashMap<String, ScoredOrderState>>> = std::sync::OnceLock::new();
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelRouteDecision {
+    pub time: String,
+    pub model: String,
+    pub channel: String,
+    pub reason: String,
+    pub ttft_ms: Option<u64>,
+    pub status: String,
+}
+static ROUTE_DECISIONS: std::sync::OnceLock<std::sync::Mutex<Vec<ModelRouteDecision>>> = std::sync::OnceLock::new();
+
+pub fn record_model_route_decision(model: &str, channel: &str, reason: String, ttft_ms: Option<u64>, ok: bool) {
+    let store = ROUTE_DECISIONS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    if let Ok(mut decisions) = store.lock() {
+        decisions.push(ModelRouteDecision {
+            time: crate::config_io::chrono_now_iso(), model: model.to_string(), channel: channel.to_string(),
+            reason, ttft_ms, status: if ok { "ok".into() } else { "error".into() },
+        });
+        if decisions.len() > 100 { let remove = decisions.len() - 100; decisions.drain(..remove); }
+    }
+}
+
+pub fn recent_model_route_decisions() -> Vec<ModelRouteDecision> {
+    ROUTE_DECISIONS.get_or_init(|| std::sync::Mutex::new(Vec::new())).lock().map(|d| d.iter().rev().cloned().collect()).unwrap_or_default()
+}
+
+
+fn health_score_for_model(config: &GatewayConfig, model: &str, health: &HealthMap, window: usize, min_samples: usize) -> Option<f64> {
+    let map = health.try_read().ok()?;
+    let mut samples = Vec::new();
+    for provider in &config.providers {
+        for channel in &provider.channels {
+            for definition in channel.models.iter().filter(|m| m.alias.as_deref() == Some(model) || m.name == model) {
+                if let Some(metric) = map.get(&channel.id).and_then(|h| h.model_stats.get(&definition.name)) {
+                    samples.extend(metric.samples.iter().cloned());
+                }
+            }
+        }
+    }
+    samples.sort_by_key(|sample| sample.at_ms);
+    if samples.len() > window { samples.drain(..samples.len() - window); }
+    if samples.len() < min_samples { return None; }
+    let successes = samples.iter().filter(|sample| sample.success).count() as f64 / samples.len() as f64;
+    let ttft: Vec<u64> = samples.iter().filter_map(|sample| sample.ttft_ms).collect();
+    let avg_ttft = if ttft.is_empty() { 1000.0 } else { ttft.iter().map(|v| *v as f64).sum::<f64>() / ttft.len() as f64 };
+    let degenerations = samples.iter().filter(|sample| sample.degeneration).count() as f64;
+    Some(successes * 100.0 - (avg_ttft / 100.0).min(50.0) - degenerations * 20.0)
+}
+
+/// 解析命名模型链：硬能力/上下文先过滤，之后按链自己的策略给出模型节点顺序。
+/// 没有 model_routes 时返回 None，调用方必须继续旧逻辑。
+pub fn model_route_targets(
+    config: &GatewayConfig,
+    requested_model: &str,
+    payload: &serde_json::Value,
+    health: &HealthMap,
+) -> Option<Vec<ModelRouteTarget>> {
+    let (route_name, route) = model_route_for(config, requested_model)?;
+    let input_tokens = estimate_input_tokens(payload);
+    let mut required = detect_required_caps(payload);
+    for cap in &route.requirements.capabilities {
+        if !required.iter().any(|v| v == cap) { required.push(cap.clone()); }
+    }
+    let mut targets: Vec<ModelRouteTarget> = route.candidates.iter()
+        .filter(|node| {
+            // 硬能力与上下文必须先过滤：节点不满足就整节点跳过，绝不能把能力/窗口不足算成“模型质量差”。
+            let required_window = route.requirements.min_context_window.max(input_tokens);
+            if required_window > 0 {
+                let definitions: Vec<&ChannelModel> = config.providers.iter().filter(|p| !p.disabled)
+                    .flat_map(|p| p.channels.iter()).flat_map(|c| c.models.iter())
+                    .filter(|m| m.alias.as_deref() == Some(node.model.as_str()) || m.name == node.model).collect();
+                if definitions.is_empty() { return false; }
+                // 链路要求了最低上下文窗口时，未声明窗口的模型不接（无法证明装得下）；否则只过滤声明不足的。
+                let requires_declared_window = route.requirements.min_context_window > 0;
+                if definitions.iter().all(|m| match m.context_window {
+                    Some(window) => window < required_window,
+                    None => requires_declared_window,
+                }) { return false; }
+            }
+            !ordered_candidates(config, &node.model, health, None, input_tokens, &required).is_empty()
+        })
+        .map(|node| ModelRouteTarget { model: node.model.clone(), priority: node.priority })
+        .collect();
+    if targets.is_empty() { return Some(targets); }
+
+    match route.strategy {
+        ModelRouteStrategy::Fallback => {}
+        ModelRouteStrategy::RoundRobin => {
+            let fingerprint = targets.iter().map(|t| format!("{}:{}", t.model, t.priority)).collect::<Vec<_>>().join("|");
+            let store = ROUTE_ROTATION.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+            if let Ok(mut states) = store.lock() {
+                let state = states.entry(route_name.to_string()).or_insert_with(|| RotationState { fingerprint: String::new(), index: 0, used: 0 });
+                if state.fingerprint != fingerprint { state.fingerprint = fingerprint; state.index = 0; state.used = 0; }
+                let index = state.index % targets.len();
+                targets.rotate_left(index);
+                state.used += 1;
+                if state.used >= route.sticky_requests.max(1) { state.index = (index + 1) % targets.len(); state.used = 0; }
+            }
+        }
+        ModelRouteStrategy::ScoredFailover => {
+            // priority 是用户基线；先按 priority 降序稳定分组，只在同级内依据健康数据重排。
+            targets.sort_by(|a, b| b.priority.cmp(&a.priority));
+            let mut i = 0;
+            while i < targets.len() {
+                let priority = targets[i].priority;
+                let mut end = i + 1;
+                while end < targets.len() && targets[end].priority == priority { end += 1; }
+                let original = targets[i..end].to_vec();
+                let fingerprint = format!("{}:{}:{}:{}:{}", route.scoring.min_samples, route.scoring.window, route.scoring.hysteresis, priority,
+                    original.iter().map(|t| t.model.as_str()).collect::<Vec<_>>().join("|"));
+                let cache_key = format!("{route_name}:{priority}");
+                let now = now_secs();
+                let store = ROUTE_SCORED_ORDER.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+                if let Ok(states) = store.lock() {
+                    if let Some(cached) = states.get(&cache_key).filter(|s| s.fingerprint == fingerprint
+                        && now.saturating_sub(s.updated_at) < route.scoring.reorder_interval_seconds) {
+                        let by_model: HashMap<&str, &ModelRouteTarget> = original.iter().map(|t| (t.model.as_str(), t)).collect();
+                        let reordered: Vec<ModelRouteTarget> = cached.order.iter().filter_map(|m| by_model.get(m.as_str()).map(|t| (*t).clone())).collect();
+                        if reordered.len() == original.len() { targets[i..end].clone_from_slice(&reordered); i = end; continue; }
+                    }
+                }
+                let mut scored: Vec<(usize, Option<f64>)> = original.iter().enumerate()
+                    .map(|(idx, target)| (idx, health_score_for_model(config, &target.model, health, route.scoring.window, route.scoring.min_samples)))
+                    .collect();
+                scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
+                let best = scored.first().and_then(|(_, score)| *score);
+                let current = scored.iter().find(|(idx, _)| *idx == 0).and_then(|(_, score)| *score);
+                let enough_data = scored.iter().all(|(_, score)| score.is_some());
+                let should_reorder = enough_data && best.zip(current).is_some_and(|(b, c)| b - c >= route.scoring.hysteresis);
+                let reordered: Vec<ModelRouteTarget> = if should_reorder {
+                    scored.iter().map(|(idx, _)| original[*idx].clone()).collect()
+                } else { original.clone() };
+                if enough_data {
+                    if let Ok(mut states) = store.lock() {
+                        states.insert(cache_key, ScoredOrderState { fingerprint, updated_at: now, order: reordered.iter().map(|t| t.model.clone()).collect() });
+                    }
+                }
+                targets[i..end].clone_from_slice(&reordered);
+                i = end;
+            }
+        }
+    }
+    Some(targets)
+}
+
+
 /// 这是「本轮硬需求」的边界：只有这里的媒体代表客户端此刻真的要模型看。
 /// 最后一个 assistant 之后的所有消息都是当前 user turn（可跨多条，如 text + image 分块）。
 pub(crate) fn trailing_user_turn(msgs: &[serde_json::Value]) -> &[serde_json::Value] {

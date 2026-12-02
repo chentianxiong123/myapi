@@ -217,6 +217,48 @@ async fn context_window_filter_skips_small_channel() {
 }
 
 #[tokio::test]
+async fn named_model_route_falls_back_in_configured_order() {
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(wiremock::matchers::body_partial_json(json!({"model": "primary-model"})))
+        .respond_with(ResponseTemplate::new(503))
+        .expect(1)
+        .mount(&upstream).await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(wiremock::matchers::body_partial_json(json!({"model": "backup-model"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":"ok","model":"backup-model","choices":[]})))
+        .expect(1)
+        .mount(&upstream).await;
+
+    let dir = TempDir::new().unwrap();
+    let cfg = json!({
+        "listen": 0,
+        "retry": {"max_retries": 1, "backoff_initial_ms": 0, "backoff_max_ms": 0, "jitter": 0.0},
+        "model_routes": {"coding": {
+            "public_models": ["coding"], "strategy": "fallback", "max_attempts": 2,
+            "candidates": [{"model":"primary-model","priority":100},{"model":"backup-model","priority":90}]
+        }},
+        "providers": [{"name":"p","base_url":format!("{}/v1",upstream.uri()),"keys":[{"name":"main","api-key":"k"}],"channels":[
+            {"id":"c1","name":"primary","key_name":"main","models":[{"name":"primary-model"}]},
+            {"id":"c2","name":"backup","key_name":"main","models":[{"name":"backup-model"}]}
+        ]}]
+    });
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    let state = S::new(dir.path().to_path_buf());
+    let payload = json!({"model":"coding","messages":[{"role":"user","content":"hi"}]});
+    let response = gateway::forward_chat(&state.root,&state.health,&state.pins,&state.rates,None,payload,&state.cache,None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["model"], "backup-model");
+    let requests = upstream.received_requests().await.unwrap();
+    let models: Vec<String> = requests.iter().map(|r| serde_json::from_slice::<Value>(&r.body).unwrap()["model"].as_str().unwrap().to_string()).collect();
+    assert_eq!(models, vec!["primary-model", "backup-model"]);
+}
+
+#[tokio::test]
 async fn model_fallback_chain_tries_backup_model() {
     // 模型级降级链（学 LiteLLM fallbacks）：主模型所有通道失败 → 降级到备选模型
     let upstream = MockServer::start().await;

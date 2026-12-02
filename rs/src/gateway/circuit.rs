@@ -110,8 +110,27 @@ pub struct ChannelHealth {
     pub last_ttft_ms: u64,
     /// 最近一次失败的时间戳（秒），open→half_open 恢复超时用
     pub last_failure_at: u64,
-    /// TTFT 滑动窗口（学 LiteLLM lowest_latency：存最近 N 次 TTFT，取平均选最低）
+    /// TTFT 滑动窗口（通道级策略仍使用原有统计）。
     pub ttft_window: Vec<u64>,
+    /// 按上游模型拆分的运行指标。一个 Channel 可以承载多个模型，不能共用一份成功率。
+    pub model_stats: HashMap<String, ModelHealth>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelHealthSample {
+    pub at_ms: u128,
+    pub success: bool,
+    pub ttft_ms: Option<u64>,
+    pub degeneration: bool,
+}
+
+/// 单个上游模型在某条通道上的近期健康指标。
+#[derive(Debug, Clone, Default)]
+pub struct ModelHealth {
+    pub total_requests: u64,
+    pub failed_requests: u64,
+    pub degeneration_count: u64,
+    pub samples: Vec<ModelHealthSample>,
 }
 
 /// 熔断三态（closed/open/half_open，学 cc-switch）
@@ -125,6 +144,10 @@ pub enum CircuitState {
 
 /// 健康度表：channel_id → health（全局共享，Arc<RwLock>）
 pub type HealthMap = Arc<RwLock<HashMap<String, ChannelHealth>>>;
+
+pub(crate) fn now_millis() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_millis()).unwrap_or_default()
+}
 
 pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
@@ -208,8 +231,29 @@ pub async fn record_outcome(
     }
 }
 
-/// 关键词熔断：错误响应体含配置关键词（欠费/封号等"重试也没用"的错误）→ true。
-/// 学 new-api AutomaticDisableKeywords。只在失败时调，body 文本小写化后匹配。
+/// 仅更新指定模型的最终可判定健康结果；不会二次递增通道熔断统计。
+pub async fn record_model_sample(health: &HealthMap, channel_id: &str, upstream_model: &str, ok: bool, ttft_ms: u64) {
+    let mut map = health.write().await;
+    let h = map.entry(channel_id.to_string()).or_default();
+    let metric = h.model_stats.entry(upstream_model.to_string()).or_default();
+    metric.total_requests += 1;
+    if !ok { metric.failed_requests += 1; }
+    metric.samples.push(ModelHealthSample { at_ms: now_millis(), success: ok, ttft_ms: if ok { Some(ttft_ms) } else { None }, degeneration: false });
+    if metric.samples.len() > 100 { metric.samples.remove(0); }
+}
+
+/// 标记模型级 reasoning 退化。退化不是普通网络错误，必须强惩罚并禁止同模型重试。
+pub async fn record_model_degenerate(health: &HealthMap, channel_id: &str, upstream_model: &str) {
+    let mut map = health.write().await;
+    let h = map.entry(channel_id.to_string()).or_default();
+    let metric = h.model_stats.entry(upstream_model.to_string()).or_default();
+    metric.degeneration_count += 1;
+    metric.total_requests += 1;
+    metric.failed_requests += 1;
+    metric.samples.push(ModelHealthSample { at_ms: now_millis(), success: false, ttft_ms: None, degeneration: true });
+    if metric.samples.len() > 100 { metric.samples.remove(0); }
+}
+
 pub(crate) fn hit_disable_keyword(body: &[u8], keywords: &[String]) -> Option<String> {
     if keywords.is_empty() { return None; }
     let text = String::from_utf8_lossy(body).to_lowercase();

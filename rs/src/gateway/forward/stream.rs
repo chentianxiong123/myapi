@@ -98,6 +98,40 @@ pub(crate) fn rewrite_chunk_model(chunk: &[u8], model: &str) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// 模型最终结果 tap：普通 2xx 仅在流完整结束后记健康；传输异常/整流拒绝记失败。
+pub(crate) struct ModelOutcomeTap {
+    pub(crate) inner: std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>>,
+    pub(crate) outcome: Option<tokio::sync::oneshot::Sender<bool>>,
+    pub(crate) failed: bool,
+    pub(crate) tail: Vec<u8>,
+}
+impl futures_core::Stream for ModelOutcomeTap {
+    type Item = Result<bytes::Bytes, std::io::Error>;
+    fn poll_next(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<Self::Item>> {
+        let this = &mut *self;
+        match this.inner.as_mut().poll_next(cx) {
+            std::task::Poll::Ready(Some(Ok(chunk))) => {
+                this.tail.extend_from_slice(&chunk);
+                if this.tail.len() > 256 { let remove = this.tail.len() - 256; this.tail.drain(..remove); }
+                if this.tail.windows(b"upstream_malformed".len()).any(|w| w == b"upstream_malformed") { this.failed = true; }
+                std::task::Poll::Ready(Some(Ok(chunk)))
+            }
+            std::task::Poll::Ready(Some(Err(error))) => {
+                this.failed = true;
+                std::task::Poll::Ready(Some(Err(error)))
+            }
+            std::task::Poll::Ready(None) => {
+                if let Some(tx) = this.outcome.take() { let _ = tx.send(!this.failed); }
+                std::task::Poll::Ready(None)
+            }
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
+    }
+}
+
+/// SSE 流式 usage 捕获：包装字节流，逐 chunk 透传客户端的同时累积缓冲，
+/// 扫描 `data:` 行里的 usage token（OpenAI 最后 chunk / Anthropic message_delta）。
+/// 流结束后把 (input_tokens, output_tokens) 通过 oneshot channel 发给后台任务补记日志。
 pub(crate) struct SseUsageTap {
     pub(crate) inner: std::pin::Pin<Box<dyn futures_core::Stream<Item = reqwest::Result<bytes::Bytes>> + Send>>,
     pub(crate) buf: Vec<u8>,

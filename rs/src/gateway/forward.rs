@@ -52,6 +52,10 @@ pub async fn forward_generic(
     let pin_key = session_key(&payload, auth_header, granularity);
     let dkey = device_name.or_else(|| downstream_key(&config.auth, auth_header)); // 多设备身份：日志/记账按设备名
 
+    if let Some((route_name, route)) = model_route_for(&config, &requested_model) {
+        return forward_model_route(root, &config, health, rates, &requested_model, route_name, route, &payload, upstream_path, dkey.as_deref(), pin_key.as_deref(), app_type).await;
+    }
+
     // 档位（auto/pro/flash 是客户端配置的 model 名，保留字）：网关按档位过滤候选
     //   auto → 全部（网关随意，不偏）；pro → 只 class:pro；flash → 只 class:flash
     let is_tier = requested_model == "auto" || requested_model == "pro" || requested_model == "flash";
@@ -277,6 +281,86 @@ pub async fn forward_generic(
     error_response(502, &format!("所有通道失败（试了 {} 条）: {}", max_retries.max(1), last_err))
 }
 
+/// 命名模型链执行器：每个候选模型内部仍走现有通道选择/熔断，跨模型严格沿 Route Profile 继续。
+async fn forward_model_route(
+    root: &std::path::Path,
+    config: &GatewayConfig,
+    health: &HealthMap,
+    rates: &RateStore,
+    public_model: &str,
+    route_name: &str,
+    route: &ModelRouteConfig,
+    payload: &serde_json::Value,
+    upstream_path: &str,
+    dkey: Option<&str>,
+    session_id: Option<&str>,
+    app_type: Option<&str>,
+) -> axum::response::Response {
+    let targets = model_route_targets(config, public_model, payload, health).unwrap_or_default();
+    if targets.is_empty() {
+        let required = detect_required_caps(payload);
+        if !required.is_empty() {
+            return (axum::http::StatusCode::CONFLICT, axum::Json(serde_json::json!({
+                "error": {"type": "capability_unavailable", "message": format!("模型链 {} 无满足硬能力的模型（需要 {}）", route_name, required.join("/")), "required": required}
+            }))).into_response();
+        }
+        return error_response(404, &format!("模型链 {} 没有可用节点", route_name));
+    }
+    let max_models = if route.max_attempts == 0 { targets.len() } else { route.max_attempts.min(targets.len()) };
+    let mut required = detect_required_caps(payload);
+    for cap in &route.requirements.capabilities {
+        if !required.iter().any(|item| item == cap) { required.push(cap.clone()); }
+    }
+    let input_tokens = estimate_input_tokens(payload);
+    let mut degenerate_models = std::collections::HashSet::new();
+    let mut last_error = String::new();
+    let mut last_context = None;
+    let mut attempts = 0usize;
+
+    for target in targets.iter().take(max_models) {
+        let candidates = ordered_candidates(config, &target.model, health, None, input_tokens, &required);
+        let mut model_attempts = 0usize;
+        for (channel_index, candidate) in candidates.iter().take(config.retry.max_retries.max(1)).enumerate() {
+            if degenerate_models.contains(&candidate.upstream_model) { continue; }
+            if let Some(rpm) = candidate.channel.rpm {
+                if is_rate_limited(rates, &candidate.channel.id, rpm) { continue; }
+            }
+            let policy = resolve_retry_policy(&config.retry, candidate.channel.retry.as_ref());
+            attempts += 1;
+            model_attempts += 1;
+            eprintln!("[route-decision] profile={} requested={} model={} channel={} priority={} strategy={:?}",
+                route_name, public_model, candidate.upstream_model, candidate.channel.name, target.priority, route.strategy);
+            match forward_one(root, config, health, candidate, public_model, payload, upstream_path, dkey, &policy, session_id, app_type).await {
+                Ok(resp) => {
+                    let succeeded = resp.status().is_success();
+                    record_model_route_decision(&candidate.upstream_model, &candidate.channel.name,
+                        format!("链路 {route_name} / {:?} / priority {} / 同模型通道候选 {}", route.strategy, target.priority, channel_index + 1),
+                        None, succeeded);
+                    return resp;
+                }
+                Err(error) => {
+                    record_model_route_decision(&candidate.upstream_model, &candidate.channel.name,
+                        format!("链路 {route_name} / {:?} / priority {} / 失败后继续", route.strategy, target.priority),
+                        None, false);
+                    if let Some(model) = error.degenerate_model() { degenerate_models.insert(model.to_string()); }
+                    if error.is_context() { last_context = Some(error.message()); continue; }
+                    if !error.is_retryable() { return error_response(error.status().unwrap_or(502), &error.message()); }
+                    last_error = error.message();
+                    if error.is_degenerate() { continue; }
+                    if model_attempts < config.retry.max_retries.max(1) {
+                        tokio::time::sleep(retry_delay(&policy, model_attempts.saturating_sub(1) as u32, error.retry_after())).await;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(context) = last_context { return error_response(502, &format!("模型链所有可用节点都无法容纳上下文: {context}")); }
+    if !degenerate_models.is_empty() {
+        return error_response(502, &format!("模型链执行失败: {last_error}；已拒绝重复尝试退化模型 {}", degenerate_models.into_iter().collect::<Vec<_>>().join(", ")));
+    }
+    error_response(502, &format!("模型链 {} 执行失败（尝试 {attempts} 次）: {last_error}", route_name))
+}
+
 pub(crate) async fn forward_one(
     root: &std::path::Path,
     config: &GatewayConfig,
@@ -341,6 +425,7 @@ pub(crate) async fn forward_one(
         Ok(r) => r,
         Err(e) => {
             record_outcome(health, &selected.channel.id, false, 0, cb, false, false).await;
+            record_model_sample(health, &selected.channel.id, &selected.upstream_model, false, 0).await;
             return Err(ForwardError::Retryable { status: None, retry_after: None, msg: format!("上游请求失败: {}", e) });
         }
     };
@@ -358,7 +443,6 @@ pub(crate) async fn forward_one(
         // context 不足检测（任何 fatal 判断前）：模型窗口装不下 → 可换更大窗口通道，豁免 max_retries
         if !policy.context_keywords.is_empty() {
             if let Some(kw) = hit_disable_keyword(&body_bytes, &policy.context_keywords) {
-                record_outcome(health, &selected.channel.id, false, ttft, cb, false, false).await;
                 crate::gateway_logs::log_request(root.to_path_buf(), crate::gateway_logs::LogEntry {
                     model: selected.upstream_model.clone(),
                     request_model: Some(requested_model.to_string()),
@@ -377,6 +461,9 @@ pub(crate) async fn forward_one(
                 }).await;
                 return Err(ForwardError::Context { status: Some(code), msg: format!("上下文不足：{}", kw) });
             }
+        }
+        if status.is_server_error() || matches!(code, 401 | 403 | 404 | 408 | 409 | 429) {
+            record_model_sample(health, &selected.channel.id, &selected.upstream_model, false, ttft).await;
         }
         if status.is_server_error() && policy.is_fatal(code) {
             return Err(ForwardError::Fatal { status: Some(code), msg: format!("上游错误（配置为致命）{}", code) });
@@ -494,6 +581,10 @@ pub(crate) async fn forward_one(
                         eprintln!("[myapi] {} → 触发换模型重试", msg);
                         crate::gateway_logs::log_request(root.to_path_buf(), crate::gateway_logs::LogEntry {
                             model: selected.upstream_model.clone(),
+                            request_model: Some(requested_model.to_string()),
+                            app_type: app_type.map(|s| s.to_string()),
+                            session_id: session_id.map(|s| s.to_string()),
+                            is_stream,
                             provider: selected.provider.name.clone(),
                             channel: selected.channel.name.clone(),
                             status: 502,
@@ -504,6 +595,8 @@ pub(crate) async fn forward_one(
                             downstream_key: dkey.map(|s| s.to_string()),
                             error: Some(msg.clone()),
                         }).await;
+                        // 退化响应被丢弃，按模型级最终失败记录；不改变通道级网络熔断语义。
+                        record_model_degenerate(health, &selected.channel.id, &selected.upstream_model).await;
                         return Err(ForwardError::Degenerate {
                             upstream_model: selected.upstream_model.clone(),
                             reason,
@@ -526,6 +619,17 @@ pub(crate) async fn forward_one(
             } else {
                 tap
             };
+        // 模型运行健康只在流被完整消费后结算，客户端中止流则不产生样本。
+        let (model_outcome_tx, model_outcome_rx) = tokio::sync::oneshot::channel();
+        let tap = Box::pin(ModelOutcomeTap { inner: tap, outcome: Some(model_outcome_tx), failed: false, tail: Vec::new() });
+        let model_health = health.clone();
+        let model_channel = selected.channel.id.clone();
+        let model_name = selected.upstream_model.clone();
+        tokio::spawn(async move {
+            if let Ok(ok) = model_outcome_rx.await {
+                record_model_sample(&model_health, &model_channel, &model_name, ok, ttft).await;
+            }
+        });
         // 后台任务：等流结束后拿 usage token，补一条带 token 的完整日志
         let log_root = root.to_path_buf();
         // 日志记真实上游模型名（用户要求：档位请求也记实际模型，不记档位别名）
@@ -602,6 +706,7 @@ pub(crate) async fn forward_one(
                 downstream_key: dkey.map(|s| s.to_string()),
                 error: Some("上游返回非法 JSON".to_string()),
             }).await;
+            record_model_sample(health, &selected.channel.id, &selected.upstream_model, false, ttft).await;
             return Err(ForwardError::Retryable { status: Some(502), retry_after: None, msg: "上游返回非法 JSON".to_string() });
         }
         // 档位请求：响应 model 字段回显档位名（客户端配的 model 名，对称）；
@@ -613,6 +718,7 @@ pub(crate) async fn forward_one(
             }
         } else { body_bytes };
         let (in_tok, out_tok, cache_read, cache_creation) = parse_usage(&body_bytes);
+        record_model_sample(health, &selected.channel.id, &selected.upstream_model, true, ttft).await;
         crate::gateway_logs::log_request(root.to_path_buf(), crate::gateway_logs::LogEntry {
             // 记真实上游模型名（非档位别名）
             model: selected.upstream_model.clone(),
