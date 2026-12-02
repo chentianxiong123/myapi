@@ -300,6 +300,8 @@ pub fn build_router(state: S) -> Router {
         .route("/api/providers/apply-upstream-models", post(apply_upstream_models_handler))
         .route("/api/channels/test", post(test_channel_handler))
         .route("/api/routing", get(get_routing).post(post_routing))
+        .route("/api/model-routes", get(get_model_routes).post(post_model_routes))
+        .route("/api/model-routes/status", get(get_model_route_status))
         .route("/api/proxypools", get(get_proxypools).post(post_proxypools))
         .route("/api/mcp", get(get_mcp).put(put_mcp))
         .route("/api/deploy/instances", get(get_deploy_instances).put(put_deploy_instances))

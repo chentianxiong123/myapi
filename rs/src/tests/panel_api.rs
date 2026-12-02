@@ -104,6 +104,33 @@ async fn routing_roundtrip() {
 }
 
 #[tokio::test]
+async fn model_routes_roundtrip_validate_and_status() {
+    let (router, dir) = test_router().await;
+    let routes = json!({"model_routes": {"coding": {
+        "public_models": ["coding"], "strategy": "scored_failover", "max_attempts": 3,
+        "candidates": [{"model":"model-a","priority":100},{"model":"model-b","priority":90}],
+        "scoring": {"min_samples":2,"window":10,"reorder_interval_seconds":30,"hysteresis":1.0}
+    }}});
+    let (status, response) = http_post(router.clone(), "/api/model-routes", routes).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["ok"], true);
+    let (status, saved) = http_get(router.clone(), "/api/model-routes").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["model_routes"]["coding"]["candidates"][0]["model"], "model-a");
+    let (status, stats) = http_get(router.clone(), "/api/model-routes/status").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stats["profiles"][0]["name"], "coding");
+    assert_eq!(stats["profiles"][0]["candidates"][0]["samples"], 0);
+
+    let bad = json!({"model_routes": {"coding": {"strategy":"fallback", "candidates":[]}}});
+    let (status, err) = http_post(router, "/api/model-routes", bad).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["ok"], false);
+    let doc = api::read_yaml_json(&dir.path().join("config").join("gateway.yaml"));
+    assert_eq!(doc["model_routes"]["coding"]["candidates"][0]["model"], "model-a", "无效保存不能覆盖已生效配置");
+}
+
+#[tokio::test]
 async fn mcp_roundtrip() {
     let (router, _d) = test_router().await;
     // PUT

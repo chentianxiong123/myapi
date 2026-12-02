@@ -167,7 +167,46 @@ pub(crate) async fn post_config(State(s): State<S>, Json(payload): Json<Value>) 
     }
 }
 
+pub(crate) async fn get_model_routes(State(s): State<S>) -> axum::response::Response {
+    let doc = api::read_yaml_json(&s.root.join("config").join("gateway.yaml"));
+    let raw = doc.get("model_routes").cloned().unwrap_or_else(|| json!({}));
+    axum::Json(json!({"ok": true, "model_routes": raw})).into_response()
+}
+
+pub(crate) async fn post_model_routes(State(s): State<S>, Json(payload): Json<Value>) -> axum::response::Response {
+    let raw = payload.get("model_routes").cloned().unwrap_or(Value::Null);
+    if raw.is_null() || !raw.is_object() {
+        return (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"ok": false, "error": "model_routes 必须是命名链对象"}))).into_response();
+    }
+    let routes: std::collections::BTreeMap<String, gateway::ModelRouteConfig> = match serde_json::from_value(raw.clone()) {
+        Ok(routes) => routes,
+        Err(error) => return (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"ok": false, "error": error.to_string()}))).into_response(),
+    };
+    if let Err(error) = gateway::validate_model_routes(&routes) {
+        return (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"ok": false, "error": error}))).into_response();
+    }
+    match write_gateway_section(&s.root, "model_routes", raw) {
+        Ok(_) => axum::Json(json!({"ok": true})).into_response(),
+        Err(error) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({"ok": false, "error": error.to_string()}))).into_response(),
+    }
+}
+
+pub(crate) async fn get_model_route_status(State(s): State<S>) -> axum::Json<Value> {
+    let config = gateway::load_config(&s.root);
+    let mut profiles = Vec::new();
+    for (name, route) in &config.model_routes {
+        let candidates: Vec<Value> = route.candidates.iter().map(|node| {
+            let mut status = gateway::model_health_view(&config, &node.model, &s.health, route.scoring.window, route.scoring.min_samples);
+            status["priority"] = json!(node.priority);
+            status
+        }).collect();
+        profiles.push(json!({"name": name, "strategy": route.strategy, "candidates": candidates}));
+    }
+    axum::Json(json!({"ok": true, "profiles": profiles, "decisions": gateway::recent_model_route_decisions()}))
+}
+
 /// GET /api/settings：运行时配置（DB settings 表，与 YAML 分离）。
+
 /// 返回 meta（key/标签/默认/说明）+ values（当前值，缺失时用默认）。
 pub(crate) async fn get_settings(State(s): State<S>) -> axum::response::Response {
     let meta = crate::runtime_settings::metadata();
