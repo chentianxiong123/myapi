@@ -3,10 +3,10 @@
 //! 每次转发后记录一行到 SQLite request_logs 表：时间/模型/供应商/通道/状态/耗时/TTFT/token。
 //! 异步非阻塞：用 tokio::task::spawn_blocking 包 rusqlite（同步库），日志失败不影响转发。
 
+use crate::config_io::read_gateway_section;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use crate::config_io::read_gateway_section;
 use std::sync::{Mutex, OnceLock};
 
 /// 内存模式锚点连接：`file::memory:?cache=shared` 在最后一个连接关闭时销毁，
@@ -15,7 +15,9 @@ static MEMORY_ANCHOR: OnceLock<Mutex<Connection>> = OnceLock::new();
 
 /// 内存模式下获取常开锚点连接（幂等）
 fn memory_anchor() -> Result<&'static Mutex<Connection>, String> {
-    if LogStorage::from_env() != LogStorage::Memory { return Err("非内存模式".into()); }
+    if LogStorage::from_env() != LogStorage::Memory {
+        return Err("非内存模式".into());
+    }
     let m = MEMORY_ANCHOR.get_or_init(|| {
         Mutex::new(Connection::open(&db_path(Path::new(""))).expect("内存库锚点连接失败"))
     });
@@ -32,9 +34,9 @@ pub fn db_path(root: &std::path::Path) -> PathBuf {
     if LogStorage::from_env() == LogStorage::Memory {
         return PathBuf::from("file::memory:?cache=shared");
     }
-    std::env::var("MYAPI_LOG_DB").map(PathBuf::from).unwrap_or_else(|_| {
-        root.join("config").join("gateway-logs.db")
-    })
+    std::env::var("MYAPI_LOG_DB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root.join("config").join("gateway-logs.db"))
 }
 
 /// 建表（幂等，启动时调一次）
@@ -47,7 +49,9 @@ fn ensure_ready(root: &std::path::Path) -> Result<(), String> {
     let p = db_path(root);
     let is_memory = LogStorage::from_env() == LogStorage::Memory;
     // 内存模式：先初始化常开锚点连接，避免最后一个连接关闭时库被销毁
-    if is_memory { let _ = memory_anchor(); }
+    if is_memory {
+        let _ = memory_anchor();
+    }
     if !is_memory {
         if let Some(parent) = p.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -90,16 +94,53 @@ fn ensure_ready(root: &std::path::Path) -> Result<(), String> {
         CREATE INDEX IF NOT EXISTS idx_request_logs_downstream_key ON request_logs(downstream_key);",
     ).map_err(|e| e.to_string())?;
     // 迁移：旧库 request_logs 缺 request_model 列（老数据归一为 NULL）
-    let _ = conn.execute(
-        "ALTER TABLE request_logs ADD COLUMN request_model TEXT",
-        [],
-    );
+    let _ = conn.execute("ALTER TABLE request_logs ADD COLUMN request_model TEXT", []);
     // 迁移：旧库缺 app_type/session_id/is_stream
     let _ = conn.execute("ALTER TABLE request_logs ADD COLUMN app_type TEXT", []);
     let _ = conn.execute("ALTER TABLE request_logs ADD COLUMN session_id TEXT", []);
-    let _ = conn.execute("ALTER TABLE request_logs ADD COLUMN is_stream INTEGER NOT NULL DEFAULT 1", []);
+    let _ = conn.execute(
+        "ALTER TABLE request_logs ADD COLUMN is_stream INTEGER NOT NULL DEFAULT 1",
+        [],
+    );
     // 日聚合表（学 cc-switch usage_daily_rollups）
     rollup::init_rollup_table(&conn)?;
+    // 命名模型链运行时状态持久化表（跨重启保留健康样本/轮换位置/评分顺序/决策日志）
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS model_health_samples (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            upstream_model TEXT NOT NULL,
+            ok INTEGER NOT NULL,
+            ttft_ms INTEGER NOT NULL DEFAULT 0,
+            degeneration INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_mhs_model ON model_health_samples(upstream_model, id);
+        CREATE TABLE IF NOT EXISTS route_rotation (
+            name TEXT PRIMARY KEY,
+            fingerprint TEXT NOT NULL,
+            rot_index INTEGER NOT NULL DEFAULT 0,
+            used INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS route_scored_order (
+            name TEXT NOT NULL,
+            priority INTEGER NOT NULL,
+            fingerprint TEXT NOT NULL,
+            order_json TEXT NOT NULL,
+            updated_at INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (name, priority)
+        );
+        CREATE TABLE IF NOT EXISTS route_decisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT NOT NULL,
+            model TEXT NOT NULL,
+            channel TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            ttft_ms INTEGER,
+            status TEXT NOT NULL
+        );",
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -167,32 +208,35 @@ pub async fn log_request(root: std::path::PathBuf, entry: LogEntry) {
 pub fn query_recent(root: &std::path::Path, limit: usize) -> Result<Value, String> {
     ensure_ready(root)?;
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
     let mut stmt = conn.prepare(
         "SELECT ts, model, request_model, provider, channel, status, latency_ms, ttft_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, downstream_key, error, app_type, session_id, is_stream
          FROM request_logs ORDER BY id DESC LIMIT ?1"
     ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map(params![limit as i64], |row| {
-        Ok(json!({
-            "ts": row.get::<_, String>(0)?,
-            "model": row.get::<_, String>(1)?,
-            "request_model": row.get::<_, Option<String>>(2)?,
-            "provider": row.get::<_, String>(3)?,
-            "channel": row.get::<_, String>(4)?,
-            "status": row.get::<_, i64>(5)?,
-            "latency_ms": row.get::<_, i64>(6)?,
-            "ttft_ms": row.get::<_, i64>(7)?,
-            "input_tokens": row.get::<_, Option<i64>>(8)?,
-            "output_tokens": row.get::<_, Option<i64>>(9)?,
-            "cache_read_tokens": row.get::<_, Option<i64>>(10)?,
-            "cache_creation_tokens": row.get::<_, Option<i64>>(11)?,
-            "downstream_key": row.get::<_, Option<String>>(12)?,
-            "error": row.get::<_, Option<String>>(13)?,
-            "app_type": row.get::<_, Option<String>>(14)?,
-            "session_id": row.get::<_, Option<String>>(15)?,
-            "is_stream": row.get::<_, i64>(16)? != 0,
-        }))
-    }).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![limit as i64], |row| {
+            Ok(json!({
+                "ts": row.get::<_, String>(0)?,
+                "model": row.get::<_, String>(1)?,
+                "request_model": row.get::<_, Option<String>>(2)?,
+                "provider": row.get::<_, String>(3)?,
+                "channel": row.get::<_, String>(4)?,
+                "status": row.get::<_, i64>(5)?,
+                "latency_ms": row.get::<_, i64>(6)?,
+                "ttft_ms": row.get::<_, i64>(7)?,
+                "input_tokens": row.get::<_, Option<i64>>(8)?,
+                "output_tokens": row.get::<_, Option<i64>>(9)?,
+                "cache_read_tokens": row.get::<_, Option<i64>>(10)?,
+                "cache_creation_tokens": row.get::<_, Option<i64>>(11)?,
+                "downstream_key": row.get::<_, Option<String>>(12)?,
+                "error": row.get::<_, Option<String>>(13)?,
+                "app_type": row.get::<_, Option<String>>(14)?,
+                "session_id": row.get::<_, Option<String>>(15)?,
+                "is_stream": row.get::<_, i64>(16)? != 0,
+            }))
+        })
+        .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for r in rows {
         out.push(r.map_err(|e| e.to_string())?);
@@ -223,7 +267,9 @@ pub(crate) fn iso_from_epoch_secs(secs: i64) -> String {
 /// N 小时前的 ISO8601（UTC），用于 WHERE ts >= cutoff
 pub(crate) fn iso_hours_ago(hours: i64) -> String {
     let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
     iso_from_epoch_secs(now - hours * 3600)
 }
 
@@ -237,11 +283,11 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = (z - era * 146097) as u64;
-    let yoe = (doe - doe/1460 + doe/36524 - doe/146096) / 365;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
     let y = yoe as i64 + era * 400;
-    let doy = doe - (365*yoe + yoe/4 - yoe/100);
-    let mp = (5*doy + 2)/153;
-    let d = (doy - (153*mp+2)/5 + 1) as u32;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
@@ -251,9 +297,11 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 pub fn query_stats(root: &std::path::Path) -> Result<Value, String> {
     ensure_ready(root)?;
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
-    let mut stmt = conn.prepare(
-        "SELECT channel,
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT channel,
                 COUNT(*) AS total,
                 SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END) AS errors,
                 AVG(ttft_ms) AS avg_ttft,
@@ -264,30 +312,37 @@ pub fn query_stats(root: &std::path::Path) -> Result<Value, String> {
                 SUM(COALESCE(cache_creation_tokens,0)) AS cache_creation
          FROM request_logs
          GROUP BY channel
-         ORDER BY total DESC"
-    ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |row| {
-        let total: i64 = row.get(1)?;
-        let errors: i64 = row.get(2)?;
-        let avg_ttft: f64 = row.get(3).unwrap_or(0.0);
-        let avg_latency: f64 = row.get(4).unwrap_or(0.0);
-        // 状态推导：错误率>10% → error；有熔断意味但这里简化按错误率
-        let err_rate = if total > 0 { errors as f64 / total as f64 } else { 0.0 };
-        let status = if err_rate > 0.1 { "error" } else { "healthy" };
-        Ok(json!({
-            "channel": row.get::<_, String>(0)?,
-            "total_requests": total,
-            "errors": errors,
-            "error_rate": (err_rate * 10000.0).round() / 100.0, // 百分比两位小数
-            "avg_ttft_ms": (avg_ttft * 10.0).round() / 10.0,
-            "avg_latency_ms": (avg_latency * 10.0).round() / 10.0,
-            "status": status,
-            "total_input_tokens": row.get::<_, i64>(5)?,
-            "total_output_tokens": row.get::<_, i64>(6)?,
-            "total_cache_read_tokens": row.get::<_, i64>(7)?,
-            "total_cache_creation_tokens": row.get::<_, i64>(8)?,
-        }))
-    }).map_err(|e| e.to_string())?;
+         ORDER BY total DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            let total: i64 = row.get(1)?;
+            let errors: i64 = row.get(2)?;
+            let avg_ttft: f64 = row.get(3).unwrap_or(0.0);
+            let avg_latency: f64 = row.get(4).unwrap_or(0.0);
+            // 状态推导：错误率>10% → error；有熔断意味但这里简化按错误率
+            let err_rate = if total > 0 {
+                errors as f64 / total as f64
+            } else {
+                0.0
+            };
+            let status = if err_rate > 0.1 { "error" } else { "healthy" };
+            Ok(json!({
+                "channel": row.get::<_, String>(0)?,
+                "total_requests": total,
+                "errors": errors,
+                "error_rate": (err_rate * 10000.0).round() / 100.0, // 百分比两位小数
+                "avg_ttft_ms": (avg_ttft * 10.0).round() / 10.0,
+                "avg_latency_ms": (avg_latency * 10.0).round() / 10.0,
+                "status": status,
+                "total_input_tokens": row.get::<_, i64>(5)?,
+                "total_output_tokens": row.get::<_, i64>(6)?,
+                "total_cache_read_tokens": row.get::<_, i64>(7)?,
+                "total_cache_creation_tokens": row.get::<_, i64>(8)?,
+            }))
+        })
+        .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for r in rows {
         out.push(r.map_err(|e| e.to_string())?);
@@ -302,21 +357,36 @@ pub fn query_stats(root: &std::path::Path) -> Result<Value, String> {
 pub fn query_summary(root: &std::path::Path) -> Result<Value, String> {
     ensure_ready(root)?;
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
     let cutoff = rollup::cutoff_date_now();
     let (total, success, in_tok, out_tok, cache_read, cache_creation, total_latency) =
         rollup::query_summary_merged(&conn, &cutoff)?;
     let errors = total - success;
     // 平均延迟：明细有 ttft/latency 明细，rollup 只有 total_latency；近似用 total_latency/total
-    let avg_latency = if total > 0 { total_latency as f64 / total as f64 } else { 0.0 };
+    let avg_latency = if total > 0 {
+        total_latency as f64 / total as f64
+    } else {
+        0.0
+    };
     let avg_ttft: f64 = 0.0; // rollup 不存 ttft，明细部分已裁剪；新数据可参考 query_stats
-    let success_rate = if total > 0 { success as f64 / total as f64 * 100.0 } else { 0.0 };
-    let error_rate = if total > 0 { errors as f64 / total as f64 * 100.0 } else { 0.0 };
+    let success_rate = if total > 0 {
+        success as f64 / total as f64 * 100.0
+    } else {
+        0.0
+    };
+    let error_rate = if total > 0 {
+        errors as f64 / total as f64 * 100.0
+    } else {
+        0.0
+    };
     // 输出速度：平均每次输出 token / 平均延迟（ms→s）
     // 不能用总输出 token 除以单次平均延迟——量纲错误会算出 20 万 tok/s 的荒谬值
     let avg_speed = if avg_latency > 0.0 && total > 0 {
         (out_tok as f64 / total as f64) / (avg_latency / 1000.0)
-    } else { 0.0 };
+    } else {
+        0.0
+    };
     Ok(json!({
         "total_requests": total,
         "success_count": success,
@@ -344,22 +414,41 @@ pub fn query_provider_stats(root: &std::path::Path) -> Result<Value, String> {
     ensure_ready(root)?;
     // 从配置读 name → (base_url, 通道权重之和)；没有配置时用空/0，不造假
     let providers_cfg = read_gateway_section(root, "providers");
-    let mut cfg_map: std::collections::HashMap<String, (String, u32)> = std::collections::HashMap::new();
+    let mut cfg_map: std::collections::HashMap<String, (String, u32)> =
+        std::collections::HashMap::new();
     if let Some(arr) = providers_cfg.as_array() {
         for p in arr {
-            let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            if name.is_empty() { continue }
-            let base = p.get("base_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let weight: u32 = p.get("channels").and_then(|v| v.as_array())
-                .map(|cs| cs.iter().map(|c| c.get("weight").and_then(|w| w.as_u64()).unwrap_or(1) as u32).sum())
+            let name = p
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let base = p
+                .get("base_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let weight: u32 = p
+                .get("channels")
+                .and_then(|v| v.as_array())
+                .map(|cs| {
+                    cs.iter()
+                        .map(|c| c.get("weight").and_then(|w| w.as_u64()).unwrap_or(1) as u32)
+                        .sum()
+                })
                 .unwrap_or(0);
             cfg_map.insert(name, (base, weight));
         }
     }
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
-    let mut stmt = conn.prepare(
-        "SELECT provider,
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT provider,
                 COUNT(*) AS total,
                 SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END) AS errors,
                 AVG(ttft_ms),
@@ -370,38 +459,55 @@ pub fn query_provider_stats(root: &std::path::Path) -> Result<Value, String> {
                 SUM(COALESCE(cache_creation_tokens,0))
          FROM request_logs
          GROUP BY provider
-         ORDER BY total DESC"
-    ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |row| {
-        let total: i64 = row.get(1)?;
-        let errors: i64 = row.get(2)?;
-        let err_rate = if total > 0 { errors as f64 / total as f64 * 100.0 } else { 0.0 };
-        let status = if err_rate > 10.0 { "error" } else if err_rate > 0.0 { "cooldown" } else { "healthy" };
-        let in_tok: i64 = row.get::<_, i64>(5)?;
-        let cache_read: i64 = row.get::<_, i64>(7)?;
-        let name = row.get::<_, String>(0)?;
-        let (base_url, weight) = cfg_map.get(&name).cloned().unwrap_or((String::new(), 0));
-        // 命中率 = cache_read / (input + cache_read)（与 /stats/summary 同一口径）
-        let hit_rate = if in_tok + cache_read > 0 {
-            (cache_read as f64 / (in_tok + cache_read) as f64 * 10000.0).round() / 100.0
-        } else { 0.0 };
-        Ok(json!({
-            "name": name,
-            "base_url": base_url,
-            "status": status,
-            "total_requests": total,
-            "avg_ttft_ms": (row.get::<_, f64>(3).unwrap_or(0.0) * 10.0).round() / 10.0,
-            "error_rate": (err_rate * 100.0).round() / 100.0,
-            "weight": weight,
-            "total_input_tokens": in_tok,
-            "total_output_tokens": row.get::<_, i64>(6)?,
-            "total_cache_read_tokens": cache_read,
-            "total_cache_creation_tokens": row.get::<_, i64>(8)?,
-            "cache_hit_rate": hit_rate,
-        }))
-    }).map_err(|e| e.to_string())?;
+         ORDER BY total DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            let total: i64 = row.get(1)?;
+            let errors: i64 = row.get(2)?;
+            let err_rate = if total > 0 {
+                errors as f64 / total as f64 * 100.0
+            } else {
+                0.0
+            };
+            let status = if err_rate > 10.0 {
+                "error"
+            } else if err_rate > 0.0 {
+                "cooldown"
+            } else {
+                "healthy"
+            };
+            let in_tok: i64 = row.get::<_, i64>(5)?;
+            let cache_read: i64 = row.get::<_, i64>(7)?;
+            let name = row.get::<_, String>(0)?;
+            let (base_url, weight) = cfg_map.get(&name).cloned().unwrap_or((String::new(), 0));
+            // 命中率 = cache_read / (input + cache_read)（与 /stats/summary 同一口径）
+            let hit_rate = if in_tok + cache_read > 0 {
+                (cache_read as f64 / (in_tok + cache_read) as f64 * 10000.0).round() / 100.0
+            } else {
+                0.0
+            };
+            Ok(json!({
+                "name": name,
+                "base_url": base_url,
+                "status": status,
+                "total_requests": total,
+                "avg_ttft_ms": (row.get::<_, f64>(3).unwrap_or(0.0) * 10.0).round() / 10.0,
+                "error_rate": (err_rate * 100.0).round() / 100.0,
+                "weight": weight,
+                "total_input_tokens": in_tok,
+                "total_output_tokens": row.get::<_, i64>(6)?,
+                "total_cache_read_tokens": cache_read,
+                "total_cache_creation_tokens": row.get::<_, i64>(8)?,
+                "cache_hit_rate": hit_rate,
+            }))
+        })
+        .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
-    for r in rows { out.push(r.map_err(|e| e.to_string())?); }
+    for r in rows {
+        out.push(r.map_err(|e| e.to_string())?);
+    }
     Ok(json!({ "object": "list", "data": out }))
 }
 
@@ -409,9 +515,11 @@ pub fn query_provider_stats(root: &std::path::Path) -> Result<Value, String> {
 pub fn query_trend(root: &std::path::Path, hours: u32) -> Result<Value, String> {
     ensure_ready(root)?;
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
-    let mut stmt = conn.prepare(
-        "SELECT substr(ts,1,13) AS hour,
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT substr(ts,1,13) AS hour,
                 COUNT(*) AS total,
                 SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END) AS errors,
                 AVG(ttft_ms),
@@ -421,22 +529,27 @@ pub fn query_trend(root: &std::path::Path, hours: u32) -> Result<Value, String> 
          FROM request_logs
          WHERE ts >= datetime('now', ?1)
          GROUP BY hour
-         ORDER BY hour ASC"
-    ).map_err(|e| e.to_string())?;
+         ORDER BY hour ASC",
+        )
+        .map_err(|e| e.to_string())?;
     let since = format!("-{} hours", hours);
-    let rows = stmt.query_map(params![since], |row| {
-        Ok(json!({
-            "time": row.get::<_, String>(0)?,
-            "requests": row.get::<_, i64>(1)?,
-            "avg_ttft_ms": (row.get::<_, f64>(3).unwrap_or(0.0) * 10.0).round() / 10.0,
-            "errors": row.get::<_, i64>(2)?,
-            "input_tokens": row.get::<_, i64>(4)?,
-            "output_tokens": row.get::<_, i64>(5)?,
-            "cache_read_tokens": row.get::<_, i64>(6)?,
-        }))
-    }).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![since], |row| {
+            Ok(json!({
+                "time": row.get::<_, String>(0)?,
+                "requests": row.get::<_, i64>(1)?,
+                "avg_ttft_ms": (row.get::<_, f64>(3).unwrap_or(0.0) * 10.0).round() / 10.0,
+                "errors": row.get::<_, i64>(2)?,
+                "input_tokens": row.get::<_, i64>(4)?,
+                "output_tokens": row.get::<_, i64>(5)?,
+                "cache_read_tokens": row.get::<_, i64>(6)?,
+            }))
+        })
+        .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
-    for r in rows { out.push(r.map_err(|e| e.to_string())?); }
+    for r in rows {
+        out.push(r.map_err(|e| e.to_string())?);
+    }
     Ok(json!({ "object": "list", "data": out }))
 }
 
@@ -445,7 +558,8 @@ pub fn query_trend(root: &std::path::Path, hours: u32) -> Result<Value, String> 
 pub fn query_daily(root: &std::path::Path, days: u32) -> Result<Value, String> {
     ensure_ready(root)?;
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
     let cutoff = rollup::cutoff_date_now();
     let rows = rollup::query_daily_merged(&conn, days, &cutoff)?;
     let mut out = Vec::new();
@@ -478,22 +592,49 @@ mod tests {
         (dir, root)
     }
 
-    fn entry(model: &str, provider: &str, channel: &str, status: u16, ttft: u64, lat: u64, in_tok: i64, out_tok: i64) -> LogEntry {
+    fn entry(
+        model: &str,
+        provider: &str,
+        channel: &str,
+        status: u16,
+        ttft: u64,
+        lat: u64,
+        in_tok: i64,
+        out_tok: i64,
+    ) -> LogEntry {
         LogEntry {
-            model: model.into(), request_model: None, provider: provider.into(), channel: channel.into(),
-            status, latency_ms: lat, ttft_ms: ttft,
-            input_tokens: Some(in_tok), output_tokens: Some(out_tok),
-            cache_read_tokens: None, cache_creation_tokens: None,
-            downstream_key: None, error: None,
-            app_type: None, session_id: None, is_stream: true,
+            model: model.into(),
+            request_model: None,
+            provider: provider.into(),
+            channel: channel.into(),
+            status,
+            latency_ms: lat,
+            ttft_ms: ttft,
+            input_tokens: Some(in_tok),
+            output_tokens: Some(out_tok),
+            cache_read_tokens: None,
+            cache_creation_tokens: None,
+            downstream_key: None,
+            error: None,
+            app_type: None,
+            session_id: None,
+            is_stream: true,
         }
     }
 
     #[tokio::test]
     async fn log_and_query_recent() {
         let (_d, root) = temp_db();
-        log_request(root.clone(), entry("gpt", "p1", "ch1", 200, 100, 500, 10, 20)).await;
-        log_request(root.clone(), entry("gpt", "p1", "ch1", 200, 120, 600, 15, 25)).await;
+        log_request(
+            root.clone(),
+            entry("gpt", "p1", "ch1", 200, 100, 500, 10, 20),
+        )
+        .await;
+        log_request(
+            root.clone(),
+            entry("gpt", "p1", "ch1", 200, 120, 600, 15, 25),
+        )
+        .await;
         let v = query_recent(&root, 10).unwrap();
         let data = v.get("data").and_then(|x| x.as_array()).unwrap();
         assert_eq!(data.len(), 2);
@@ -503,21 +644,43 @@ mod tests {
     #[tokio::test]
     async fn query_summary_counts_and_tokens() {
         let (_d, root) = temp_db();
-        log_request(root.clone(), entry("gpt", "p1", "ch1", 200, 100, 500, 10, 20)).await;
-        log_request(root.clone(), entry("gpt", "p1", "ch1", 500, 100, 500, 10, 20)).await;
+        log_request(
+            root.clone(),
+            entry("gpt", "p1", "ch1", 200, 100, 500, 10, 20),
+        )
+        .await;
+        log_request(
+            root.clone(),
+            entry("gpt", "p1", "ch1", 500, 100, 500, 10, 20),
+        )
+        .await;
         let v = query_summary(&root).unwrap();
         assert_eq!(v.get("total_requests").and_then(|x| x.as_i64()), Some(2));
         assert_eq!(v.get("success_count").and_then(|x| x.as_i64()), Some(1));
         assert_eq!(v.get("error_count").and_then(|x| x.as_i64()), Some(1));
-        assert_eq!(v.get("total_input_tokens").and_then(|x| x.as_i64()), Some(20));
-        assert_eq!(v.get("total_output_tokens").and_then(|x| x.as_i64()), Some(40));
+        assert_eq!(
+            v.get("total_input_tokens").and_then(|x| x.as_i64()),
+            Some(20)
+        );
+        assert_eq!(
+            v.get("total_output_tokens").and_then(|x| x.as_i64()),
+            Some(40)
+        );
     }
 
     #[tokio::test]
     async fn query_stats_groups_by_channel() {
         let (_d, root) = temp_db();
-        log_request(root.clone(), entry("gpt", "p1", "ch1", 200, 100, 500, 10, 20)).await;
-        log_request(root.clone(), entry("gpt", "p2", "ch2", 200, 200, 800, 10, 20)).await;
+        log_request(
+            root.clone(),
+            entry("gpt", "p1", "ch1", 200, 100, 500, 10, 20),
+        )
+        .await;
+        log_request(
+            root.clone(),
+            entry("gpt", "p2", "ch2", 200, 200, 800, 10, 20),
+        )
+        .await;
         let v = query_stats(&root).unwrap();
         let data = v.get("data").and_then(|x| x.as_array()).unwrap();
         assert_eq!(data.len(), 2); // 两个通道
@@ -526,15 +689,30 @@ mod tests {
     #[tokio::test]
     async fn query_provider_stats_groups_by_provider() {
         let (_d, root) = temp_db();
-        log_request(root.clone(), entry("gpt", "p1", "ch1", 200, 100, 500, 10, 20)).await;
-        log_request(root.clone(), entry("gpt", "p1", "ch2", 200, 100, 500, 10, 20)).await;
-        log_request(root.clone(), entry("gpt", "p2", "ch3", 200, 100, 500, 10, 20)).await;
+        log_request(
+            root.clone(),
+            entry("gpt", "p1", "ch1", 200, 100, 500, 10, 20),
+        )
+        .await;
+        log_request(
+            root.clone(),
+            entry("gpt", "p1", "ch2", 200, 100, 500, 10, 20),
+        )
+        .await;
+        log_request(
+            root.clone(),
+            entry("gpt", "p2", "ch3", 200, 100, 500, 10, 20),
+        )
+        .await;
         let v = query_provider_stats(&root).unwrap();
         let data = v.get("data").and_then(|x| x.as_array()).unwrap();
         assert_eq!(data.len(), 2); // p1(2) + p2(1)
-        // p1 排第一（请求数多）
+                                   // p1 排第一（请求数多）
         assert_eq!(data[0].get("name").and_then(|x| x.as_str()), Some("p1"));
-        assert_eq!(data[0].get("total_requests").and_then(|x| x.as_i64()), Some(2));
+        assert_eq!(
+            data[0].get("total_requests").and_then(|x| x.as_i64()),
+            Some(2)
+        );
         // 无配置时不造假：base_url 空 / weight 0
         assert_eq!(data[0].get("base_url").and_then(|x| x.as_str()), Some(""));
         assert_eq!(data[0].get("weight").and_then(|x| x.as_u64()), Some(0));
@@ -552,9 +730,17 @@ mod tests {
         log_request(root.clone(), e).await;
         let v = query_provider_stats(&root).unwrap();
         let d = &v["data"][0];
-        assert_eq!(d["base_url"].as_str(), Some("http://real.example/v1"), "base_url 来自配置不写死空串");
+        assert_eq!(
+            d["base_url"].as_str(),
+            Some("http://real.example/v1"),
+            "base_url 来自配置不写死空串"
+        );
         assert_eq!(d["weight"].as_u64(), Some(5), "weight = 通道权重之和 3+2");
-        assert_eq!(d["cache_hit_rate"].as_f64(), Some(75.0), "命中率由真实 token 算，不写死 0");
+        assert_eq!(
+            d["cache_hit_rate"].as_f64(),
+            Some(75.0),
+            "命中率由真实 token 算，不写死 0"
+        );
     }
 
     #[tokio::test]
@@ -563,13 +749,20 @@ mod tests {
         let v = query_summary(&root).unwrap();
         assert_eq!(v.get("total_requests").and_then(|x| x.as_i64()), Some(0));
         assert_eq!(v.get("success_count").and_then(|x| x.as_i64()), Some(0));
-        assert_eq!(v.get("total_input_tokens").and_then(|x| x.as_i64()), Some(0));
+        assert_eq!(
+            v.get("total_input_tokens").and_then(|x| x.as_i64()),
+            Some(0)
+        );
     }
 
     #[tokio::test]
     async fn trend_and_daily_return_arrays() {
         let (_d, root) = temp_db();
-        log_request(root.clone(), entry("gpt", "p1", "ch1", 200, 100, 500, 10, 20)).await;
+        log_request(
+            root.clone(),
+            entry("gpt", "p1", "ch1", 200, 100, 500, 10, 20),
+        )
+        .await;
         let trend = query_trend(&root, 24).unwrap();
         assert!(trend.get("data").and_then(|x| x.as_array()).is_some());
         let daily = query_daily(&root, 7).unwrap();
@@ -581,16 +774,353 @@ mod tests {
 pub fn today_tokens_for_key(root: &std::path::Path, key: &str) -> Result<i64, String> {
     ensure_ready(root)?;
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
     let today = chrono_now_secs_iso(); // 当前 ISO，取日期前缀
     let today_prefix = &today[..10.min(today.len())];
-    let v: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)
+    let v: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)
                 +COALESCE(cache_read_tokens,0)+COALESCE(cache_creation_tokens,0)),0)
          FROM request_logs
          WHERE downstream_key = ?1 AND substr(ts,1,10) = ?2",
-        params![key, today_prefix],
-        |r| r.get(0),
-    ).map_err(|e| e.to_string())?;
+            params![key, today_prefix],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
     Ok(v)
+}
+
+// ==================== 命名模型链运行时状态持久化（跨重启保留） ====================
+
+/// 持久化一次模型健康样本（异步非阻塞）。退化与普通失败都写。
+pub async fn persist_model_sample(
+    root: std::path::PathBuf,
+    channel_id: String,
+    upstream_model: String,
+    ok: bool,
+    ttft_ms: u64,
+    degeneration: bool,
+) {
+    let ts = chrono_now_secs_iso();
+    let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        ensure_ready(&root)?;
+        let conn = Connection::open(db_path(&root)).map_err(|e| e.to_string())?;
+        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO model_health_samples (ts, channel_id, upstream_model, ok, ttft_ms, degeneration) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![ts, channel_id, upstream_model, if ok { 1 } else { 0 }, ttft_ms as i64, if degeneration { 1 } else { 0 }],
+        ).map_err(|e| e.to_string())?;
+        Ok(())
+    }).await;
+    if let Ok(Err(e)) = res {
+        eprintln!("[model-health] 写样本失败: {}", e);
+    }
+}
+
+/// 读取最近的模型健康样本（重建内存状态用）。limit 每模型最多条数。
+pub fn load_model_samples(
+    root: &std::path::Path,
+    per_model_limit: i64,
+) -> Vec<(String, String, bool, u64, bool)> {
+    if ensure_ready(root).is_err() {
+        return Vec::new();
+    }
+    let Ok(conn) = Connection::open(db_path(root)) else {
+        return Vec::new();
+    };
+    if conn
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .is_err()
+    {
+        return Vec::new();
+    }
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT channel_id, upstream_model, ok, ttft_ms, degeneration FROM (
+            SELECT id, channel_id, upstream_model, ok, ttft_ms, degeneration,
+                   ROW_NUMBER() OVER (PARTITION BY upstream_model ORDER BY id DESC) AS rn
+            FROM model_health_samples
+        ) WHERE rn <= ?1 ORDER BY id ASC",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map(params![per_model_limit], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)? != 0,
+            row.get::<_, i64>(3)? as u64,
+            row.get::<_, i64>(4)? != 0,
+        ))
+    }) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for row in rows {
+        match row {
+            Ok(v) => out.push(v),
+            Err(_) => {}
+        }
+    }
+    out
+}
+
+/// 持久化轮换状态。
+pub async fn persist_route_rotation(
+    root: std::path::PathBuf,
+    name: String,
+    fingerprint: String,
+    index: usize,
+    used: usize,
+) {
+    let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        ensure_ready(&root)?;
+        let conn = Connection::open(db_path(&root)).map_err(|e| e.to_string())?;
+        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO route_rotation (name, fingerprint, rot_index, used) VALUES (?1,?2,?3,?4)
+             ON CONFLICT(name) DO UPDATE SET fingerprint=excluded.fingerprint, rot_index=excluded.rot_index, used=excluded.used",
+            params![name, fingerprint, index as i64, used as i64],
+        ).map_err(|e| e.to_string())?;
+        Ok(())
+    }).await;
+    if let Ok(Err(e)) = res {
+        eprintln!("[route-rotation] 写失败: {}", e);
+    }
+}
+
+pub fn load_route_rotation(root: &std::path::Path) -> Vec<(String, String, usize, usize)> {
+    if ensure_ready(root).is_err() {
+        return Vec::new();
+    }
+    let Ok(conn) = Connection::open(db_path(root)) else {
+        return Vec::new();
+    };
+    let Ok(mut stmt) =
+        conn.prepare("SELECT name, fingerprint, rot_index, used FROM route_rotation")
+    else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)? as usize,
+            row.get::<_, i64>(3)? as usize,
+        ))
+    }) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for row in rows {
+        match row {
+            Ok(v) => out.push(v),
+            Err(_) => {}
+        }
+    }
+    out
+}
+
+/// 持久化评分排序结果（跨重启保持动态顺序，直到重排间隔过期）。
+pub async fn persist_scored_order(
+    root: std::path::PathBuf,
+    name: String,
+    priority: i32,
+    fingerprint: String,
+    order: Vec<String>,
+    updated_at: u64,
+) {
+    let order_json = serde_json::to_string(&order).unwrap_or_else(|_| "[]".into());
+    let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        ensure_ready(&root)?;
+        let conn = Connection::open(db_path(&root)).map_err(|e| e.to_string())?;
+        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO route_scored_order (name, priority, fingerprint, order_json, updated_at) VALUES (?1,?2,?3,?4,?5)
+             ON CONFLICT(name, priority) DO UPDATE SET fingerprint=excluded.fingerprint, order_json=excluded.order_json, updated_at=excluded.updated_at",
+            params![name, priority as i64, fingerprint, order_json, updated_at as i64],
+        ).map_err(|e| e.to_string())?;
+        Ok(())
+    }).await;
+    if let Ok(Err(e)) = res {
+        eprintln!("[route-scored] 写失败: {}", e);
+    }
+}
+
+pub fn load_scored_order(root: &std::path::Path) -> Vec<(String, i32, String, Vec<String>, u64)> {
+    if ensure_ready(root).is_err() {
+        return Vec::new();
+    }
+    let Ok(conn) = Connection::open(db_path(root)) else {
+        return Vec::new();
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT name, priority, fingerprint, order_json, updated_at FROM route_scored_order",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map([], |row| {
+        let json: String = row.get(3)?;
+        let order: Vec<String> = serde_json::from_str(&json).unwrap_or_default();
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)? as i32,
+            row.get::<_, String>(2)?,
+            order,
+            row.get::<_, i64>(4)? as u64,
+        ))
+    }) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for row in rows {
+        match row {
+            Ok(v) => out.push(v),
+            Err(_) => {}
+        }
+    }
+    out
+}
+
+/// 持久化一条路由决策。
+pub async fn persist_route_decision(
+    root: std::path::PathBuf,
+    model: String,
+    channel: String,
+    reason: String,
+    ttft_ms: Option<u64>,
+    status: String,
+) {
+    let ts = chrono_now_secs_iso();
+    let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        ensure_ready(&root)?;
+        let conn = Connection::open(db_path(&root)).map_err(|e| e.to_string())?;
+        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO route_decisions (ts, model, channel, reason, ttft_ms, status) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![ts, model, channel, reason, ttft_ms.map(|v| v as i64), status],
+        ).map_err(|e| e.to_string())?;
+        // 只保留最近 500 条
+        let _ = conn.execute("DELETE FROM route_decisions WHERE id NOT IN (SELECT id FROM route_decisions ORDER BY id DESC LIMIT 500)", []);
+        Ok(())
+    }).await;
+    if let Ok(Err(e)) = res {
+        eprintln!("[route-decision] 写失败: {}", e);
+    }
+}
+
+pub fn load_route_decisions(
+    root: &std::path::Path,
+    limit: usize,
+) -> Vec<(String, String, String, String, Option<u64>, String)> {
+    if ensure_ready(root).is_err() {
+        return Vec::new();
+    }
+    let Ok(conn) = Connection::open(db_path(root)) else {
+        return Vec::new();
+    };
+    let Ok(mut stmt) = conn.prepare("SELECT ts, model, channel, reason, ttft_ms, status FROM route_decisions ORDER BY id DESC LIMIT ?1") else { return Vec::new(); };
+    let Ok(rows) = stmt.query_map(params![limit as i64], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+            row.get::<_, String>(5)?,
+        ))
+    }) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for row in rows {
+        match row {
+            Ok(v) => out.push(v),
+            Err(_) => {}
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod runtime_persist_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn model_samples_and_rotation_roundtrip() {
+        let dir = TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join("config")).unwrap();
+        init_table(dir.path()).unwrap();
+        // 样本
+        persist_model_sample(
+            dir.path().to_path_buf(),
+            "ch1".into(),
+            "gpt-x".into(),
+            true,
+            220,
+            false,
+        )
+        .await;
+        persist_model_sample(
+            dir.path().to_path_buf(),
+            "ch1".into(),
+            "gpt-x".into(),
+            false,
+            0,
+            true,
+        )
+        .await;
+        let samples = load_model_samples(dir.path(), 100);
+        assert_eq!(samples.len(), 2);
+        assert!(samples
+            .iter()
+            .any(|(_, m, ok, ttft, deg)| m == "gpt-x" && *ok && *ttft == 220 && !*deg));
+        assert!(samples
+            .iter()
+            .any(|(_, m, ok, ttft, deg)| m == "gpt-x" && !*ok && *ttft == 0 && *deg));
+        // 轮换
+        persist_route_rotation(
+            dir.path().to_path_buf(),
+            "coding".into(),
+            "a|b".into(),
+            1,
+            3,
+        )
+        .await;
+        let rot = load_route_rotation(dir.path());
+        assert_eq!(rot.len(), 1);
+        assert_eq!(rot[0], ("coding".to_string(), "a|b".to_string(), 1, 3));
+        // 评分排序
+        persist_scored_order(
+            dir.path().to_path_buf(),
+            "coding".into(),
+            100,
+            "fp".into(),
+            vec!["b".into(), "a".into()],
+            1234,
+        )
+        .await;
+        let scored = load_scored_order(dir.path());
+        assert_eq!(scored.len(), 1);
+        assert_eq!(scored[0].0, "coding");
+        assert_eq!(scored[0].1, 100);
+        assert_eq!(scored[0].3, vec!["b", "a"]);
+        assert_eq!(scored[0].4, 1234);
+        // 决策
+        persist_route_decision(
+            dir.path().to_path_buf(),
+            "gpt-x".into(),
+            "ch1".into(),
+            "fallback".into(),
+            Some(150),
+            "ok".into(),
+        )
+        .await;
+        let dec = load_route_decisions(dir.path(), 10);
+        assert_eq!(dec.len(), 1);
+        assert_eq!(dec[0].1, "gpt-x");
+        assert_eq!(dec[0].2, "ch1");
+        assert_eq!(dec[0].4, Some(150));
+    }
 }

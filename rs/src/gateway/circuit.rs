@@ -21,7 +21,9 @@ pub(crate) fn apply_strategy(
     when_all: &str,
 ) -> Option<usize> {
     // 收集可用候选索引 + 健康度
-    let available: Vec<(usize, Option<&ChannelHealth>)> = candidates.iter().enumerate()
+    let available: Vec<(usize, Option<&ChannelHealth>)> = candidates
+        .iter()
+        .enumerate()
         .map(|(i, (_, ch, _))| {
             let h = hs.and_then(|m| m.get(&ch.id));
             (i, h)
@@ -35,10 +37,15 @@ pub(crate) fn apply_strategy(
     match strategy {
         RoutingStrategy::LatencyBased => {
             // 平均 TTFT 最低（buffer 防横跳）
-            available.iter()
+            available
+                .iter()
                 .min_by(|a, b| {
-                    let sa = a.1.map(avg_ttft_with_buffer).unwrap_or(NEUTRAL_LATENCY_SCORE);
-                    let sb = b.1.map(avg_ttft_with_buffer).unwrap_or(NEUTRAL_LATENCY_SCORE);
+                    let sa =
+                        a.1.map(avg_ttft_with_buffer)
+                            .unwrap_or(NEUTRAL_LATENCY_SCORE);
+                    let sb =
+                        b.1.map(avg_ttft_with_buffer)
+                            .unwrap_or(NEUTRAL_LATENCY_SCORE);
                     sa.partial_cmp(&sb).unwrap_or(std::cmp::Ordering::Equal)
                 })
                 .map(|(i, _)| Some(*i))
@@ -46,16 +53,16 @@ pub(crate) fn apply_strategy(
         }
         RoutingStrategy::Weight => {
             // 按权重加权随机（学 LiteLLM weights.rs）
-            let total: u32 = available.iter()
-                .map(|(i, _)| candidates[*i].1.weight)
-                .sum();
+            let total: u32 = available.iter().map(|(i, _)| candidates[*i].1.weight).sum();
             if total == 0 {
                 return Some(available[0].0);
             }
             let mut pick = rand_range(total);
             for (i, _) in &available {
                 let w = candidates[*i].1.weight;
-                if pick < w { return Some(*i); }
+                if pick < w {
+                    return Some(*i);
+                }
                 pick -= w;
             }
             Some(available[available.len() - 1].0)
@@ -67,7 +74,8 @@ pub(crate) fn apply_strategy(
         }
         RoutingStrategy::LeastBusy => {
             // 最闲：总请求数最低（并发代理，暂用 total_requests）
-            available.iter()
+            available
+                .iter()
                 .min_by(|a, b| {
                     let ra = a.1.map(|h| h.total_requests).unwrap_or(0);
                     let rb = b.1.map(|h| h.total_requests).unwrap_or(0);
@@ -81,12 +89,15 @@ pub(crate) fn apply_strategy(
 
 /// 轻量随机数（避免引入 rand 依赖：系统时间纳秒 + 计数器混合）
 pub(crate) fn rand_range(max: u32) -> u32 {
-    if max <= 1 { return 0; }
+    if max <= 1 {
+        return 0;
+    }
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH)
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
     // 简单 xorshift 混合
@@ -121,6 +132,10 @@ pub struct ModelHealthSample {
     pub at_ms: u128,
     pub success: bool,
     pub ttft_ms: Option<u64>,
+    /// 本次生成的输出 token（有则参与输出速度评分）
+    pub output_tokens: Option<u64>,
+    /// 全链路耗时 ms（生成时间 = latency - ttft）
+    pub latency_ms: u64,
     pub degeneration: bool,
 }
 
@@ -146,7 +161,10 @@ pub enum CircuitState {
 pub type HealthMap = Arc<RwLock<HashMap<String, ChannelHealth>>>;
 
 pub(crate) fn now_millis() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_millis()).unwrap_or_default()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|v| v.as_millis())
+        .unwrap_or_default()
 }
 
 pub(crate) fn now_secs() -> u64 {
@@ -232,14 +250,45 @@ pub async fn record_outcome(
 }
 
 /// 仅更新指定模型的最终可判定健康结果；不会二次递增通道熔断统计。
-pub async fn record_model_sample(health: &HealthMap, channel_id: &str, upstream_model: &str, ok: bool, ttft_ms: u64) {
+pub async fn record_model_sample(
+    health: &HealthMap,
+    channel_id: &str,
+    upstream_model: &str,
+    ok: bool,
+    ttft_ms: u64,
+    output_tokens: Option<i64>,
+    latency_ms: u64,
+) {
     let mut map = health.write().await;
     let h = map.entry(channel_id.to_string()).or_default();
     let metric = h.model_stats.entry(upstream_model.to_string()).or_default();
     metric.total_requests += 1;
-    if !ok { metric.failed_requests += 1; }
-    metric.samples.push(ModelHealthSample { at_ms: now_millis(), success: ok, ttft_ms: if ok { Some(ttft_ms) } else { None }, degeneration: false });
-    if metric.samples.len() > 100 { metric.samples.remove(0); }
+    if !ok {
+        metric.failed_requests += 1;
+    }
+    metric.samples.push(ModelHealthSample {
+        at_ms: now_millis(),
+        success: ok,
+        ttft_ms: if ok { Some(ttft_ms) } else { None },
+        output_tokens: output_tokens.map(|v| v.max(0) as u64),
+        latency_ms,
+        degeneration: false,
+    });
+    if metric.samples.len() > 100 {
+        metric.samples.remove(0);
+    }
+    drop(map);
+    if let Some(root) = crate::gateway::runtime_persist::runtime_root() {
+        crate::gateway_logs::persist_model_sample(
+            root,
+            channel_id.to_string(),
+            upstream_model.to_string(),
+            ok,
+            ttft_ms,
+            false,
+        )
+        .await;
+    }
 }
 
 /// 标记模型级 reasoning 退化。退化不是普通网络错误，必须强惩罚并禁止同模型重试。
@@ -250,14 +299,40 @@ pub async fn record_model_degenerate(health: &HealthMap, channel_id: &str, upstr
     metric.degeneration_count += 1;
     metric.total_requests += 1;
     metric.failed_requests += 1;
-    metric.samples.push(ModelHealthSample { at_ms: now_millis(), success: false, ttft_ms: None, degeneration: true });
-    if metric.samples.len() > 100 { metric.samples.remove(0); }
+    metric.samples.push(ModelHealthSample {
+        at_ms: now_millis(),
+        success: false,
+        ttft_ms: None,
+        output_tokens: None,
+        latency_ms: 0,
+        degeneration: true,
+    });
+    if metric.samples.len() > 100 {
+        metric.samples.remove(0);
+    }
+    drop(map);
+    if let Some(root) = crate::gateway::runtime_persist::runtime_root() {
+        crate::gateway_logs::persist_model_sample(
+            root,
+            channel_id.to_string(),
+            upstream_model.to_string(),
+            false,
+            0,
+            true,
+        )
+        .await;
+    }
 }
 
 pub(crate) fn hit_disable_keyword(body: &[u8], keywords: &[String]) -> Option<String> {
-    if keywords.is_empty() { return None; }
+    if keywords.is_empty() {
+        return None;
+    }
     let text = String::from_utf8_lossy(body).to_lowercase();
-    keywords.iter().find(|k| !k.is_empty() && text.contains(&k.to_lowercase())).cloned()
+    keywords
+        .iter()
+        .find(|k| !k.is_empty() && text.contains(&k.to_lowercase()))
+        .cloned()
 }
 
 pub fn is_available(h: &ChannelHealth, cb: &CircuitBreakerConfig) -> bool {

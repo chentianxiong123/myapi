@@ -1,29 +1,33 @@
 //! myapi 网关主程序
 
 //! myapi Rust 版（对照 web/app.py：单进程面板 + API + 静态）
-mod api;
-mod cli;
 mod adapters;
+mod api;
 mod ccswitch_import;
+mod cli;
 mod gateway;
 mod gateway_logs;
 mod protocol;
 mod protocol_stream;
 pub mod core {
-    pub mod ir;
     pub mod config;
     pub mod cpa_client;
-    pub mod remote;
+    pub mod ir;
     pub mod probe;
+    pub mod remote;
 }
 
-use axum::{extract::{Query, State}, response::IntoResponse, routing::{get, post}, Json, Router};
+use axum::{
+    extract::{Query, State},
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tower_http::services::ServeDir;
 use tower_http::cors::CorsLayer;
-
+use tower_http::services::ServeDir;
 
 #[derive(Clone)]
 pub struct S {
@@ -56,19 +60,58 @@ impl S {
 /// 不带子命令时按 web 面板启动（向后兼容）
 pub(crate) async fn maybe_cli(args: &[String]) -> bool {
     let first = args.iter().find(|a| !a.starts_with('-'));
-    let cmd = match first { Some(v) => v.as_str(), None => return false };
-    if !matches!(cmd, "check" | "models" | "list" | "apply" | "doctor" | "sync" | "probe"
-        | "import-ccswitch" | "status" | "settings" | "export" | "reload" | "help" | "selftest-memory") { return false; }
-    let cfg = args.iter().position(|a| a == "--config")
-        .and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
+    let cmd = match first {
+        Some(v) => v.as_str(),
+        None => return false,
+    };
+    if !matches!(
+        cmd,
+        "check"
+            | "models"
+            | "list"
+            | "apply"
+            | "doctor"
+            | "sync"
+            | "probe"
+            | "import-ccswitch"
+            | "status"
+            | "settings"
+            | "export"
+            | "reload"
+            | "help"
+            | "selftest-memory"
+    ) {
+        return false;
+    }
+    let cfg = args
+        .iter()
+        .position(|a| a == "--config")
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+        .unwrap_or_default();
     // --host h1,h2：中心下发选目标（只处理这些 host 的实例）
-    let hosts_csv = args.iter().position(|a| a == "--host")
-        .and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
-    let only_hosts: Vec<String> = if hosts_csv.is_empty() { vec![] }
-        else { hosts_csv.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect() };
+    let hosts_csv = args
+        .iter()
+        .position(|a| a == "--host")
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+        .unwrap_or_default();
+    let only_hosts: Vec<String> = if hosts_csv.is_empty() {
+        vec![]
+    } else {
+        hosts_csv
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    };
     // --db：cc-switch db 路径（import-ccswitch 用）
-    let cc_db = args.iter().position(|a| a == "--db")
-        .and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
+    let cc_db = args
+        .iter()
+        .position(|a| a == "--db")
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+        .unwrap_or_default();
     let out = if cmd == "help" {
         serde_json::json!({"ok": true, "commands": {
             "check": "探测目标主机连通性 [--host h1,h2]",
@@ -85,157 +128,204 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
             "reload": "校验配置可读（不重启进程）",
             "help": "显示本帮助"
         }, "note": "Web 面板：http://127.0.0.1:<panel_port>/"})
-    }
-        else if cmd == "status" {
-            serde_json::json!({"ok": true, "data": crate::monitoring::query_system_status(&root())})
-        }
-        else if cmd == "settings" {
-            let items = crate::runtime_settings::list(&root()).unwrap_or_default();
-            serde_json::json!({"ok": true, "settings": items.into_iter().map(|(k,v,t)|
+    } else if cmd == "status" {
+        serde_json::json!({"ok": true, "data": crate::monitoring::query_system_status(&root())})
+    } else if cmd == "settings" {
+        let items = crate::runtime_settings::list(&root()).unwrap_or_default();
+        serde_json::json!({"ok": true, "settings": items.into_iter().map(|(k,v,t)|
                 serde_json::json!({"key": k, "value": v, "updated_at": t})).collect::<Vec<_>>()})
-        }
-        else if cmd == "export" {
-            let yaml_path = root().join("config").join("gateway.yaml");
-            let yaml = api::read_yaml_json(&yaml_path);
-            let settings = crate::runtime_settings::list(&root()).unwrap_or_default();
-            serde_json::json!({"ok": true, "gateway_yaml": yaml,
+    } else if cmd == "export" {
+        let yaml_path = root().join("config").join("gateway.yaml");
+        let yaml = api::read_yaml_json(&yaml_path);
+        let settings = crate::runtime_settings::list(&root()).unwrap_or_default();
+        serde_json::json!({"ok": true, "gateway_yaml": yaml,
                 "runtime_settings": settings.into_iter().map(|(k,v,t)|
                     serde_json::json!({"key": k, "value": v, "updated_at": t})).collect::<Vec<_>>()})
-        }
-        else if cmd == "reload" {
-            let yaml_ok = root().join("config").join("gateway.yaml").exists();
-            let settings_ok = crate::runtime_settings::init_table(&root()).is_ok();
-            let logs_ok = gateway_logs::init_table(&root()).is_ok();
-            serde_json::json!({"ok": yaml_ok && settings_ok && logs_ok,
+    } else if cmd == "reload" {
+        let yaml_ok = root().join("config").join("gateway.yaml").exists();
+        let settings_ok = crate::runtime_settings::init_table(&root()).is_ok();
+        let logs_ok = gateway_logs::init_table(&root()).is_ok();
+        serde_json::json!({"ok": yaml_ok && settings_ok && logs_ok,
                 "yaml": yaml_ok, "settings": settings_ok, "logs": logs_ok,
                 "msg": "配置校验完成（CLI 不重启进程；Web 面板 /api/reload 同效）"})
+    } else if cmd == "selftest-memory" {
+        // 内存模式全链路自检（独立进程，env 在开连接前设置，避免并行竞争）
+        // 用法：myapi selftest-memory（内部强制 MYAPI_LOG_STORAGE=memory）
+        unsafe {
+            std::env::set_var("MYAPI_LOG_STORAGE", "memory");
         }
-        else if cmd == "selftest-memory" {
-            // 内存模式全链路自检（独立进程，env 在开连接前设置，避免并行竞争）
-            // 用法：myapi selftest-memory（内部强制 MYAPI_LOG_STORAGE=memory）
-            unsafe { std::env::set_var("MYAPI_LOG_STORAGE", "memory"); }
-            let tmp_root = std::env::temp_dir().join(format!("myapi-mem-selftest-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&tmp_root);
-            std::fs::create_dir_all(&tmp_root).expect("tempdir 失败");
-            let r = tmp_root.clone();
-            let storage = gateway_logs::LogStorage::from_env();
-            let db_path = gateway_logs::db_path(&r);
-            let init = gateway_logs::init_table(&r);
+        let tmp_root =
+            std::env::temp_dir().join(format!("myapi-mem-selftest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_root);
+        std::fs::create_dir_all(&tmp_root).expect("tempdir 失败");
+        let r = tmp_root.clone();
+        let storage = gateway_logs::LogStorage::from_env();
+        let db_path = gateway_logs::db_path(&r);
+        let init = gateway_logs::init_table(&r);
 
-            // 1) 写 3 行：2 条成功 + 1 条失败，覆盖 status/error 分布
-            let mk = |model: &str, status: u16, err: Option<&str>, in_tok: i64| gateway_logs::LogEntry {
-                model: model.into(), request_model: None,
-                provider: "mem-test".into(), channel: "mem-ch".into(),
-                status, latency_ms: 42, ttft_ms: 12,
-                input_tokens: Some(in_tok), output_tokens: Some(5),
-                cache_read_tokens: None, cache_creation_tokens: None,
-                downstream_key: None, error: err.map(|s| s.to_string()),
-                app_type: Some("selftest".into()), session_id: None, is_stream: false,
+        // 1) 写 3 行：2 条成功 + 1 条失败，覆盖 status/error 分布
+        let mk =
+            |model: &str, status: u16, err: Option<&str>, in_tok: i64| gateway_logs::LogEntry {
+                model: model.into(),
+                request_model: None,
+                provider: "mem-test".into(),
+                channel: "mem-ch".into(),
+                status,
+                latency_ms: 42,
+                ttft_ms: 12,
+                input_tokens: Some(in_tok),
+                output_tokens: Some(5),
+                cache_read_tokens: None,
+                cache_creation_tokens: None,
+                downstream_key: None,
+                error: err.map(|s| s.to_string()),
+                app_type: Some("selftest".into()),
+                session_id: None,
+                is_stream: false,
             };
-            gateway_logs::log_request(r.clone(), mk("mem-model-ok", 200, None, 10)).await;
-            gateway_logs::log_request(r.clone(), mk("mem-model-err", 500, Some("mock upstream 500"), 10)).await;
-            gateway_logs::log_request(r.clone(), mk("mem-model-ok", 200, None, 20)).await;
+        gateway_logs::log_request(r.clone(), mk("mem-model-ok", 200, None, 10)).await;
+        gateway_logs::log_request(
+            r.clone(),
+            mk("mem-model-err", 500, Some("mock upstream 500"), 10),
+        )
+        .await;
+        gateway_logs::log_request(r.clone(), mk("mem-model-ok", 200, None, 20)).await;
 
-            // 2) 明细查询跨连接一致性
-            let recent = gateway_logs::query_recent(&r, 10).unwrap_or_default();
-            let n = recent.get("data").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
-            let found_ok = recent.to_string().contains("mem-model-ok");
-            let found_err = recent.to_string().contains("mock upstream 500");
+        // 2) 明细查询跨连接一致性
+        let recent = gateway_logs::query_recent(&r, 10).unwrap_or_default();
+        let n = recent
+            .get("data")
+            .and_then(|v| v.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0);
+        let found_ok = recent.to_string().contains("mem-model-ok");
+        let found_err = recent.to_string().contains("mock upstream 500");
 
-            // 3) 聚合查询（merge 明细 + 日表，不双计）
-            let summary = gateway_logs::query_summary(&r).unwrap_or_default();
-            let daily = gateway_logs::query_daily(&r, 7).unwrap_or_default();
-            let summary_ok = !summary.get("error").is_some();
-            let daily_ok = !daily.get("error").is_some();
+        // 3) 聚合查询（merge 明细 + 日表，不双计）
+        let summary = gateway_logs::query_summary(&r).unwrap_or_default();
+        let daily = gateway_logs::query_daily(&r, 7).unwrap_or_default();
+        let summary_ok = !summary.get("error").is_some();
+        let daily_ok = !daily.get("error").is_some();
 
-            // 4) 插一条 3 天前的旧日志（模拟超期明细），再 rollup 裁剪
-            //    用独立连接插入，顺便验证内存库跨连接可见
-            {
-                let old_ts = gateway_logs::iso_from_epoch_secs(
-                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64 - 3 * 86400);
-                let c = rusqlite::Connection::open(&db_path).expect("内存库旧行连接失败");
-                c.execute(
+        // 4) 插一条 3 天前的旧日志（模拟超期明细），再 rollup 裁剪
+        //    用独立连接插入，顺便验证内存库跨连接可见
+        {
+            let old_ts = gateway_logs::iso_from_epoch_secs(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs() as i64
+                    - 3 * 86400,
+            );
+            let c = rusqlite::Connection::open(&db_path).expect("内存库旧行连接失败");
+            c.execute(
                     "INSERT INTO request_logs (ts, model, request_model, provider, channel, status, latency_ms, ttft_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, downstream_key, error, app_type, session_id, is_stream)
                      VALUES (?1,'mem-old',NULL,'mem-test','mem-ch',200,10,5,1,1,NULL,NULL,NULL,NULL,'selftest',NULL,0)",
                     rusqlite::params![old_ts],
                 ).expect("插入旧行失败");
-            }
-            let cfg = gateway_logs::RollupConfig { retain_days: 1, max_rows: 50000, interval_secs: 0 };
-            let pruned = gateway_logs::rollup_and_prune(&r, &cfg).unwrap_or(0);
-            let after_rollup = gateway_logs::query_recent(&r, 10).unwrap_or_default();
-            let n_after = after_rollup.get("data").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
-            let summary_after = gateway_logs::query_summary(&r).unwrap_or_default();
-            let rollup_rows: i64 = {
-                let c = rusqlite::Connection::open(&db_path).expect("rollup 查询连接失败");
-                c.query_row("SELECT COUNT(*) FROM usage_daily_rollups", [], |r| r.get(0)).unwrap_or(0)
-            };
-
-            // 5) 新增一行验证裁剪后仍可写（锚点连接保持库存活）
-            gateway_logs::log_request(r.clone(), mk("mem-after-rollup", 200, None, 5)).await;
-            let after_new = gateway_logs::query_recent(&r, 10).unwrap_or_default();
-            let new_found = after_new.to_string().contains("mem-after-rollup");
-
-            // 6) 磁盘上不应产生 gateway-logs.db 文件（内存模式）
-            let disk_file = r.join("config").join("gateway-logs.db");
-            let no_disk = !disk_file.exists();
-            let _ = std::fs::remove_dir_all(&tmp_root);
-
-            let all_ok = storage == gateway_logs::LogStorage::Memory && init.is_ok()
-                && n == 3 && found_ok && found_err && summary_ok && daily_ok
-                && pruned >= 1 && n_after == 3 && rollup_rows >= 1 && new_found && no_disk;
-            serde_json::json!({
-                "ok": all_ok,
-                "storage": format!("{:?}", storage),
-                "db_path": db_path.to_string_lossy().to_string(),
-                "init_ok": init.is_ok(),
-                "rows_written": 4,
-                "rows_recent": n,
-                "found_ok_and_error": found_ok && found_err,
-                "summary_ok": summary_ok,
-                "daily_ok": daily_ok,
-                "rollup_pruned": pruned,
-                "rollup_daily_rows": rollup_rows,
-                "rows_after_prune": n_after,
-                "write_after_prune_ok": new_found,
-                "no_disk_file": no_disk,
-                "note": "内存库全链路：多行写入/明细/聚合/旧行跨连接可见/rollup裁剪/裁剪后再写/无落盘；进程退出即失"
-            })
         }
-        else if cmd == "check" { crate::cli::check_hosts(&cfg, &only_hosts).await }
-        else if cmd == "models" { crate::cli::models(&cfg).await }
-        else if cmd == "apply" { crate::cli::apply_hosts(&cfg, false, &[], &only_hosts).await }
-        else if cmd == "doctor" { crate::cli::doctor(&cfg).await }
-        else if cmd == "probe" { crate::cli::probe(&cfg, &hosts_csv) }
-        else if cmd == "import-ccswitch" {
-            // 一次性导入 cc-switch 的 provider 资产 → gateway.yaml
-            // 用法：myapi import-ccswitch --db <cc-switch.db路径> [--config gateway.yaml路径]
-            let yaml_path = if cfg.is_empty() { root().join("config").join("gateway.yaml") } else { PathBuf::from(&cfg) };
-            if cc_db.is_empty() {
-                serde_json::json!({"ok": false, "error": "缺少 --db 参数（cc-switch 的 cc-switch.db 路径）"})
-            } else {
-                match crate::ccswitch_import::import_from_db(&cc_db) {
-                    Ok(providers) => {
-                        let n = providers.len();
-                        match crate::ccswitch_import::merge_into_yaml(&yaml_path, &providers) {
-                            Ok(added) => serde_json::json!({"ok": true,
+        let cfg = gateway_logs::RollupConfig {
+            retain_days: 1,
+            max_rows: 50000,
+            interval_secs: 0,
+        };
+        let pruned = gateway_logs::rollup_and_prune(&r, &cfg).unwrap_or(0);
+        let after_rollup = gateway_logs::query_recent(&r, 10).unwrap_or_default();
+        let n_after = after_rollup
+            .get("data")
+            .and_then(|v| v.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0);
+        let summary_after = gateway_logs::query_summary(&r).unwrap_or_default();
+        let rollup_rows: i64 = {
+            let c = rusqlite::Connection::open(&db_path).expect("rollup 查询连接失败");
+            c.query_row("SELECT COUNT(*) FROM usage_daily_rollups", [], |r| r.get(0))
+                .unwrap_or(0)
+        };
+
+        // 5) 新增一行验证裁剪后仍可写（锚点连接保持库存活）
+        gateway_logs::log_request(r.clone(), mk("mem-after-rollup", 200, None, 5)).await;
+        let after_new = gateway_logs::query_recent(&r, 10).unwrap_or_default();
+        let new_found = after_new.to_string().contains("mem-after-rollup");
+
+        // 6) 磁盘上不应产生 gateway-logs.db 文件（内存模式）
+        let disk_file = r.join("config").join("gateway-logs.db");
+        let no_disk = !disk_file.exists();
+        let _ = std::fs::remove_dir_all(&tmp_root);
+
+        let all_ok = storage == gateway_logs::LogStorage::Memory
+            && init.is_ok()
+            && n == 3
+            && found_ok
+            && found_err
+            && summary_ok
+            && daily_ok
+            && pruned >= 1
+            && n_after == 3
+            && rollup_rows >= 1
+            && new_found
+            && no_disk;
+        serde_json::json!({
+            "ok": all_ok,
+            "storage": format!("{:?}", storage),
+            "db_path": db_path.to_string_lossy().to_string(),
+            "init_ok": init.is_ok(),
+            "rows_written": 4,
+            "rows_recent": n,
+            "found_ok_and_error": found_ok && found_err,
+            "summary_ok": summary_ok,
+            "daily_ok": daily_ok,
+            "rollup_pruned": pruned,
+            "rollup_daily_rows": rollup_rows,
+            "rows_after_prune": n_after,
+            "write_after_prune_ok": new_found,
+            "no_disk_file": no_disk,
+            "note": "内存库全链路：多行写入/明细/聚合/旧行跨连接可见/rollup裁剪/裁剪后再写/无落盘；进程退出即失"
+        })
+    } else if cmd == "check" {
+        crate::cli::check_hosts(&cfg, &only_hosts).await
+    } else if cmd == "models" {
+        crate::cli::models(&cfg).await
+    } else if cmd == "apply" {
+        crate::cli::apply_hosts(&cfg, false, &[], &only_hosts).await
+    } else if cmd == "doctor" {
+        crate::cli::doctor(&cfg).await
+    } else if cmd == "probe" {
+        crate::cli::probe(&cfg, &hosts_csv)
+    } else if cmd == "import-ccswitch" {
+        // 一次性导入 cc-switch 的 provider 资产 → gateway.yaml
+        // 用法：myapi import-ccswitch --db <cc-switch.db路径> [--config gateway.yaml路径]
+        let yaml_path = if cfg.is_empty() {
+            root().join("config").join("gateway.yaml")
+        } else {
+            PathBuf::from(&cfg)
+        };
+        if cc_db.is_empty() {
+            serde_json::json!({"ok": false, "error": "缺少 --db 参数（cc-switch 的 cc-switch.db 路径）"})
+        } else {
+            match crate::ccswitch_import::import_from_db(&cc_db) {
+                Ok(providers) => {
+                    let n = providers.len();
+                    match crate::ccswitch_import::merge_into_yaml(&yaml_path, &providers) {
+                        Ok(added) => serde_json::json!({"ok": true,
                                 "imported": n, "added": added, "skipped": n - added,
                                 "note": format!("已导入 {} 个 provider 到 {}（去重后新增 {} 个）", n, yaml_path.display(), added)}),
-                            Err(e) => serde_json::json!({"ok": false, "error": e}),
-                        }
+                        Err(e) => serde_json::json!({"ok": false, "error": e}),
                     }
-                    Err(e) => serde_json::json!({"ok": false, "error": e}),
                 }
+                Err(e) => serde_json::json!({"ok": false, "error": e}),
             }
         }
-        else if cmd == "sync" {
-            // 交互式 TUI 向导在 Rust 版由 web 面板承担；CLI sync 输出诊断+预览，执行用 apply
-            let doc = crate::cli::doctor(&cfg).await;
-            let chk = crate::cli::check(&cfg).await;
-            serde_json::json!({"ok": true,
+    } else if cmd == "sync" {
+        // 交互式 TUI 向导在 Rust 版由 web 面板承担；CLI sync 输出诊断+预览，执行用 apply
+        let doc = crate::cli::doctor(&cfg).await;
+        let chk = crate::cli::check(&cfg).await;
+        serde_json::json!({"ok": true,
                 "note": "Rust 版的交互式同步入口是 web 面板（无子命令启动）。CLI sync 给出诊断与预览，确认后请执行 apply。",
                 "doctor": doc, "preview": chk})
-        }
-        else { crate::cli::list(&cfg) };
+    } else {
+        crate::cli::list(&cfg)
+    };
     println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
     true
 }
@@ -243,7 +333,9 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
 /// 构建应用 Router（main 和集成测试共用；集成测试用 oneshot 真打端点）
 macro_rules! node_handler {
     ($name:ident, $f:expr) => {
-        async fn $name(Json(p): Json<Value>) -> axum::Json<Value> { axum::Json($f(&p).await) }
+        async fn $name(Json(p): Json<Value>) -> axum::Json<Value> {
+            axum::Json($f(&p).await)
+        }
     };
 }
 node_handler!(post_nodes_config, api::node_config);
@@ -358,10 +450,15 @@ pub fn build_router(state: S) -> Router {
 
 #[tokio::main]
 pub(crate) async fn main() {
-    if maybe_cli(&std::env::args().skip(1).collect::<Vec<_>>()).await { return; }
+    if maybe_cli(&std::env::args().skip(1).collect::<Vec<_>>()).await {
+        return;
+    }
     let state = S::new(root());
     // 日志存储形态提示（file=裸盘持久 / memory=内存重启即失）
-    eprintln!("[gateway-logs] 存储形态: {:?}", gateway_logs::LogStorage::from_env());
+    eprintln!(
+        "[gateway-logs] 存储形态: {:?}",
+        gateway_logs::LogStorage::from_env()
+    );
     // 网关请求日志表（幂等）
     if let Err(e) = gateway_logs::init_table(&state.root) {
         eprintln!("[gateway-logs] 建表失败: {}", e);
@@ -370,6 +467,17 @@ pub(crate) async fn main() {
     if let Err(e) = runtime_settings::init_table(&state.root) {
         eprintln!("[runtime-settings] 建表失败: {}", e);
     }
+    // 命名模型链运行时状态：设置持久化 root 并从磁盘播种（健康样本/轮换/评分/决策跨重启保留）
+    gateway::set_runtime_root(state.root.clone());
+    gateway::seed_rotation();
+    gateway::seed_scored_order();
+    gateway::seed_decisions();
+    gateway::seed_from_disk(&state.health).await;
+    // 主动模型质量探测（默认关闭，需在 model_routes 里 probe.enabled=true）
+    gateway::spawn_model_probe(
+        Arc::new(gateway::load_config(&state.root)),
+        state.health.clone(),
+    );
     // 启动时 rollup 一次（裁剪超期明细 → 日聚合，学 cc-switch rollup_and_prune）
     {
         // 混合方案：运行时参数 DB 优先（前端 Config 页可改），env 兜底
@@ -385,8 +493,14 @@ pub(crate) async fn main() {
     let app = build_router(state);
     let addr = format!("127.0.0.1:{}", api::gateway_cfg().panel_port);
     println!("myapi-rs → http://{addr}");
-    axum::serve(tokio::net::TcpListener::bind(&addr).await.expect("bind 失败"), app)
-        .await.expect("serve");
+    axum::serve(
+        tokio::net::TcpListener::bind(&addr)
+            .await
+            .expect("bind 失败"),
+        app,
+    )
+    .await
+    .expect("serve");
 }
 
 mod handlers;
