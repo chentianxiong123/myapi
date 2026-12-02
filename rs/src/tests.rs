@@ -21,3 +21,4 @@ mod circuit_keyword;
 mod thinking_caps;
 mod channel_probe;
 mod monitoring_api;
+mod repetition_retry;

@@ -20,6 +20,12 @@ mod responses_sse;
 pub(crate) use responses_sse::*;
 mod upstream_sse;
 pub(crate) use upstream_sse::*;
+mod sanitize;
+pub(crate) use sanitize::*;
+mod repetition;
+pub(crate) use repetition::*;
+mod reasoning_guard_tap;
+pub(crate) use reasoning_guard_tap::*;
 
 #[cfg(test)]
 mod tests;

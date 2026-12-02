@@ -20,3 +20,33 @@ gateway:
       port: 8317
     - host: 192.168.31.253
       port: 8317
+
+# ==================== 可选：输出护栏（默认全关，热生效）====================
+# 改完本文件下一个请求即用新配置，无需重启（load_config 每次请求读盘）。
+#
+# sanitize —— 工具身份整流：补全上游漏发的空 id/name、闭合截断的 arguments JSON。
+#   修不了时 on_unrepairable: reject → 整包失败（客户端可重试/切模型），绝不转发坏数据。
+#   sanitize:
+#     enabled: true
+#     repair_tool_identity: true     # 空 id → 用 responseId+index 合成；空 name → 从 arguments 推断
+#     repair_truncated_json: true    # 闭合被 max_tokens 截断的 JSON
+#     on_unrepairable: reject        # reject（默认）| passthrough
+#
+# repetition —— reasoning 循环看门狗：预读 reasoning 前缀，退化时整条丢弃并换模型重试。
+#   只检查 reasoning/thinking，不碰正文；默认全关。
+#   触发后绝不重试同一上游模型：auto 候选会自动跳过同模型通道；
+#   显式模型请配置 model_fallback.chains，否则没有备选模型时返回 502。
+#   action: terminate 丢弃并重试；flag 只记录（灰度观察误报率用）。
+#   repetition:
+#     enabled: true
+#     window: 512                     # 字符滑窗
+#     max_repeats: 6                  # 尾部周期至少重复次数
+#     min_unique_ratio: 0.28          # 多样性崩塌兜底
+#     probe_tokens: 512               # 预读 reasoning 字符数；0 = 不预读、直接透传
+#     action: terminate               # terminate（默认）| flag
+#
+# model_fallback —— 显式模型退化时的换模型目标（auto 模式不需要）：
+# model_fallback:
+#   enabled: true
+#   chains:
+#     your-explicit-model: [another-model]

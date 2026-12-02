@@ -35,6 +35,12 @@ pub struct GatewayConfig {
     /// 通道测试配置（默认模型 + 测试对话，用户可编辑）
     #[serde(default)]
     pub test: TestConfig,
+    /// 工具身份整流器（补全空 id/name、闭合截断 JSON）。默认全关。
+    #[serde(default)]
+    pub sanitize: SanitizeConfig,
+    /// 输出循环看门狗（流式重复检测）。默认关。
+    #[serde(default)]
+    pub repetition: RepetitionConfig,
 }
 
 impl GatewayConfig {

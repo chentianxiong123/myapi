@@ -78,7 +78,12 @@ pub async fn forward_generic(
         let mut last_err = String::new();
         let mut attempted: u32 = 0; // 已重试次数（退避指数用）
         let mut last_context_err: Option<String> = None;
+        // 退化模型只试一次：同模型换通道/重试会重新播种循环，必须换模型。
+        let mut degenerate_models: std::collections::HashSet<String> = std::collections::HashSet::new();
         for cand in &candidates {
+            if degenerate_models.contains(&cand.upstream_model) {
+                continue;
+            }
             let sel = SelectedChannel {
                 provider: cand.provider.clone(),
                 channel: cand.channel.clone(),
@@ -93,6 +98,9 @@ pub async fn forward_generic(
             match forward_one(root, &config, health, &sel, &requested_model, &payload, upstream_path, dkey.as_deref(), &policy, pin_key.as_deref(), app_type).await {
                 Ok(resp) => return resp,
                 Err(e) => {
+                    if let Some(model) = e.degenerate_model() {
+                        degenerate_models.insert(model.to_string());
+                    }
                     // context 不足：豁免 max_retries，继续试下一个（换更大窗口通道，全废才反馈）
                     if e.is_context() {
                         last_context_err = Some(e.message());
@@ -103,8 +111,12 @@ pub async fn forward_generic(
                         return error_response(e.status().unwrap_or(502), &e.message());
                     }
                     last_err = e.message();
+                    // 退化不占普通重试次数：必须继续寻找不同上游模型。
+                    if e.is_degenerate() {
+                        continue;
+                    }
                     // 可重试：退避（0.5×2→8s + jitter，尊重 retry-after）再 failover
-                    if attempted as usize + 1 < candidates.len() {
+                    if !e.is_degenerate() && attempted as usize + 1 < candidates.len() {
                         tokio::time::sleep(retry_delay(&policy, attempted, e.retry_after())).await;
                     }
                     attempted += 1;
@@ -114,6 +126,10 @@ pub async fn forward_generic(
         }
         if let Some(ctx) = last_context_err {
             return error_response(502, &format!("auto: 所有候选都装不下上下文（最后: {}）", ctx));
+        }
+        if !degenerate_models.is_empty() {
+            let skipped = degenerate_models.into_iter().collect::<Vec<_>>().join(", ");
+            return error_response(502, &format!("auto: 所有候选失败, 最后错误: {}；已拒绝同模型重试: {}", last_err, skipped));
         }
         return error_response(502, &format!("auto: 所有候选失败, 最后错误: {}", last_err));
     }
@@ -159,8 +175,13 @@ pub async fn forward_generic(
     let mut last_err = String::new();
     let mut attempted: u32 = 0; // 已重试次数（退避指数用）
     let mut last_context_err: Option<String> = None;
+    // 退化模型只试一次：同模型换通道/重试会重新播种循环，必须换模型。
+    let mut degenerate_models: std::collections::HashSet<String> = std::collections::HashSet::new();
     for cand in candidates.iter() {
         if (attempted as usize) >= max_retries.max(1) { break; } // 普通失败达上限；context 不足不占次数
+        if degenerate_models.contains(&cand.upstream_model) {
+            continue;
+        }
         // 限流：通道配了 rpm 且超限 → 跳过（防打爆上游）
         if let Some(rpm) = cand.channel.rpm {
             if is_rate_limited(rates, &cand.channel.id, rpm) { continue; }
@@ -188,6 +209,9 @@ pub async fn forward_generic(
                 return resp;
             }
             Err(e) => {
+                if let Some(model) = e.degenerate_model() {
+                    degenerate_models.insert(model.to_string());
+                }
                 // context 不足：豁免 max_retries，继续试下一个（换更大窗口通道，全废才反馈）
                 if e.is_context() {
                     last_context_err = Some(e.message());
@@ -198,6 +222,10 @@ pub async fn forward_generic(
                     return error_response(e.status().unwrap_or(502), &e.message());
                 }
                 last_err = e.message();
+                // reasoning 退化必须用不同模型重试，不受普通网络重试上限限制。
+                if e.is_degenerate() {
+                    continue;
+                }
                 // 可重试：退避（0.5×2→8s + jitter，尊重 retry-after）再 failover
                 if attempted as usize + 1 < max_retries.max(1) {
                     tokio::time::sleep(retry_delay(&policy, attempted, e.retry_after())).await;
@@ -215,6 +243,9 @@ pub async fn forward_generic(
                 if fb_candidates.is_empty() { continue; }
                 let fb_max = config.retry.max_retries.min(fb_candidates.len());
                 for cand in fb_candidates.iter().take(fb_max.max(1)) {
+                    if degenerate_models.contains(&cand.upstream_model) {
+                        continue;
+                    }
                     if let Some(rpm) = cand.channel.rpm {
                         if is_rate_limited(rates, &cand.channel.id, rpm) { continue; }
                     }
@@ -223,7 +254,13 @@ pub async fn forward_generic(
                     fb_payload["model"] = serde_json::Value::String(fb_model.clone());
                     match forward_one(root, &config, health, cand, fb_model, &fb_payload, upstream_path, dkey.as_deref(), &policy, pin_key.as_deref(), app_type).await {
                         Ok(resp) => return resp,
-                        Err(e) => { if !e.is_retryable() { return error_response(e.status().unwrap_or(502), &e.message()); } continue; }
+                        Err(e) => {
+                            if let Some(model) = e.degenerate_model() {
+                                degenerate_models.insert(model.to_string());
+                            }
+                            if !e.is_retryable() { return error_response(e.status().unwrap_or(502), &e.message()); }
+                            continue;
+                        }
                     }
                 }
             }
@@ -232,6 +269,10 @@ pub async fn forward_generic(
     // context 不足优先反馈（客户端无感，除非全候选窗口都不够）
     if let Some(ctx) = last_context_err {
         return error_response(502, &format!("所有候选都装不下上下文（最后: {}）", ctx));
+    }
+    if !degenerate_models.is_empty() {
+        let skipped = degenerate_models.into_iter().collect::<Vec<_>>().join(", ");
+        return error_response(502, &format!("所有通道失败（试了 {} 条）: {}；已拒绝同模型重试: {}（请配置 model_fallback 或使用 auto）", max_retries.max(1), last_err, skipped));
     }
     error_response(502, &format!("所有通道失败（试了 {} 条）: {}", max_retries.max(1), last_err))
 }
@@ -427,6 +468,57 @@ pub(crate) async fn forward_one(
                 usage_tx: Some(usage_tx),
             })
         };
+        // 可选：工具身份整流（默认关；修不了且 reject 时流以 error 事件结束）
+        let tap: std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>> =
+            if config.sanitize.active() {
+                Box::pin(SanitizeTap {
+                    inner: tap,
+                    cfg: config.sanitize.clone(),
+                    buf: Vec::new(),
+                    response_id: String::new(),
+                    failed: false,
+                })
+            } else {
+                tap
+            };
+        // 可选：思维链退化预读裁决（默认关）。
+        // 退化 → forward_one 返回 Err(Retryable) → 外层 failover 换通道/换模型重试。
+        // 关键：预读阶段一个字节都不发客户端，退化时客户端完全无感。
+        let tap: std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>> =
+            if config.repetition.active() && config.repetition.probe_tokens > 0 {
+                let probe = crate::gateway::forward::probe::probe_reasoning(tap, &config.repetition).await;
+                match probe.verdict {
+                    crate::protocol_stream::ProbeVerdict::Degenerate { reason, chars } => {
+                        // 丢弃整个响应 → 触发 failover；外层记录退化模型并跳过它的所有通道。
+                        let msg = format!("思维链退化（{}，{} 字符）", reason, chars);
+                        eprintln!("[myapi] {} → 触发换模型重试", msg);
+                        crate::gateway_logs::log_request(root.to_path_buf(), crate::gateway_logs::LogEntry {
+                            model: selected.upstream_model.clone(),
+                            provider: selected.provider.name.clone(),
+                            channel: selected.channel.name.clone(),
+                            status: 502,
+                            latency_ms: start.elapsed().as_millis() as u64,
+                            ttft_ms: ttft,
+                            input_tokens: None, output_tokens: None,
+                            cache_read_tokens: None, cache_creation_tokens: None,
+                            downstream_key: dkey.map(|s| s.to_string()),
+                            error: Some(msg.clone()),
+                        }).await;
+                        return Err(ForwardError::Degenerate {
+                            upstream_model: selected.upstream_model.clone(),
+                            reason,
+                            chars,
+                        });
+                    }
+                    crate::protocol_stream::ProbeVerdict::Pass => {
+                        let prefix = probe.prefix;
+                        let rest = probe.rest;
+                        Box::pin(crate::gateway::forward::probe::PrefixedStream { prefix: Some(prefix), rest })
+                    }
+                }
+            } else {
+                tap
+            };
         // 流式 model 回显档位名（对齐非流式）：档位请求时把 SSE data chunk 的 model 字段改成客户端配的档位名
         let tap: std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>> =
             if requested_model == "pro" || requested_model == "flash" || requested_model == "auto" {
@@ -548,6 +640,7 @@ pub(crate) async fn forward_one(
 mod retry;
 mod stream;
 mod endpoints;
+mod probe;
 pub(crate) use retry::*;
 pub(crate) use stream::*;
 pub(crate) use endpoints::*;

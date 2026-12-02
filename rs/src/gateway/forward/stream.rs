@@ -10,11 +10,24 @@ pub(crate) enum ForwardError {
     Fatal { status: Option<u16>, msg: String },
     /// 上下文不足（context_length_exceeded）：模型窗口装不下请求。可换更大窗口通道重试，豁免 max_retries。
     Context { status: Option<u16>, msg: String },
+    /// reasoning 退化：整个响应尚未发给客户端，可无感重试，但**必须换模型**。
+    Degenerate { upstream_model: String, reason: String, chars: usize },
 }
 
 impl ForwardError {
     pub(crate) fn is_retryable(&self) -> bool {
-        matches!(self, ForwardError::Retryable { .. })
+        matches!(self, ForwardError::Retryable { .. } | ForwardError::Degenerate { .. })
+    }
+
+    pub(crate) fn is_degenerate(&self) -> bool {
+        matches!(self, ForwardError::Degenerate { .. })
+    }
+
+    pub(crate) fn degenerate_model(&self) -> Option<&str> {
+        match self {
+            ForwardError::Degenerate { upstream_model, .. } => Some(upstream_model),
+            _ => None,
+        }
     }
     pub(crate) fn is_context(&self) -> bool {
         matches!(self, ForwardError::Context { .. })
@@ -22,6 +35,7 @@ impl ForwardError {
     pub(crate) fn status(&self) -> Option<u16> {
         match self {
             ForwardError::Retryable { status, .. } | ForwardError::Fatal { status, .. } | ForwardError::Context { status, .. } => *status,
+            ForwardError::Degenerate { .. } => Some(502),
         }
     }
     pub(crate) fn retry_after(&self) -> Option<std::time::Duration> {
@@ -33,6 +47,7 @@ impl ForwardError {
     pub(crate) fn message(&self) -> String {
         match self {
             ForwardError::Retryable { msg, .. } | ForwardError::Fatal { msg, .. } | ForwardError::Context { msg, .. } => msg.clone(),
+            ForwardError::Degenerate { reason, chars, .. } => format!("思维链退化（{reason}，{chars} 字符）"),
         }
     }
 }
@@ -88,6 +103,101 @@ pub(crate) struct SseUsageTap {
     pub(crate) buf: Vec<u8>,
     pub(crate) usage: (Option<i64>, Option<i64>, Option<i64>, Option<i64>),
     pub(crate) usage_tx: Option<tokio::sync::oneshot::Sender<(Option<i64>, Option<i64>, Option<i64>, Option<i64>)>>,
+}
+
+/// 工具身份整流 Tap：逐 SSE data 行补全空 id/name、闭合截断 JSON。
+///
+/// 只在 `SanitizeConfig::active()` 时挂链（默认全关，零开销）。
+/// 修不了且 `on_unrepairable: reject` 时，以 SSE error 事件结束并丢弃后续字节。
+pub(crate) struct SanitizeTap {
+    pub(crate) inner: std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>>,
+    pub(crate) cfg: crate::gateway::SanitizeConfig,
+    pub(crate) buf: Vec<u8>,
+    pub(crate) response_id: String,
+    pub(crate) failed: bool,
+}
+
+impl SanitizeTap {
+    /// 处理一条完整 SSE 行。按字节缓冲，避免 UTF-8 多字节字符跨 chunk 被 lossy 转换破坏。
+    fn process_line(&mut self, line: Vec<u8>) -> bytes::Bytes {
+        let line_str = String::from_utf8_lossy(&line);
+        let trimmed = line_str.trim();
+        let Some(body) = trimmed.strip_prefix("data:") else {
+            return bytes::Bytes::from(line);
+        };
+        match crate::protocol_stream::sanitize_data_with_id(body, &self.cfg, &mut self.response_id) {
+            crate::protocol_stream::SanitizeOutcome::Pass => bytes::Bytes::from(line),
+            crate::protocol_stream::SanitizeOutcome::Repaired(out) => bytes::Bytes::from(out),
+            crate::protocol_stream::SanitizeOutcome::Reject(msg) => {
+                self.failed = true;
+                bytes::Bytes::from(format!(
+                    "event: error\ndata: {}\n\n",
+                    serde_json::json!({"error": {"message": msg, "type": "upstream_malformed"}})
+                ))
+            }
+        }
+    }
+}
+
+impl futures_core::Stream for SanitizeTap {
+    type Item = Result<bytes::Bytes, std::io::Error>;
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let this = &mut *self;
+        if this.failed {
+            return std::task::Poll::Ready(None);
+        }
+        loop {
+            // 先吐出已缓冲的完整行
+            if let Some(pos) = this.buf.iter().position(|&b| b == b'\n') {
+                let line: Vec<u8> = this.buf.drain(..=pos).collect();
+                return std::task::Poll::Ready(Some(Ok(this.process_line(line))));
+            }
+            match this.inner.as_mut().poll_next(cx) {
+                std::task::Poll::Ready(Some(Ok(chunk))) => {
+                    this.buf.extend_from_slice(&chunk);
+                }
+                std::task::Poll::Ready(Some(Err(e))) => {
+                    return std::task::Poll::Ready(Some(Err(std::io::Error::other(e.to_string()))));
+                }
+                std::task::Poll::Ready(None) => {
+                    if !this.buf.is_empty() {
+                        let rest = std::mem::take(&mut this.buf);
+                        return std::task::Poll::Ready(Some(Ok(this.process_line(rest))));
+                    }
+                    return std::task::Poll::Ready(None);
+                }
+                std::task::Poll::Pending => return std::task::Poll::Pending,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::StreamExt;
+
+    #[tokio::test]
+    async fn sanitize_tap_preserves_utf8_split_across_chunks() {
+        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n".as_bytes().to_vec();
+        let split = sse.windows(3).position(|w| w == "你".as_bytes()).unwrap() + 1;
+        let chunks: Vec<Result<bytes::Bytes, std::io::Error>> = vec![
+            Ok(bytes::Bytes::from(sse[..split].to_vec())),
+            Ok(bytes::Bytes::from(sse[split..].to_vec())),
+        ];
+        let tap = SanitizeTap {
+            inner: Box::pin(futures_util::stream::iter(chunks)),
+            cfg: crate::gateway::SanitizeConfig::default(),
+            buf: Vec::new(),
+            response_id: String::new(),
+            failed: false,
+        };
+        let got: Vec<u8> = tap.collect::<Vec<_>>().await.into_iter().flat_map(|r| r.unwrap()).collect();
+        assert_eq!(got, sse, "UTF-8 字符跨 chunk 不能被破坏");
+    }
 }
 
 impl futures_core::Stream for SseUsageTap {
