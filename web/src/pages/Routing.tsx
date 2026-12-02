@@ -69,7 +69,7 @@ export default function Routing() {
       const r = data?.routing
       // 后端可能返回 [] / null / 缺字段的残缺对象；只有结构完整才采纳，否则用默认值并诚实标注
       const valid = r && !Array.isArray(r) && typeof r === 'object'
-        && r.auto_mode && r.sticky && r.circuit_breaker && r.timeout
+        && r.sticky && r.circuit_breaker && r.timeout
       setConfig(valid ? { ...DEFAULT_ROUTING_CONFIG, ...r } : DEFAULT_ROUTING_CONFIG)
       setUsingDefault(!valid)
     } catch {
@@ -167,14 +167,6 @@ export default function Routing() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 rounded-lg border border-violet-300 bg-violet-50 px-3 py-1.5 text-sm dark:border-violet-700 dark:bg-violet-900/20">
-            <input
-              type="checkbox" checked={config.auto_mode.enabled}
-              onChange={e => updateNested('auto_mode', 'enabled', e.target.checked)}
-              className="h-4 w-4"
-            />
-            <Zap className="h-4 w-4 text-violet-500" />Auto 自动路由
-          </label>
           <button onClick={reset} className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">
             <RotateCcw className="h-4 w-4" />恢复默认
           </button>
@@ -495,18 +487,6 @@ export default function Routing() {
                   </div>
                 </div>
               </div>
-            </div>
-
-            {/* Auto capability 匹配 */}
-            <div className="border-t border-gray-100 pt-3 dark:border-gray-800">
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox" checked={config.auto_mode.capability_match}
-                  onChange={e => updateNested('auto_mode', 'capability_match', e.target.checked)}
-                  className="h-4 w-4"
-                />
-                Auto capability 匹配（vision/pdf 硬能力必须满足，搜索软能力可降级）
-              </label>
             </div>
           </div>
         )}

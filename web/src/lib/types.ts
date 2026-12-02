@@ -31,8 +31,6 @@ export interface ChannelModel {
   capabilities?: string[]
   // 模型级上下文窗口（token）：上下文错误反馈时跳过装不下的（配置时填，运行时零成本）
   context_window?: number
-  // 档位标注（对标 Gemini pro/flash）：pro=质量型、flash=速度型；空=auto 专属
-  class?: 'pro' | 'flash'
 }
 
 // 通道级重试覆盖（学 LiteLLM RetryPolicy；空=继承全局 retry）
@@ -412,10 +410,6 @@ export interface RoutingConfig {
     non_streaming: number              // 非流式超时（秒）
   }
   when_all_unhealthy: WhenAllUnhealthy
-  auto_mode: {
-    enabled: boolean                   // 全自动 Auto 路由（未来）
-    capability_match: boolean          // capability 匹配（硬约束：带图/带思考必满足，不可关闭；字段保留兼容）
-  }
 }
 
 export const ROUTING_STRATEGIES: Array<{ id: RoutingStrategy; label: string }> = [
@@ -449,5 +443,4 @@ export const DEFAULT_ROUTING_CONFIG: RoutingConfig = {
   },
   timeout: { streaming_first_byte: 30, streaming_idle: 60, non_streaming: 120 },
   when_all_unhealthy: 'keep-all',
-  auto_mode: { enabled: true, capability_match: true },
 }
