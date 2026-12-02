@@ -57,7 +57,7 @@ fn write_config(root: &std::path::Path, base_url: &str, channels: Value, extra: 
 async fn post_stream(state: &S, model: &str) -> (StatusCode, String) {
     let payload = json!({"model": model, "stream": true, "messages": [{"role": "user", "content": "hi"}]});
     let resp = gateway::forward_chat(
-        &state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache,
+        &state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None,
     ).await;
     let status = resp.status();
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
