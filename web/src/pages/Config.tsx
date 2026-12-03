@@ -98,7 +98,7 @@ export default function Config() {
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-sm font-semibold">Provider 管理</h3>
-          <button onClick={addProvider} className="flex items-center gap-1 rounded-lg bg-teal-blue px-3 py-1.5 text-xs text-white hover:bg-teal-blue">
+          <button onClick={addProvider} className="flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1.5 text-xs text-white hover:bg-teal-700">
             <Plus className="h-3 w-3" />添加
           </button>
         </div>
@@ -198,7 +198,7 @@ export default function Config() {
         <button
           onClick={saveConfig}
           disabled={busy}
-          className="flex items-center gap-1.5 rounded-lg bg-teal-blue px-4 py-2 text-sm text-white hover:bg-teal-blue disabled:opacity-50"
+          className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-sm text-white hover:bg-teal-700 disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
           保存配置
@@ -255,7 +255,7 @@ function RuntimeSettings() {
     <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
       <div className="mb-1 flex items-center gap-2">
         <h3 className="text-sm font-semibold">运行时参数</h3>
-        <span className="rounded bg-teal-blue px-1.5 py-0.5 text-[10px] text-teal-blue dark:bg-teal-blue/30 dark:text-teal-blue">DB</span>
+        <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] text-teal-700 dark:bg-teal-900/30 dark:text-teal-300">DB</span>
       </div>
       <p className="mb-4 text-xs text-gray-400">存于 runtime.db，与 gateway.yaml 分离；改完重启网关生效。留空=用默认值。</p>
       <div className="space-y-3">

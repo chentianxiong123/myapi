@@ -109,7 +109,7 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
             {log.error ? (
               <span className="rounded bg-red-100 px-1 text-[9px] text-red-600 dark:bg-red-900/30">错误</span>
             ) : (
-              <span className="rounded bg-teal-blue px-1 text-[9px] text-teal-blue dark:bg-teal-blue/30">消耗</span>
+              <span className="rounded bg-teal-100 px-1 text-[9px] text-teal-600 dark:bg-teal-900/30">消耗</span>
             )}
           </div>
         </div>
@@ -137,13 +137,13 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
     case 'provider':
       // 后端只返回 provider 字符串，没有 channel 编号；缺失时显示 —，不编造 #8
       return (
-        <div className="font-mono text-xs text-purple-600">{log.provider || '—'}</div>
+        <div className="font-mono text-xs text-gray-600">{log.provider || '—'}</div>
       )
     case 'model':
       return (
         <div>
           <div className="flex items-center gap-1.5">
-            <Layers className="h-3.5 w-3.5 text-teal-blue" />
+            <Layers className="h-3.5 w-3.5 text-teal-500" />
             <span className="font-mono text-xs">{log.model}</span>
           </div>
           {log.request_model && log.request_model !== log.model && (
@@ -165,8 +165,8 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
         <div>
           {log.is_stream ? (
             <div className="flex items-center gap-1">
-              <Zap className="h-3 w-3 text-teal-blue" />
-              <span className="rounded bg-teal-blue px-1 text-[9px] text-teal-blue dark:bg-teal-blue/30">流</span>
+              <Zap className="h-3 w-3 text-teal-500" />
+              <span className="rounded bg-teal-100 px-1 text-[9px] text-teal-600 dark:bg-teal-900/30">流</span>
             </div>
           ) : (
             <span className="rounded bg-gray-100 px-1 text-[9px] text-gray-500 dark:bg-gray-700">—</span>
@@ -192,7 +192,7 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
     case 'hit_rate':
       return <span className="font-mono text-xs">{log.cache_hit_rate.toFixed(1)}%</span>
     case 'speed':
-      return <span className="font-mono text-xs text-teal-blue">{log.output_speed_tps.toFixed(0)} t/s</span>
+      return <span className="font-mono text-xs text-teal-500">{log.output_speed_tps.toFixed(0)} t/s</span>
     case 'ttft':
       return (
         <div className={`font-mono text-xs ${elapsedColor(log.ttft_ms)}`}>

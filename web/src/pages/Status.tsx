@@ -129,7 +129,7 @@ export default function Status() {
       {/* 上游健康（手动探测，不自动打真实上游） */}
       <Card title="上游通道健康" icon={Server}
         action={<button onClick={probeUpstream} disabled={probing}
-          className="flex items-center gap-1 rounded-lg bg-teal-blue px-3 py-1.5 text-xs text-white hover:bg-teal-blue disabled:opacity-50">
+          className="flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1.5 text-xs text-white hover:bg-teal-700 disabled:opacity-50">
           {probing ? <Loader2 className="h-3 w-3 animate-spin" /> : <HeartPulse className="h-3 w-3" />}
           手动探测
         </button>}>
@@ -174,7 +174,7 @@ export default function Status() {
                 <div key={b.bucket} className="flex items-center gap-2 text-xs">
                   <span className="w-12 font-mono">{b.bucket}</span>
                   <div className="h-2 flex-1 rounded bg-gray-100 dark:bg-gray-700">
-                    <div className="h-2 rounded bg-teal-blue"
+                    <div className="h-2 rounded bg-teal-500"
                       style={{ width: `${Math.min(100, b.count / Math.max(1, Math.max(...errors.buckets.map(x => x.count))) * 100)}%` }} />
                   </div>
                   <span className="w-12 text-right">{b.count}</span>
@@ -201,7 +201,7 @@ export default function Status() {
               <div className="flex h-24 items-end gap-1">
                 {latency.buckets.map(b => (
                   <div key={b.label} className="flex flex-1 flex-col items-center gap-1">
-                    <div className="w-full rounded-t bg-teal-blue" style={{
+                    <div className="w-full rounded-t bg-teal-500" style={{
                       height: `${Math.max(2, b.count / Math.max(1, Math.max(...latency.buckets.map(x => x.count))) * 80)}px`,
                     }} title={`${b.count}`} />
                     <span className="text-[9px] text-gray-400">{b.label}</span>

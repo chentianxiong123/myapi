@@ -67,7 +67,7 @@ export default function Mcp() {
           <h2 className="text-lg font-semibold">MCP 接口</h2>
           <p className="text-sm text-gray-500">搜索/识图作为 MCP 工具暴露给 agent（学 9router mcp_tools）</p>
         </div>
-        <button onClick={saveAll} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-teal-blue px-3 py-1.5 text-sm text-white hover:bg-teal-blue disabled:opacity-50">
+        <button onClick={saveAll} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-sm text-white hover:bg-teal-700 disabled:opacity-50">
           <Save className="h-4 w-4" />保存
         </button>
       </div>
@@ -75,7 +75,7 @@ export default function Mcp() {
       {/* 概览 */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: 'MCP 工具', value: `${tools.filter(t => t.enabled).length}/${tools.length}`, sub: '启用', icon: Plug, color: 'text-teal-blue' },
+          { label: 'MCP 工具', value: `${tools.filter(t => t.enabled).length}/${tools.length}`, sub: '启用', icon: Plug, color: 'text-teal-600' },
           { label: '搜索', value: tools.find(t => t.tool === 'search')?.enabled ? '开' : '关', sub: 'webSearch', icon: Search, color: 'text-teal-600' },
           { label: '识图', value: tools.find(t => t.tool === 'vision')?.enabled ? '开' : '关', sub: 'vision', icon: Eye, color: 'text-violet-600' },
           { label: 'MCP Server', value: `${servers.filter(s => s.enabled).length}`, sub: '启动', icon: Server, color: 'text-orange-600' },
@@ -133,7 +133,7 @@ export default function Mcp() {
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><Server className="h-4 w-4" />MCP Server（agent 的 mcpServers 配置）</h3>
-          <button onClick={addServer} className="flex items-center gap-1 text-xs text-teal-blue hover:text-teal-blue"><Plus className="h-3 w-3" />添加 Server</button>
+          <button onClick={addServer} className="flex items-center gap-1 text-xs text-teal-600 hover:text-teal-700"><Plus className="h-3 w-3" />添加 Server</button>
         </div>
         <div className="space-y-2">
           {servers.length === 0 && <p className="text-xs text-gray-400">暂无 MCP Server 配置（数据来自 /api/mcp）</p>}

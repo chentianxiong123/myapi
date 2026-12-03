@@ -34,7 +34,7 @@ export default function StatsHero({ stats, loading }: Props) {
       value: stats.total_requests.toLocaleString(),
       sub: `成功 ${formatPercent(stats.success_rate)}`,
       icon: Activity,
-      color: 'text-teal-blue bg-teal-blue dark:bg-teal-blue/20',
+      color: 'text-teal-600 bg-teal-50 dark:bg-teal-900/20',
     },
     {
       label: '总 Tokens',

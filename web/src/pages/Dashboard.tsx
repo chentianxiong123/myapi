@@ -72,7 +72,7 @@ export default function Dashboard() {
       <div className="flex gap-1 rounded-lg bg-gray-100 p-1 dark:bg-gray-700">
         {tabs.map(t => (
           <button key={t.id} onClick={() => setTab(t.id)}
-            className={`rounded-md px-4 py-1.5 text-sm ${tab === t.id ? 'bg-white font-semibold text-teal-blue shadow dark:bg-gray-800' : 'text-gray-500 hover:text-gray-900 dark:hover:text-gray-100'}`}>
+            className={`rounded-md px-4 py-1.5 text-sm ${tab === t.id ? 'bg-white font-semibold text-teal-600 shadow dark:bg-gray-800' : 'text-gray-500 hover:text-gray-900 dark:hover:text-gray-100'}`}>
             {t.label}
           </button>
         ))}

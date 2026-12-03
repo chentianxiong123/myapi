@@ -170,7 +170,7 @@ export default function Routing() {
           <button onClick={reset} className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">
             <RotateCcw className="h-4 w-4" />恢复默认
           </button>
-          <button onClick={save} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-teal-blue px-3 py-1.5 text-sm text-white hover:bg-teal-blue disabled:opacity-50">
+          <button onClick={save} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-sm text-white hover:bg-teal-700 disabled:opacity-50">
             <Save className="h-4 w-4" />保存
           </button>
         </div>
