@@ -301,9 +301,6 @@ describe('Logs 页（通用日志）', () => {
     expect(screen.getByText('-')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^列 / }))
-    fireEvent.click(screen.getByRole('button', { name: '命中率' }))
-    expect(screen.getAllByText('0.0%').length).toBeGreaterThan(0)
-
     fireEvent.click(screen.getByRole('button', { name: '使用者' }))
     expect(screen.getByText('未知')).toBeInTheDocument()
     expect(screen.queryByText('主密钥')).not.toBeInTheDocument()

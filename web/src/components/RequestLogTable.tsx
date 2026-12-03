@@ -84,10 +84,8 @@ const COLUMN_LABELS: Record<RequestLogColumnId, string> = {
   key_name: '使用者',
   provider: 'Provider',
   model: '模型',
-  request_model: '请求模型',
+  request_model: '请求链',
   tokens: '用量',
-  cache_write: '缓存写入',
-  hit_rate: '命中率',
   speed: '速度',
   ttft: '首字',
   duration: '总耗时',
@@ -147,7 +145,6 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
       const inputTokens = log.fresh_input_tokens || 0
       const outputTokens = log.output_tokens || 0
       const cacheReadTokens = log.cache_read_tokens || 0
-      const cacheWriteTokens = log.cache_creation_tokens || 0
       if (inputTokens === 0 && outputTokens === 0) {
         return <span className="font-mono text-xs text-gray-500">-</span>
       }
@@ -156,14 +153,9 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
           <span className="font-medium tabular-nums">
             {inputTokens.toLocaleString()} / {outputTokens.toLocaleString()}
           </span>
-          {(cacheReadTokens > 0 || cacheWriteTokens > 0) && (
+          {cacheReadTokens > 0 && (
             <div className="flex items-center gap-1 text-[11px]">
-              {cacheReadTokens > 0 && (
-                <span className="text-indigo-600">Cache↓ {cacheReadTokens.toLocaleString()}</span>
-              )}
-              {cacheWriteTokens > 0 && (
-                <span className="text-indigo-400">↑ {cacheWriteTokens.toLocaleString()}</span>
-              )}
+              <span className="text-indigo-600">Cache↓ {cacheReadTokens.toLocaleString()}</span>
             </div>
           )}
         </div>
@@ -174,10 +166,6 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
           {log.request_model || '—'}
         </span>
       )
-    case 'cache_write':
-      return <span className="font-mono text-xs text-gray-900 dark:text-white">{formatTokens(log.cache_creation_tokens)}</span>
-    case 'hit_rate':
-      return <span className="font-mono text-xs">{log.cache_hit_rate.toFixed(1)}%</span>
     case 'speed':
       return <span className="font-mono text-xs text-green-600">{log.output_speed_tps.toFixed(0)} t/s</span>
     case 'ttft':
@@ -189,7 +177,7 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
     case 'duration':
       return (
         <div className={`font-mono text-xs ${elapsedColor(log.latency_ms)}`}>
-          {log.duration_s.toFixed(1)}s{log.is_stream && <span className="ml-1 rounded bg-gray-100 px-1 text-[9px] text-gray-900 dark:text-white dark:bg-gray-800/30">Stream</span>}
+          {log.duration_s.toFixed(1)}s
         </div>
       )
     case 'status_code':
