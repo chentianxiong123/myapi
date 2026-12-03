@@ -119,7 +119,7 @@ describe('Dashboard 页（仪表盘）', () => {
     expect(screen.queryByText('900')).not.toBeInTheDocument()
   })
 
-  it('切到“模型统计”标签：渲染模型表（请求数/输入/缓存命中率）并可切回', async () => {
+  it('切到“模型统计”标签：渲染模型表（请求数/输入/输出）并可切回', async () => {
     stubFetch()
     render(<Dashboard />)
     await screen.findByText('1,234')
@@ -128,7 +128,6 @@ describe('Dashboard 页（仪表盘）', () => {
     expect(await screen.findByText('输入')).toBeInTheDocument()
     expect(screen.getAllByText('deepseek').length).toBeGreaterThan(0)
     expect(screen.getByText('10,000')).toBeInTheDocument()
-    expect(screen.getByText('30.0%')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Provider 统计' }))
     expect(screen.getByText('Provider 状态')).toBeInTheDocument()

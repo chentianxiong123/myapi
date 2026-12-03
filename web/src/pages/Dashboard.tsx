@@ -87,19 +87,17 @@ export default function Dashboard() {
               <th className="pb-2 font-medium text-gray-500">请求数</th>
               <th className="pb-2 font-medium text-gray-500">输入</th>
               <th className="pb-2 font-medium text-gray-500">输出</th>
-              <th className="pb-2 font-medium text-gray-500">缓存命中率</th>
             </tr></thead>
             <tbody>
               {providers.flatMap(p => p.name ? [{
                 model: p.name, count: p.total_requests, input: p.total_input_tokens,
-                output: p.total_output_tokens, cache_hit: p.cache_hit_rate,
+                output: p.total_output_tokens,
               }] : []).map((m, i) => (
                 <tr key={i} className="border-b border-gray-100 dark:border-gray-800">
                   <td className="py-2 font-mono text-xs">{m.model}</td>
                   <td className="py-2">{m.count}</td>
                   <td className="py-2 font-mono text-xs">{m.input.toLocaleString()}</td>
                   <td className="py-2 font-mono text-xs">{m.output.toLocaleString()}</td>
-                  <td className="py-2 font-mono text-xs">{m.cache_hit.toFixed(1)}%</td>
                 </tr>
               ))}
             </tbody>
