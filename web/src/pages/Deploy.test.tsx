@@ -272,7 +272,7 @@ describe('Deploy（部署页）', () => {
     fireEvent.change(nums[0], { target: { value: '9999' } })
     expect(nums[0]).toHaveValue(9999)
     fireEvent.change(nums[0], { target: { value: '0' } })
-    expect(nums[0]).toHaveValue(8380)
+    expect(nums[0]).toHaveValue(18345)
     fireEvent.change(nums[1], { target: { value: '60' } })
     expect(nums[1]).toHaveValue(60)
     fireEvent.change(nums[1], { target: { value: '0' } })

@@ -8,7 +8,7 @@ export const REQUEST_LOG_COLUMNS = [
   { id: 'key_name', label: '使用者', defaultVisible: false },
   { id: 'provider', label: 'Provider', defaultVisible: true },
   { id: 'model', label: '模型', defaultVisible: true },
-  { id: 'request_model', label: '请求档位', defaultVisible: false },
+  { id: 'request_model', label: '请求模型', defaultVisible: false },
   { id: 'stream', label: '流', defaultVisible: true },
   { id: 'input', label: '输入', defaultVisible: true },
   { id: 'output', label: '输出', defaultVisible: true },

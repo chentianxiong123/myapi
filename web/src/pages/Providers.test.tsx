@@ -318,7 +318,7 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
     expect(screen.getByText('1 密钥 · 1 通道 · 1 模型')).toBeInTheDocument()
   })
 
-  it('模型映射：改名/别名/协议/类型/能力/上下文/档位 + 添加/删除模型', async () => {
+  it('模型映射：改名/别名/协议/类型/能力/上下文 + 添加/删除模型', async () => {
     await renderExpanded()
     fireEvent.change(screen.getByPlaceholderText('real-model-name'), {
       target: { value: 'new-model-name' },
@@ -332,7 +332,6 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
     fireEvent.click(visionCap)
     expect(visionCap).toBeChecked()
     fireEvent.change(screen.getByPlaceholderText('（token）'), { target: { value: '128000' } })
-    fireEvent.change(selectWithOption('auto（默认）'), { target: { value: 'pro' } })
     expect(screen.getByDisplayValue('new-model-name')).toBeInTheDocument()
     expect(screen.getByDisplayValue('public-alias')).toBeInTheDocument()
     expect(screen.getByDisplayValue('128000')).toBeInTheDocument()

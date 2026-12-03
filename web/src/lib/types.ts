@@ -139,7 +139,7 @@ export interface RequestLog {
   timestamp: string
   // 请求信息
   model: string
-  request_model?: string                // 客户端请求的档位名（auto/pro/flash）；实际路由后 model 才是真实上游模型
+  request_model?: string                // 客户端请求的模型名（命名链名/上游名）；实际路由后 model 才是真实上游模型
   provider: string
   app_type: string                     // pi/opencode/claude/codex/...
   key_name: string                      // 用的哪个 key（主密钥/好友名，区分使用者，入库字段）

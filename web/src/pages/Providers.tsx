@@ -625,7 +625,6 @@ export default function Providers() {
                                   <th className="pb-1 font-medium text-gray-500">类型</th>
                                   <th className="pb-1 font-medium text-gray-500">能力</th>
                                   <th className="pb-1 font-medium text-gray-500">上下文窗口</th>
-                                  <th className="pb-1 font-medium text-gray-500">档位</th>
                                   <th className="pb-1 w-8"></th>
                                 </tr>
                               </thead>
