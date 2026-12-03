@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Activity, AlertTriangle, Clock, Gauge, Layers, PauseCircle, ShieldCheck } from 'lucide-react'
+import { Fragment, useEffect, useState } from 'react'
+import { Activity, AlertTriangle, ChevronDown, Gauge, Layers, PauseCircle, ShieldCheck } from 'lucide-react'
 import type { ExposedModel, ModelRoute, ModelKind } from '@/lib/types'
 
 // 模型健康度台（只读，被动统计真实请求，学 LiteLLM cooldown：非主动探测）
@@ -60,6 +60,7 @@ const KIND_LABEL: Record<ModelKind, string> = {
 export default function Models() {
   const [models, setModels] = useState<ModelWithHealth[]>([])
   const [loading, setLoading] = useState(true)
+  const [expanded, setExpanded] = useState<string | null>(null)
 
   useEffect(() => { loadModels() }, [])
 
@@ -119,86 +120,98 @@ export default function Models() {
         ))}
       </div>
 
-      {/* 模型卡片（只读） */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {models.map((m) => {
-          const agg = modelHealth(m)
-          const noData = agg.status === 'no-data'
-          const statusColor = noData ? 'bg-gray-400' : agg.status === 'healthy' ? 'bg-green-500' : agg.status === 'degraded' ? 'bg-amber-500' : 'bg-red-500'
-          const statusText = noData ? '无数据' : agg.status === 'healthy' ? '健康' : agg.status === 'degraded' ? '降级' : '异常'
-          return (
-            <div key={m.id} className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
-              {/* 模型头：alias + 类型 + 整体健康 */}
-              <div className="mb-3 flex items-center gap-2">
-                <Layers className="h-4 w-4 text-gray-900 dark:text-white" />
-                <span className="font-mono font-semibold">{m.alias}</span>
-                <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-700">{KIND_LABEL[m.kind || 'chat']}</span>
-                <span className="ml-auto flex items-center gap-1 text-xs">
-                  <span className={`h-2 w-2 rounded-full ${statusColor}`} />
-                  <span className="text-gray-500">{statusText}</span>
-                </span>
-              </div>
-
-              {/* 聚合指标 */}
-              <div className="mb-3 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-lg bg-gray-50 p-2 dark:bg-gray-700/50">
-                  <div className="text-xs text-gray-400">成功率</div>
-                  <div className="font-mono text-sm font-semibold">{noData ? '—' : `${agg.successRate.toFixed(1)}%`}</div>
-                </div>
-                <div className="rounded-lg bg-gray-50 p-2 dark:bg-gray-700/50">
-                  <div className="flex items-center justify-center gap-0.5 text-xs text-gray-400"><Clock className="h-3 w-3" />首字</div>
-                  <div className="font-mono text-sm font-semibold">{noData ? '—' : `${Math.round(agg.avgTtft)}ms`}</div>
-                </div>
-                <div className="rounded-lg bg-gray-50 p-2 dark:bg-gray-700/50">
-                  <div className="flex items-center justify-center gap-0.5 text-xs text-gray-400"><Activity className="h-3 w-3" />请求数</div>
-                  <div className="font-mono text-sm font-semibold">{agg.requests.toLocaleString()}</div>
-                </div>
-              </div>
-
-              {/* 通道来源 + 路由分流 + 各通道健康 */}
-              <div className="space-y-2">
-                {hitRatio(m).map(({ route, pct }) => {
-                  const h = route.health
-                  const cooling = !!h.cooldown_until && h.cooldown_until > Date.now()
-                  return (
-                    <div key={route.id} className={`rounded-lg border p-2 ${cooling ? 'border-red-200 bg-red-50/50 dark:border-red-900/40 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700'}`}>
-                      {/* 通道行：供应商/通道名 + 上游真实名 + 权重命中比 */}
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-medium text-gray-700 dark:text-gray-300">{route.provider_name}</span>
-                        <span className="text-gray-400">·</span>
-                        <span className="font-mono text-gray-500">{route.channel_name}</span>
-                        <span className="ml-auto flex items-center gap-1">
-                          {cooling && <PauseCircle className="h-3.5 w-3.5 text-red-500" />}
-                          <Gauge className="h-3 w-3 text-gray-400" />
-                          <span className="font-mono text-gray-500">{pct}%</span>
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-gray-400">
-                        <span className="font-mono">{route.real_name}</span>
-                        <span>·</span>
-                        <span>成功率 {h.success_rate.toFixed(1)}%</span>
-                        <span>·</span>
-                        <span>首字 {h.avg_ttft_ms}ms</span>
-                        <span>·</span>
-                        <span>{h.requests} 次 · {h.error_count} 错</span>
-                      </div>
-                      {/* 命中比进度条 */}
-                      <div className="mt-1 h-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-                        <div className={`h-full ${cooling ? 'bg-red-400' : 'bg-gray-800'}`} style={{ width: `${pct}%` }} />
-                      </div>
-                      {/* 熔断原因 */}
-                      {cooling && h.cooldown_reason && (
-                        <div className="mt-1 text-[11px] text-red-600 dark:text-red-400">
-                          熔断中 · 剩 {Math.ceil((h.cooldown_until! - Date.now()) / 1000)}s · {h.cooldown_reason}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )
-        })}
+      {/* 模型聚合表（只读，点开展开通道详情） */}
+      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+        <table className="w-full text-left text-sm">
+          <thead><tr className="border-b border-gray-200 dark:border-gray-700">
+            <th className="px-4 py-3 font-medium text-gray-500">模型</th>
+            <th className="px-3 py-3 font-medium text-gray-500">类型</th>
+            <th className="px-3 py-3 font-medium text-gray-500">状态</th>
+            <th className="px-3 py-3 font-medium text-gray-500">成功率</th>
+            <th className="px-3 py-3 font-medium text-gray-500">首字</th>
+            <th className="px-3 py-3 font-medium text-gray-500">请求数</th>
+            <th className="px-3 py-3 font-medium text-gray-500">通道</th>
+            <th className="w-10 px-3 py-3"></th>
+          </tr></thead>
+          <tbody>
+            {models.map((m) => {
+              const agg = modelHealth(m)
+              const noData = agg.status === 'no-data'
+              const statusColor = noData ? 'bg-gray-400' : agg.status === 'healthy' ? 'bg-green-500' : agg.status === 'degraded' ? 'bg-amber-500' : 'bg-red-500'
+              const statusText = noData ? '无数据' : agg.status === 'healthy' ? '健康' : agg.status === 'degraded' ? '降级' : '异常'
+              const open = expanded === m.id
+              return (
+                <Fragment key={m.id}>
+                  <tr
+                    className={`cursor-pointer border-b border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-700/50 ${open ? 'bg-gray-50 dark:bg-gray-700/30' : ''}`}
+                    onClick={() => setExpanded(open ? null : (m.id ?? null))}
+                  >
+                    <td className="px-4 py-3 font-mono text-xs font-semibold">{m.alias}</td>
+                    <td className="px-3 py-3"><span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-700">{KIND_LABEL[m.kind || 'chat']}</span></td>
+                    <td className="px-3 py-3">
+                      <span className="flex items-center gap-1.5 text-xs">
+                        <span className={`h-2 w-2 rounded-full ${statusColor}`} />
+                        <span className="text-gray-500">{statusText}</span>
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 font-mono text-xs">{noData ? '—' : `${agg.successRate.toFixed(1)}%`}</td>
+                    <td className="px-3 py-3 font-mono text-xs">{noData ? '—' : `${Math.round(agg.avgTtft)}ms`}</td>
+                    <td className="px-3 py-3 font-mono text-xs">{agg.requests.toLocaleString()}</td>
+                    <td className="px-3 py-3 text-xs text-gray-500">{m.routes.length} 条</td>
+                    <td className="px-3 py-3 text-right"><ChevronDown className={`h-4 w-4 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} /></td>
+                  </tr>
+                  {open && (
+                    <tr className="border-b border-gray-100 dark:border-gray-800">
+                      <td colSpan={8} className="bg-gray-50/60 px-4 py-3 dark:bg-gray-900/40">
+                        {m.routes.length === 0 ? (
+                          <div className="py-2 text-center text-xs text-gray-400">无通道来源（配置在 Providers 页）</div>
+                        ) : (
+                          <div className="space-y-2">
+                            {hitRatio(m).map(({ route, pct }) => {
+                              const h = route.health
+                              const cooling = !!h.cooldown_until && h.cooldown_until > Date.now()
+                              return (
+                                <div key={route.id} className={`rounded-lg border p-2 ${cooling ? 'border-red-200 bg-red-50/50 dark:border-red-900/40 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700'}`}>
+                                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="font-medium text-gray-700 dark:text-gray-300">{route.provider_name}</span>
+                                    <span className="text-gray-400">·</span>
+                                    <span className="font-mono text-gray-500">{route.channel_name}</span>
+                                    <span className="ml-auto flex items-center gap-1">
+                                      {cooling && <PauseCircle className="h-3.5 w-3.5 text-red-500" />}
+                                      <Gauge className="h-3 w-3 text-gray-400" />
+                                      <span className="font-mono text-gray-500">{pct}%</span>
+                                    </span>
+                                  </div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-gray-400">
+                                    <span className="font-mono">{route.real_name}</span>
+                                    <span>·</span>
+                                    <span>成功率 {h.success_rate.toFixed(1)}%</span>
+                                    <span>·</span>
+                                    <span>首字 {h.avg_ttft_ms}ms</span>
+                                    <span>·</span>
+                                    <span>{h.requests} 次 · {h.error_count} 错</span>
+                                  </div>
+                                  <div className="mt-1 h-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
+                                    <div className={`h-full ${cooling ? 'bg-red-400' : 'bg-gray-800'}`} style={{ width: `${pct}%` }} />
+                                  </div>
+                                  {cooling && h.cooldown_reason && (
+                                    <div className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                                      熔断中 · 剩 {Math.ceil((h.cooldown_until! - Date.now()) / 1000)}s · {h.cooldown_reason}
+                                    </div>
+                                  )}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              )
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   )

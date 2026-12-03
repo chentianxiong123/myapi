@@ -53,15 +53,14 @@ describe('Models（模型健康度台，只读 / 不造假数据）', () => {
     await screen.findByText('mock-model')
 
     // 聚合指标标签仍在，但未采集时不再显示假的 100% / 0ms
-    expect(screen.getAllByText('成功率')).toHaveLength(2)
-    expect(screen.getAllByText('首字')).toHaveLength(2)
-    expect(screen.getAllByText('请求数')).toHaveLength(2)
-    expect(screen.getAllByText('—')).toHaveLength(4) // 2 个模型 × 成功率/首字
+    // 表格表头仍渲染；未采集时每模型成功率/首字列为 —，请求数为 0
+    expect(screen.getAllByText('成功率')).toHaveLength(1)
+    expect(screen.getAllByText('首字')).toHaveLength(1)
+    expect(screen.getAllByText('请求数')).toHaveLength(1)
+    expect(screen.getAllByText('—')).toHaveLength(4) // 2 个模型 × 成功率/首字列
     expect(screen.queryByText('100.0%')).not.toBeInTheDocument()
     expect(screen.queryByText('0ms')).not.toBeInTheDocument()
-    screen.getAllByText('请求数').forEach(label => {
-      expect(label.nextElementSibling).toHaveTextContent('0')
-    })
+    expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(2) // 每模型请求数列 0（summary 卡也有 0）
     // routes: [] → 没有通道行，因此 owned_by 不会被伪装成通道来源
     expect(screen.queryByText(/mock-provider/)).not.toBeInTheDocument()
     expect(screen.queryAllByText(/^\d+%$/)).toHaveLength(0)
