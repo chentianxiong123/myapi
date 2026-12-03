@@ -36,7 +36,7 @@ function formatTime(ts: string): string {
 }
 
 const DEFAULT_COLUMNS: RequestLogColumnId[] = [
-  'time', 'app', 'provider', 'model', 'stream', 'input', 'output',
+  'time', 'app', 'provider', 'model', 'input', 'output',
   'cache_read', 'speed', 'ttft',
 ]
 
@@ -137,20 +137,23 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
     case 'provider':
       // 后端只返回 provider 字符串，没有 channel 编号；缺失时显示 —，不编造 #8
       return (
-        <div className="font-mono text-xs text-gray-800 dark:text-gray-100">{log.provider || '—'}</div>
+        <div className="font-mono text-xs text-teal-600">{log.provider || '—'}</div>
       )
     case 'model':
       return (
         <div>
           <div className="flex items-center gap-1.5">
-            <Layers className="h-3.5 w-3.5 text-gray-900 dark:text-white" />
-            <span className="font-mono text-xs">{log.model}</span>
+            <Layers className="h-3.5 w-3.5 text-sky-600" />
+            <span className="font-mono text-xs text-sky-600">{log.model}</span>
+            {log.is_stream && (
+              <span className="rounded bg-sky-100 px-1 text-[9px] text-sky-700 dark:bg-sky-900/30">流</span>
+            )}
           </div>
           {log.request_model && log.request_model !== log.model && (
-            <div className="mt-0.5 text-[10px] text-gray-400">请求 {log.request_model}</div>
+            <div className="mt-0.5 text-[10px] text-sky-400">请求 {log.request_model}</div>
           )}
           {log.session_id && (
-            <div className="mt-0.5 text-[10px] text-gray-400">会话 {log.session_id.slice(0, 10)}</div>
+            <div className="mt-0.5 text-[10px] text-sky-400">会话 {log.session_id.slice(0, 10)}</div>
           )}
         </div>
       )
@@ -174,17 +177,17 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
         </div>
       )
     case 'input':
-      return <span className="font-mono text-xs">{formatTokens(log.fresh_input_tokens)}</span>
+      return <span className="font-mono text-xs text-emerald-600">{formatTokens(log.fresh_input_tokens)}</span>
     case 'output':
-      return <span className="font-mono text-xs">{formatTokens(log.output_tokens)}</span>
+      return <span className="font-mono text-xs text-cyan-600">{formatTokens(log.output_tokens)}</span>
     case 'cache_read':
       return (
         <div className="font-mono text-xs">
           <div className="flex items-center gap-1">
-            <Database className="h-3 w-3 text-gray-900 dark:text-white" />
-            {formatTokens(log.cache_read_tokens)}
+            <Database className="h-3 w-3 text-indigo-600" />
+            <span className="text-indigo-600">{formatTokens(log.cache_read_tokens)}</span>
           </div>
-          <div className="mt-0.5 text-[10px] text-gray-400">写 {formatTokens(log.cache_creation_tokens)}</div>
+          <div className="mt-0.5 text-[10px] text-indigo-400">写 {formatTokens(log.cache_creation_tokens)}</div>
         </div>
       )
     case 'cache_write':
@@ -192,7 +195,7 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
     case 'hit_rate':
       return <span className="font-mono text-xs">{log.cache_hit_rate.toFixed(1)}%</span>
     case 'speed':
-      return <span className="font-mono text-xs text-gray-900 dark:text-white">{log.output_speed_tps.toFixed(0)} t/s</span>
+      return <span className="font-mono text-xs text-green-600">{log.output_speed_tps.toFixed(0)} t/s</span>
     case 'ttft':
       return (
         <div className={`font-mono text-xs ${elapsedColor(log.ttft_ms)}`}>
