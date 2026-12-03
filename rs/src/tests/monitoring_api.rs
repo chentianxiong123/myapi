@@ -116,3 +116,27 @@ async fn settings_post_empty_key_rejected() {
     assert_eq!(j["ok"], false);
     assert!(j["error"].as_str().unwrap().contains("key"));
 }
+
+#[tokio::test]
+async fn settings_reset_restores_defaults() {
+    let (router, _d) = test_router().await;
+    // 写两项自定义值
+    let (_, j) = http_post(router.clone(), "/api/settings", json!({"key": "log_retention_days", "value": "7"})).await;
+    assert_eq!(j["ok"], true, "write: {:?}", j["error"]);
+    let (_, j) = http_post(router.clone(), "/api/settings", json!({"key": "header_passthrough", "value": "*"})).await;
+    assert_eq!(j["ok"], true, "write: {:?}", j["error"]);
+
+    // 恢复默认设置 → 清空
+    let (s, j) = http_post(router.clone(), "/api/settings/reset", json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(j["ok"], true, "reset: {:?}", j["error"]);
+    assert!(j["cleared"].as_u64().unwrap() >= 2, "cleared: {:?}", j["cleared"]);
+
+    // 全部回落到默认值
+    let (_, j) = http_get(router, "/api/settings").await;
+    let items = j["items"].as_array().unwrap();
+    assert!(!items.is_empty());
+    for it in items {
+        assert_eq!(it["value"], it["default"], "key {} 未回落默认", it["key"]);
+    }
+}

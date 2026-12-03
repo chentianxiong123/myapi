@@ -72,6 +72,15 @@ pub fn set(root: &Path, key: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// 恢复默认设置：清空 settings 表（之后 get_or 全部回落到 metadata 默认值）。
+/// 返回清掉的行数。
+pub fn clear_all(root: &Path) -> Result<usize, String> {
+    init_table(root)?;
+    let conn = Connection::open(&settings_db_path(root)).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM settings", []).map_err(|e| e.to_string())
+}
+
 /// 列出全部设置（前端 Config 页展示）
 pub fn list(root: &Path) -> Result<Vec<(String, String, String)>, String> {
     let p = settings_db_path(root);

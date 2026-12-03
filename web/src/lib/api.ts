@@ -26,6 +26,8 @@ export const api = {
   getDaily: (days = 371) => fetchJSON<DailyPoint[]>(`/stats/daily?days=${days}`),
   getSettings: () => fetchJSON<{ ok: boolean; items: RuntimeSetting[] }>('/api/settings'),
   setSetting: (key: string, value: string) => postJSON<{ ok: boolean; error?: string }>('/api/settings', { key, value }),
+  // 恢复默认设置：清空运行时配置 → 全部回落到默认值
+  resetSettings: () => postJSON<{ ok: boolean; cleared?: number; error?: string }>('/api/settings/reset', {}),
   getSystemStatus: () => fetchJSON<SystemStatus>('/api/system/status'),
   getStorageStatus: () => fetchJSON<{ ok: boolean; data?: StorageStatus; error?: string }>('/api/storage/status'),
   getErrors: (hours = 24) => fetchJSON<ErrorDistribution>(`/stats/errors?hours=${hours}`),

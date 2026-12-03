@@ -274,6 +274,14 @@ pub(crate) async fn post_settings(State(s): State<S>, Json(payload): Json<Value>
     }
 }
 
+/// POST /api/settings/reset：恢复默认设置（清空 settings 表 → 全部回落到默认值）。
+pub(crate) async fn post_settings_reset(State(s): State<S>) -> axum::response::Response {
+    match crate::runtime_settings::clear_all(&s.root) {
+        Ok(n) => axum::Json(json!({"ok": true, "cleared": n})).into_response(),
+        Err(e) => axum::Json(json!({"ok": false, "error": e})).into_response(),
+    }
+}
+
 pub(crate) async fn get_tokens(State(s): State<S>) -> axum::response::Response {
     let keys = read_auth_keys(&s.root);
     // #1 = 主密钥，#2+ = 分享密钥；编号 = 列表位置，与日志 downstream_key 一致

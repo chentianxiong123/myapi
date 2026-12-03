@@ -120,4 +120,27 @@ describe('Config 页（运行时配置）', () => {
     expect(await screen.findByText('未加载到运行时参数（网关可能未启动）')).toBeInTheDocument()
     expect(screen.queryByText('日志保留天数')).not.toBeInTheDocument()
   })
+
+  it('恢复默认设置 → POST /api/settings/reset', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    const fetchMock = stubFetch()
+    render(<><Config /><Toast /></>)
+    expect(await screen.findByText('恢复默认设置')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('恢复默认设置'))
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((c: any[]) =>
+        String(c[0]).startsWith('/api/settings/reset') && c[1]?.method === 'POST')).toBe(true)
+    })
+    expect(await screen.findByText('已恢复默认设置')).toBeInTheDocument()
+  })
+
+  it('恢复默认设置取消不请求', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => false))
+    const fetchMock = stubFetch()
+    render(<><Config /><Toast /></>)
+    expect(await screen.findByText('恢复默认设置')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('恢复默认设置'))
+    expect(fetchMock.mock.calls.some((c: any[]) =>
+      String(c[0]).startsWith('/api/settings/reset'))).toBe(false)
+  })
 })
