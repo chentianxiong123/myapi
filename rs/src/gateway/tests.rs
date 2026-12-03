@@ -65,3 +65,35 @@ mod list_models_tests {
         assert!(list_models(&cfg).is_empty(), "未配置链时不返回任何模型");
     }
 }
+
+#[cfg(test)]
+mod ensure_default_config_tests {
+    use tempfile::TempDir;
+
+    #[test]
+    fn creates_template_when_missing() {
+        let d = TempDir::new().unwrap();
+        let path = d.path().join("config").join("gateway.yaml");
+        assert!(!path.exists());
+        crate::gateway::ensure_default_gateway_yaml(d.path());
+        assert!(path.exists(), "无 gateway.yaml 应自动生成模板");
+        // 生成的可 parse 回 GatewayConfig（默认值：providers 空）
+        let cfg = crate::gateway::load_config(d.path());
+        assert!(cfg.providers.is_empty());
+        assert!(cfg.model_routes.is_empty());
+        // 幂等：再次调用不报错
+        crate::gateway::ensure_default_gateway_yaml(d.path());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn does_not_overwrite_existing() {
+        let d = TempDir::new().unwrap();
+        std::fs::create_dir_all(d.path().join("config")).unwrap();
+        let path = d.path().join("config").join("gateway.yaml");
+        std::fs::write(&path, "listen: 9999\n").unwrap();
+        crate::gateway::ensure_default_gateway_yaml(d.path());
+        // 已有文件不动（不覆盖用户配置）
+        assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), "listen: 9999");
+    }
+}

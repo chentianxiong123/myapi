@@ -1059,6 +1059,28 @@ pub fn load_config(root: &std::path::Path) -> GatewayConfig {
     serde_yaml::from_str(&raw).unwrap_or_default()
 }
 
+/// 确保 config/gateway.yaml 存在；无则自动生成默认模板（首次启动无配置）。
+/// 不覆盖已有文件（幂等，用户改过的不动）。生成后面板可见可编辑。
+pub fn ensure_default_gateway_yaml(root: &std::path::Path) {
+    let path = root.join("config").join("gateway.yaml");
+    if path.exists() {
+        return;
+    }
+    if let Some(p) = path.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    let mut body = String::from(
+        "# gateway.yaml — 网关配置（自动生成：首次启动无配置时创建）\n\
+         # 在面板「Providers」页添加供应商、「Models」页建命名模型链后保存，本文件会更新。\n\
+         # 下游只能通过 model_routes 命名链使用模型；providers 为空时无可用模型。\n\
+         # 改完本文件下一个请求即用新配置（load_config 每次读盘），无需重启。\n\n",
+    );
+    if let Ok(y) = serde_yaml::to_string(&GatewayConfig::default()) {
+        body.push_str(&y);
+    }
+    let _ = std::fs::write(&path, body);
+}
+
 /// 选通道 → 构造上游请求 → 转发 → 回传。
 /// 最小版：非流式直接回 JSON；流式透传 SSE 字节流。
 
