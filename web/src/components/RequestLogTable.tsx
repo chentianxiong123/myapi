@@ -85,7 +85,7 @@ const COLUMN_LABELS: Record<RequestLogColumnId, string> = {
   provider: 'Provider',
   model: '模型',
   request_model: '请求模型',
-  tokens: '令牌',
+  tokens: '用量',
   cache_write: '缓存写入',
   hit_rate: '命中率',
   speed: '速度',
@@ -143,13 +143,29 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
         </div>
       )
     case 'tokens':
-      // 输入/输出/缓存命中/缓存写入 合并成一个卡片
+      // 学 new-api：主行「输入 / 输出」，有缓存时第二行「Cache↓ 读 ↑ 写」
+      const inputTokens = log.fresh_input_tokens || 0
+      const outputTokens = log.output_tokens || 0
+      const cacheReadTokens = log.cache_read_tokens || 0
+      const cacheWriteTokens = log.cache_creation_tokens || 0
+      if (inputTokens === 0 && outputTokens === 0) {
+        return <span className="font-mono text-xs text-gray-500">-</span>
+      }
       return (
-        <div className="inline-flex items-center gap-2 rounded-lg bg-gray-100 px-2 py-1 font-mono text-xs dark:bg-gray-700/40">
-          <span className="text-emerald-600" title="输入">{formatTokens(log.fresh_input_tokens)}</span>
-          <span className="text-cyan-600" title="输出">{formatTokens(log.output_tokens)}</span>
-          <span className="text-indigo-600" title="缓存命中">读 {formatTokens(log.cache_read_tokens)}</span>
-          <span className="text-indigo-400" title="缓存写入">写 {formatTokens(log.cache_creation_tokens)}</span>
+        <div className="flex flex-col gap-0.5 font-mono text-xs">
+          <span className="font-medium tabular-nums">
+            {inputTokens.toLocaleString()} / {outputTokens.toLocaleString()}
+          </span>
+          {(cacheReadTokens > 0 || cacheWriteTokens > 0) && (
+            <div className="flex items-center gap-1 text-[11px]">
+              {cacheReadTokens > 0 && (
+                <span className="text-indigo-600">Cache↓ {cacheReadTokens.toLocaleString()}</span>
+              )}
+              {cacheWriteTokens > 0 && (
+                <span className="text-indigo-400">↑ {cacheWriteTokens.toLocaleString()}</span>
+              )}
+            </div>
+          )}
         </div>
       )
     case 'request_model':

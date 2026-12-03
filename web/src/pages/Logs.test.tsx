@@ -43,9 +43,9 @@ describe('Logs 页（通用日志）', () => {
     expect(screen.getByText('agnes-chat')).toBeInTheDocument()
     expect(screen.getByText('deepseek')).toBeInTheDocument()        // provider 用后端真值
     expect(screen.queryByText('#8')).not.toBeInTheDocument()       // 不再编造 provider 编号
-    expect(screen.getAllByText('100').length).toBeGreaterThan(0)   // 行1 输入（令牌卡片）
-    expect(screen.getAllByText('读 200').length).toBeGreaterThan(0) // 行1 缓存命中（令牌卡片）
-    expect(screen.getAllByText('80').length).toBeGreaterThan(0)    // 行2 输入（令牌卡片）
+    expect(screen.getAllByText('100 / 50').length).toBeGreaterThan(0)   // 行1 输入/输出（用量列）
+    expect(screen.getAllByText('Cache↓ 200').length).toBeGreaterThan(0) // 行1 缓存命中
+    expect(screen.getAllByText('80 / 20').length).toBeGreaterThan(0)    // 行2 输入/输出（用量列）
     expect((globalThis.fetch as any).mock.calls.some((c: any[]) =>
       String(c[0]).startsWith('/api/logs?limit=100'))).toBe(true)
   })
@@ -298,7 +298,7 @@ describe('Logs 页（通用日志）', () => {
     expect(screen.queryByText('#-')).not.toBeInTheDocument()
     expect(screen.queryByText('#8')).not.toBeInTheDocument()
     expect(screen.getByText('0 t/s')).toBeInTheDocument()
-    expect(screen.getAllByText('0').length).toBeGreaterThan(0)
+    expect(screen.getByText('-')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^列 / }))
     fireEvent.click(screen.getByRole('button', { name: '命中率' }))

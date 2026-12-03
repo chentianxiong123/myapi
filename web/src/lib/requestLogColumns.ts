@@ -8,7 +8,7 @@ export const REQUEST_LOG_COLUMNS = [
   { id: 'provider', label: 'Provider', defaultVisible: true },
   { id: 'model', label: '模型', defaultVisible: true },
   { id: 'request_model', label: '请求模型', defaultVisible: false },
-  { id: 'tokens', label: '令牌', defaultVisible: true },
+  { id: 'tokens', label: '用量', defaultVisible: true },
   { id: 'cache_write', label: '缓存写入', defaultVisible: false },
   { id: 'hit_rate', label: '命中率', defaultVisible: false },
   { id: 'speed', label: '速度', defaultVisible: true },
