@@ -36,8 +36,7 @@ function formatTime(ts: string): string {
 }
 
 const DEFAULT_COLUMNS: RequestLogColumnId[] = [
-  'time', 'app', 'provider', 'model', 'input', 'output',
-  'cache_read', 'speed', 'ttft',
+  'time', 'provider', 'model', 'tokens', 'speed', 'ttft',
 ]
 
 /** new-api 风格请求日志表格（统一 Dashboard tab + Logs 页，列可配置） */
@@ -82,15 +81,11 @@ export default function RequestLogTable({ logs, loading, columns = DEFAULT_COLUM
 
 const COLUMN_LABELS: Record<RequestLogColumnId, string> = {
   time: '时间',
-  app: '应用',
   key_name: '使用者',
   provider: 'Provider',
   model: '模型',
   request_model: '请求模型',
-  stream: '流',
-  input: '输入',
-  output: '输出',
-  cache_read: '缓存命中',
+  tokens: '令牌',
   cache_write: '缓存写入',
   hit_rate: '命中率',
   speed: '速度',
@@ -114,15 +109,6 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
               <span className="rounded bg-green-100 px-1 text-[9px] text-green-700 dark:bg-green-900/30">完成</span>
             )}
           </div>
-        </div>
-      )
-    case 'app':
-      return (
-        <div className="flex items-center gap-1.5">
-          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-red-100 text-[9px] font-bold text-red-600 dark:bg-red-900/30">
-            {log.app_type.slice(0, 1).toUpperCase()}
-          </span>
-          <span className="text-xs">{log.app_type}</span>
         </div>
       )
     case 'key_name': {
@@ -156,38 +142,21 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
           )}
         </div>
       )
+    case 'tokens':
+      // 输入/输出/缓存命中/缓存写入 合并成一个卡片
+      return (
+        <div className="inline-flex items-center gap-2 rounded-lg bg-gray-100 px-2 py-1 font-mono text-xs dark:bg-gray-700/40">
+          <span className="text-emerald-600" title="输入">{formatTokens(log.fresh_input_tokens)}</span>
+          <span className="text-cyan-600" title="输出">{formatTokens(log.output_tokens)}</span>
+          <span className="text-indigo-600" title="缓存命中">读 {formatTokens(log.cache_read_tokens)}</span>
+          <span className="text-indigo-400" title="缓存写入">写 {formatTokens(log.cache_creation_tokens)}</span>
+        </div>
+      )
     case 'request_model':
       return (
         <span className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-gray-100 text-gray-500 dark:bg-gray-700">
           {log.request_model || '—'}
         </span>
-      )
-    case 'stream':
-      return (
-        <div>
-          {log.is_stream ? (
-            <div className="flex items-center gap-1">
-              <Zap className="h-3 w-3 text-gray-900 dark:text-white" />
-              <span className="rounded bg-gray-100 px-1 text-[9px] text-gray-900 dark:text-white dark:bg-gray-800/30">流</span>
-            </div>
-          ) : (
-            <span className="rounded bg-gray-100 px-1 text-[9px] text-gray-500 dark:bg-gray-700">—</span>
-          )}
-        </div>
-      )
-    case 'input':
-      return <span className="font-mono text-xs text-emerald-600">{formatTokens(log.fresh_input_tokens)}</span>
-    case 'output':
-      return <span className="font-mono text-xs text-cyan-600">{formatTokens(log.output_tokens)}</span>
-    case 'cache_read':
-      return (
-        <div className="font-mono text-xs">
-          <div className="flex items-center gap-1">
-            <Database className="h-3 w-3 text-indigo-600" />
-            <span className="text-indigo-600">{formatTokens(log.cache_read_tokens)}</span>
-          </div>
-          <div className="mt-0.5 text-[10px] text-indigo-400">写 {formatTokens(log.cache_creation_tokens)}</div>
-        </div>
       )
     case 'cache_write':
       return <span className="font-mono text-xs text-gray-900 dark:text-white">{formatTokens(log.cache_creation_tokens)}</span>

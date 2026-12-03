@@ -4,15 +4,11 @@
  */
 export const REQUEST_LOG_COLUMNS = [
   { id: 'time', label: '时间', defaultVisible: true, locked: true },
-  { id: 'app', label: '应用', defaultVisible: true },
   { id: 'key_name', label: '使用者', defaultVisible: false },
   { id: 'provider', label: 'Provider', defaultVisible: true },
   { id: 'model', label: '模型', defaultVisible: true },
   { id: 'request_model', label: '请求模型', defaultVisible: false },
-  { id: 'stream', label: '流', defaultVisible: true },
-  { id: 'input', label: '输入', defaultVisible: true },
-  { id: 'output', label: '输出', defaultVisible: true },
-  { id: 'cache_read', label: '缓存命中', defaultVisible: true },
+  { id: 'tokens', label: '令牌', defaultVisible: true },
   { id: 'cache_write', label: '缓存写入', defaultVisible: false },
   { id: 'hit_rate', label: '命中率', defaultVisible: false },
   { id: 'speed', label: '速度', defaultVisible: true },

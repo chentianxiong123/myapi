@@ -41,13 +41,11 @@ describe('Logs 页（通用日志）', () => {
     expect(screen.getByText('显示 2 / 2 条')).toBeInTheDocument()
     expect(screen.getByText('deepseek-chat')).toBeInTheDocument()
     expect(screen.getByText('agnes-chat')).toBeInTheDocument()
-    expect(screen.getByText('pi')).toBeInTheDocument()
-    expect(screen.getByText('codex')).toBeInTheDocument()
     expect(screen.getByText('deepseek')).toBeInTheDocument()        // provider 用后端真值
     expect(screen.queryByText('#8')).not.toBeInTheDocument()       // 不再编造 provider 编号
-    expect(screen.getAllByText('100').length).toBeGreaterThan(0)   // 行1 输入
-    expect(screen.getAllByText('200').length).toBeGreaterThan(0)   // 行1 缓存命中
-    expect(screen.getAllByText('80').length).toBeGreaterThan(0)    // 行2 输入
+    expect(screen.getAllByText('100').length).toBeGreaterThan(0)   // 行1 输入（令牌卡片）
+    expect(screen.getAllByText('读 200').length).toBeGreaterThan(0) // 行1 缓存命中（令牌卡片）
+    expect(screen.getAllByText('80').length).toBeGreaterThan(0)    // 行2 输入（令牌卡片）
     expect((globalThis.fetch as any).mock.calls.some((c: any[]) =>
       String(c[0]).startsWith('/api/logs?limit=100'))).toBe(true)
   })
@@ -95,8 +93,8 @@ describe('Logs 页（通用日志）', () => {
     // 第一个 combobox = 类型筛选（all/success/error）
     fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'error' } })
     expect(screen.getByText('显示 1 / 2 条')).toBeInTheDocument()
-    expect(screen.queryByText('pi')).not.toBeInTheDocument()
-    expect(screen.getByText('codex')).toBeInTheDocument()
+    expect(screen.queryByText('deepseek-chat')).not.toBeInTheDocument()
+    expect(screen.getByText('agnes-chat')).toBeInTheDocument()
   })
 
   it('状态码下拉：选 500 后只显示该状态码的行', async () => {
@@ -107,8 +105,8 @@ describe('Logs 页（通用日志）', () => {
     fireEvent.click(screen.getByRole('button', { name: /全部状态码/ }))
     fireEvent.click(screen.getByRole('button', { name: '500' }))
     expect(screen.getByText('显示 1 / 2 条')).toBeInTheDocument()
-    expect(screen.queryByText('pi')).not.toBeInTheDocument()
-    expect(screen.getByText('codex')).toBeInTheDocument()
+    expect(screen.queryByText('deepseek-chat')).not.toBeInTheDocument()
+    expect(screen.getByText('agnes-chat')).toBeInTheDocument()
   })
 
   it('分页：60 条分两页，点第 2 页显示后续行', async () => {
@@ -171,8 +169,8 @@ describe('Logs 页（通用日志）', () => {
     fireEvent.change(screen.getByPlaceholderText('渠道...'), { target: { value: '' } })
     fireEvent.change(container.querySelectorAll('select')[0], { target: { value: 'success' } })
     expect(screen.getByText('显示 1 / 2 条')).toBeInTheDocument()
-    expect(screen.getByText('pi')).toBeInTheDocument()
-    expect(screen.queryByText('codex')).not.toBeInTheDocument()
+    expect(screen.getByText('deepseek-chat')).toBeInTheDocument()
+    expect(screen.queryByText('agnes-chat')).not.toBeInTheDocument()
   })
 
   it('导出按钮：按当前筛选结果生成 CSV 并释放 blob URL', async () => {
@@ -295,7 +293,7 @@ describe('Logs 页（通用日志）', () => {
     stubFetch({ logs: [{}] })
     render(<Logs />)
     expect(await screen.findByText('显示 1 / 1 条')).toBeInTheDocument()
-    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText('gateway')).not.toBeInTheDocument()
     expect(screen.queryByText('#-')).not.toBeInTheDocument()
     expect(screen.queryByText('#8')).not.toBeInTheDocument()
