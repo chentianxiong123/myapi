@@ -9,9 +9,8 @@ export const REQUEST_LOG_COLUMNS = [
   { id: 'model', label: '模型', defaultVisible: true },
   { id: 'request_model', label: '请求链', defaultVisible: false },
   { id: 'tokens', label: '用量', defaultVisible: true },
+  { id: 'timing', label: '时序', defaultVisible: true },
   { id: 'speed', label: '速度', defaultVisible: true },
-  { id: 'ttft', label: '首字', defaultVisible: true },
-  { id: 'duration', label: '总耗时', defaultVisible: false },
   { id: 'status_code', label: '状态码', defaultVisible: false },
 ] as const satisfies readonly {
   id: string

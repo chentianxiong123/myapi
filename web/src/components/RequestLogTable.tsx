@@ -13,20 +13,29 @@ interface Props {
   scrollHeight?: number
 }
 
-// 学 new-api getColorByElapsedTime：耗时颜色分级（首字/耗时共用）
-function elapsedColor(ms: number): string {
-  if (ms <= 0) return 'text-gray-400'
-  if (ms < 1000) return 'text-green-600'
-  if (ms < 3000) return 'text-yellow-700'
-  if (ms < 5000) return 'text-yellow-600'
-  if (ms < 10000) return 'text-gray-900 dark:text-white'
-  return 'text-red-600'
-}
-
 function formatTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`
   return n.toString()
+}
+
+// 时序列颜色分级（学 new-api getFirstResponseTimeColor / getResponseTimeColor）
+type TimingVariant = 'ok' | 'warn' | 'slow' | 'bad' | 'none'
+const TIMING_TEXT: Record<TimingVariant, string> = {
+  ok: 'text-green-600', warn: 'text-yellow-700', slow: 'text-orange-600',
+  bad: 'text-red-600', none: 'text-gray-400',
+}
+const TIMING_BAR: Record<TimingVariant, string> = {
+  ok: 'bg-green-500', warn: 'bg-yellow-500', slow: 'bg-orange-500',
+  bad: 'bg-red-500', none: 'bg-gray-300',
+}
+function timingVariant(ms: number): TimingVariant {
+  if (ms <= 0) return 'none'
+  const s = ms / 1000
+  if (s < 1) return 'ok'
+  if (s < 3) return 'warn'
+  if (s < 5) return 'slow'
+  return 'bad'
 }
 
 // 学 new-api timestamp2string：YYYY-MM-DD HH:mm:ss
@@ -36,7 +45,7 @@ function formatTime(ts: string): string {
 }
 
 const DEFAULT_COLUMNS: RequestLogColumnId[] = [
-  'time', 'provider', 'model', 'tokens', 'speed', 'ttft',
+  'time', 'provider', 'model', 'tokens', 'timing', 'speed',
 ]
 
 /** new-api 风格请求日志表格（统一 Dashboard tab + Logs 页，列可配置） */
@@ -86,9 +95,8 @@ const COLUMN_LABELS: Record<RequestLogColumnId, string> = {
   model: '模型',
   request_model: '请求链',
   tokens: '用量',
+  timing: '时序',
   speed: '速度',
-  ttft: '首字',
-  duration: '总耗时',
   status_code: '状态码',
 }
 
@@ -141,21 +149,28 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
         </div>
       )
     case 'tokens':
-      // 学 new-api：主行「输入 / 输出」，有缓存时第二行「Cache↓ 读 ↑ 写」
-      const inputTokens = log.fresh_input_tokens || 0
+      // 学 new-api Tokens 列：多项要素带中文标签（总输入 / 输出 / 缓存读）
+      const freshInput = log.fresh_input_tokens || 0
       const outputTokens = log.output_tokens || 0
       const cacheReadTokens = log.cache_read_tokens || 0
-      if (inputTokens === 0 && outputTokens === 0) {
+      const totalInput = freshInput + cacheReadTokens
+      if (totalInput === 0 && outputTokens === 0) {
         return <span className="font-mono text-xs text-gray-500">-</span>
       }
       return (
         <div className="flex flex-col gap-0.5 font-mono text-xs">
-          <span className="font-medium tabular-nums">
-            {inputTokens.toLocaleString()} / {outputTokens.toLocaleString()}
-          </span>
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-gray-500">总</span>
+            <span className="font-medium tabular-nums">{totalInput.toLocaleString()}</span>
+          </div>
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-gray-500">输出</span>
+            <span className="font-medium tabular-nums">{outputTokens.toLocaleString()}</span>
+          </div>
           {cacheReadTokens > 0 && (
-            <div className="flex items-center gap-1 text-[11px]">
-              <span className="text-indigo-600">Cache↓ {cacheReadTokens.toLocaleString()}</span>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-gray-500">缓存↓</span>
+              <span className="tabular-nums text-indigo-600">{cacheReadTokens.toLocaleString()}</span>
             </div>
           )}
         </div>
@@ -168,16 +183,39 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
       )
     case 'speed':
       return <span className="font-mono text-xs text-green-600">{log.output_speed_tps.toFixed(0)} t/s</span>
-    case 'ttft':
+    case 'timing':
+      // 学 new-api TimingMetricsCell：左侧颜色条（首字段+完成段）+ 首字/完成 两行标签
+      const showFirstToken = !!log.is_stream && log.ttft_ms > 0
+      const firstVariant = timingVariant(log.ttft_ms)
+      const totalVariant = timingVariant(log.latency_ms)
       return (
-        <div className={`font-mono text-xs ${elapsedColor(log.ttft_ms)}`}>
-          {log.ttft_ms > 0 ? `${(log.ttft_ms / 1000).toFixed(1)}s` : '不适用'}
-        </div>
-      )
-    case 'duration':
-      return (
-        <div className={`font-mono text-xs ${elapsedColor(log.latency_ms)}`}>
-          {log.duration_s.toFixed(1)}s
+        <div className="flex items-stretch gap-2">
+          <span aria-hidden className="flex w-1 shrink-0 flex-col overflow-hidden rounded-full">
+            {showFirstToken ? (
+              <>
+                <span className={`flex-1 ${TIMING_BAR[firstVariant]}`} />
+                <span className={`flex-1 ${TIMING_BAR[totalVariant]}`} />
+              </>
+            ) : (
+              <span className={`flex-1 ${TIMING_BAR[totalVariant]}`} />
+            )}
+          </span>
+          <div className="flex min-h-8 min-w-0 flex-col justify-center gap-0.5 text-xs leading-tight">
+            {showFirstToken && (
+              <div className="flex items-baseline gap-1.5">
+                <span className="shrink-0 text-gray-500">首字</span>
+                <span className={`tabular-nums ${TIMING_TEXT[firstVariant]}`}>
+                  {(log.ttft_ms / 1000).toFixed(1)}s
+                </span>
+              </div>
+            )}
+            <div className="flex items-baseline gap-1.5">
+              <span className="shrink-0 text-gray-500">完成</span>
+              <span className={`tabular-nums ${TIMING_TEXT[totalVariant]}`}>
+                {log.duration_s.toFixed(1)}s
+              </span>
+            </div>
+          </div>
         </div>
       )
     case 'status_code':

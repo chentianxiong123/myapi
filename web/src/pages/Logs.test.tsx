@@ -43,9 +43,11 @@ describe('Logs 页（通用日志）', () => {
     expect(screen.getByText('agnes-chat')).toBeInTheDocument()
     expect(screen.getByText('deepseek')).toBeInTheDocument()        // provider 用后端真值
     expect(screen.queryByText('#8')).not.toBeInTheDocument()       // 不再编造 provider 编号
-    expect(screen.getAllByText('100 / 50').length).toBeGreaterThan(0)   // 行1 输入/输出（用量列）
-    expect(screen.getAllByText('Cache↓ 200').length).toBeGreaterThan(0) // 行1 缓存命中
-    expect(screen.getAllByText('80 / 20').length).toBeGreaterThan(0)    // 行2 输入/输出（用量列）
+    expect(screen.getAllByText('总').length).toBeGreaterThanOrEqual(2)   // 用量列「总输入」标签
+    expect(screen.getAllByText('输出').length).toBeGreaterThanOrEqual(2) // 用量列「输出」标签
+    expect(screen.getAllByText('300').length).toBeGreaterThan(0)   // 行1 总输入 = 新鲜 100 + 缓存读 200
+    expect(screen.getAllByText('200').length).toBeGreaterThan(0)   // 行1 缓存↓
+    expect(screen.getAllByText('20').length).toBeGreaterThan(0)    // 行2 输出
     expect((globalThis.fetch as any).mock.calls.some((c: any[]) =>
       String(c[0]).startsWith('/api/logs?limit=100'))).toBe(true)
   })
