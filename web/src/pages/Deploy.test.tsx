@@ -333,11 +333,4 @@ describe('Deploy（部署页）', () => {
     expect(screen.queryByDisplayValue('gw-alpha-2')).not.toBeInTheDocument()
   })
 
-  it('StatusBar 的清空日志按钮可点击（onClear 回调）', async () => {
-    stubFetch()
-    render(<Deploy />)
-    await screen.findByText('gw-alpha')
-
-    fireEvent.click(screen.getByRole('button', { name: '清空日志' }))
-  })
 })

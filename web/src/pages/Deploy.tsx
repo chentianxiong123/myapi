@@ -321,7 +321,7 @@ export default function Deploy() {
         )}
       </div>
 
-      <StatusBar busy={busy} onClear={() => {}} />
+      <StatusBar busy={busy} />
     </div>
   )
 }

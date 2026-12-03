@@ -186,7 +186,7 @@ export default function Tokens() {
         </div>
       )}
 
-      <StatusBar busy={busy} onClear={() => {}} />
+      <StatusBar busy={busy} />
     </div>
   )
 }

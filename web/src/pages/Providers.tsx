@@ -729,7 +729,7 @@ export default function Providers() {
         )
       })}
 
-      <StatusBar busy={busy} onClear={() => {}} />
+      <StatusBar busy={busy} />
     </div>
   )
 }

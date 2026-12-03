@@ -128,7 +128,6 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
     expect(screen.queryByDisplayValue('SenseNova')).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('tavily')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /添加供应商/ })).toBeInTheDocument()
-    expect(screen.getByText('空闲')).toBeInTheDocument()
   })
 
   it('交互：添加/编辑/删除供应商', async () => {
@@ -203,7 +202,6 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
     expect(screen.queryByDisplayValue('tavily')).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('pie-xian')).not.toBeInTheDocument()
     expect(screen.queryByText('家里 Clash（http · 可用）')).not.toBeInTheDocument()
-    expect(screen.getByText('空闲')).toBeInTheDocument()
     expect(toastMock).toHaveBeenCalledWith('加载代理池失败：offline')
     expect(toastMock).toHaveBeenCalledWith('加载供应商失败：offline')
   })
@@ -445,7 +443,6 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
     vi.mocked(postJSON).mockRejectedValueOnce(new Error('save boom'))
     fireEvent.click(screen.getByRole('button', { name: /保存/ }))
     await waitFor(() => expect(postJSON).toHaveBeenCalledWith('/api/providers', expect.anything()))
-    expect(screen.getByText('空闲')).toBeInTheDocument()
     // 真实报错，不再是「后端未实现，仅本地保存」
     expect(toastMock).toHaveBeenCalledWith('保存失败：save boom')
   })
@@ -517,8 +514,6 @@ describe('Providers 页（供应商 / 密钥池 / 通道）', () => {
     expect(visionCap).toBeChecked()
     fireEvent.click(visionCap)
     expect(visionCap).not.toBeChecked()
-    fireEvent.click(screen.getByRole('button', { name: '清空日志' }))
-    expect(screen.getByText('空闲')).toBeInTheDocument()
   })
 
   it('空通道提示、失效代理池文案、空协议兜底、测试无 content/error 结果', async () => {

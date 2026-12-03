@@ -486,7 +486,7 @@ export default function Routing() {
         )}
       </div>
 
-      <StatusBar busy={busy} onClear={() => {}} />
+      <StatusBar busy={busy} />
     </div>
   )
 }
