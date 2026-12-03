@@ -51,7 +51,7 @@ fn write_config(root: &std::path::Path, base_url: &str, channels: Value, extra: 
         cfg[k] = v.clone();
     }
     std::fs::create_dir_all(root.join("config")).unwrap();
-    api::write_yaml_json(&root.join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&root.join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 }
 
 async fn post_stream(state: &S, model: &str) -> (StatusCode, String) {
@@ -91,11 +91,14 @@ async fn degenerate_explicit_model_uses_fallback_and_never_retries_same_model() 
         {"id": "clean", "name": "clean", "key_name": "主", "models": [{"name": "clean-model"}]},
     ]);
     write_config(dir.path(), &format!("{}/v1", upstream.uri()), channels, json!({
-        "model_fallback": {"enabled": true, "chains": {"loop-model": ["clean-model"]}}
+        "model_routes": {"chain-name": {
+            "strategy": "fallback",
+            "candidates": [{"model": "loop-model", "priority": 100}, {"model": "clean-model", "priority": 90}]
+        }}
     }));
     let state = S::new(dir.path().to_path_buf());
 
-    let (status, body) = post_stream(&state, "loop-model").await;
+    let (status, body) = post_stream(&state, "chain-name").await;
     assert_eq!(status, StatusCode::OK, "应换到 clean-model: {body}");
     assert!(body.contains("clean answer"), "应返回干净响应: {body}");
     assert!(!body.contains("好。执行。OK。"), "循环字节不能到客户端: {body}");
@@ -171,7 +174,7 @@ async fn degenerate_model_without_alternative_returns_502_without_same_model_ret
 
     let (status, body) = post_stream(&state, "loop-model").await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
-    assert!(body.contains("已拒绝同模型重试"), "应明确说明没有换模型重试: {body}");
+    assert!(body.contains("已拒绝重复尝试退化模型"), "应明确说明没有换模型重试: {body}");
     assert_eq!(upstream.received_requests().await.unwrap().len(), 1);
 }
 

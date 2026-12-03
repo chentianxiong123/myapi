@@ -25,7 +25,7 @@ async fn messages_thinking_required_no_capability_409() {
             "channels": [{"id": "ch1", "name": "c1", "key_name": "主",
                           "models": [{"name": "up-model", "alias": "my-model", "capabilities": ["vision"]}]}]}]});
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
     let router = build_router(S::new(dir.path().to_path_buf()));
     // /v1/messages 带 thinking enabled → 转 chat reasoning_effort → 模型无 thinking → 409
     let body = json!({"model": "my-model", "max_tokens": 100,

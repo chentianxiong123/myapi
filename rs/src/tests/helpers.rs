@@ -44,8 +44,33 @@ pub(super) async fn http_post(router: Router, uri: &str, body: Value) -> (Status
 
 /// 写 gateway.yaml 到 tempdir（config 子目录），指向给定 upstream base_url
 pub(super) fn write_gateway_yaml(root: &std::path::Path, base_url: &str, channels: Value) {
+    // 自动注入命名链：每条链名=通道模型的外部名（alias 或 name），候选=[该模型]。
+    // 使发具体模型名的测试改走链入口，同时保留通道级 failover/熔断行为。
+    let mut routes = serde_json::Map::new();
+    if let Some(arr) = channels.as_array() {
+        for ch in arr {
+            if let Some(models) = ch.get("models").and_then(|m| m.as_array()) {
+                for m in models {
+                    let ext = m
+                        .get("alias")
+                        .and_then(|a| a.as_str())
+                        .map(|s| s.to_string())
+                        .or_else(|| {
+                            m.get("name").and_then(|n| n.as_str()).map(|s| s.to_string())
+                        });
+                    if let Some(ext) = ext {
+                        routes.insert(
+                            ext.clone(),
+                            json!({"strategy": "fallback", "candidates": [{"model": ext, "priority": 100}]}),
+                        );
+                    }
+                }
+            }
+        }
+    }
     let cfg = json!({
         "listen": 0,
+        "model_routes": routes,
         "providers": [{
             "name": "mock-provider",
             "base_url": base_url,
@@ -96,8 +121,52 @@ pub(super) fn write_two_channel_yaml(root: &std::path::Path, base_url: &str, ch1
             ],
         }],
     });
+    let cfg = inject_routes(cfg);
     std::fs::create_dir_all(root.join("config")).unwrap();
     api::write_yaml_json(&root.join("config").join("gateway.yaml"), &cfg).unwrap();
+}
+
+/// 从配置的 providers 提取模型外部名（alias 或 name），自动注入命名链：
+/// 每条链名=模型外部名、候选=[该模型]。使发具体模型名的测试改走链入口。
+/// 配置已有非空 model_routes 则不覆盖（保留测试自定义链）。
+pub(super) fn inject_routes(cfg: serde_json::Value) -> serde_json::Value {
+    let mut cfg = cfg;
+    let has_routes = cfg
+        .get("model_routes")
+        .and_then(|v| v.as_object())
+        .map(|o| !o.is_empty())
+        .unwrap_or(false);
+    if has_routes {
+        return cfg;
+    }
+    let mut routes = serde_json::Map::new();
+    if let Some(providers) = cfg.get("providers").and_then(|p| p.as_array()) {
+        for prov in providers {
+            if let Some(channels) = prov.get("channels").and_then(|c| c.as_array()) {
+                for ch in channels {
+                    if let Some(models) = ch.get("models").and_then(|m| m.as_array()) {
+                        for m in models {
+                            let ext = m
+                                .get("alias")
+                                .and_then(|a| a.as_str())
+                                .map(|s| s.to_string())
+                                .or_else(|| {
+                                    m.get("name").and_then(|n| n.as_str()).map(|s| s.to_string())
+                                });
+                            if let Some(ext) = ext {
+                                routes.insert(
+                                    ext.clone(),
+                                    json!({"strategy": "fallback", "candidates": [{"model": ext, "priority": 100}]}),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    cfg["model_routes"] = serde_json::Value::Object(routes);
+    cfg
 }
 
 pub(super) async fn stream_mock_state(dir: &std::path::Path, upstream: &MockServer) -> S {
@@ -112,6 +181,7 @@ pub(super) async fn stream_mock_state(dir: &std::path::Path, upstream: &MockServ
                           "models": [{"name": "m", "alias": "my-model"}]}],
         }],
     });
+    let cfg = inject_routes(cfg);
     std::fs::create_dir_all(dir.join("config")).unwrap();
     api::write_yaml_json(&dir.join("config").join("gateway.yaml"), &cfg).unwrap();
     S::new(dir.to_path_buf())

@@ -63,11 +63,32 @@ pub async fn forward_generic(
     let dkey = device_name.or_else(|| downstream_key(&config.auth, auth_header)); // 多设备身份：日志/记账按设备名
 
     if let Some((route_name, route)) = model_route_for(&config, &requested_model) {
+        // 响应缓存查询（学 LiteLLM caching）：非流式 + 启用缓存 → 命中直接返回
+        if config.response_cache.enabled
+            && !payload
+                .get("stream")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+        {
+            let ck = cache_key(&requested_model, &payload);
+            if let Some(c) = cache_get(cache, &ck, config.response_cache.ttl_seconds).await {
+                let mut r = axum::response::Response::builder().status(c.status);
+                if let Some(ct) = c.content_type {
+                    r = r.header("content-type", ct);
+                }
+                r = r.header("x-cache", "HIT");
+                return r
+                    .body(axum::body::Body::from(c.body))
+                    .unwrap_or_else(|_| error_response(500, "缓存回放失败"));
+            }
+        }
         return forward_model_route(
             root,
             &config,
             health,
+            pins,
             rates,
+            cache,
             &requested_model,
             route_name,
             route,
@@ -80,247 +101,24 @@ pub async fn forward_generic(
         .await;
     }
 
-    // 响应缓存查询（学 LiteLLM caching）：非流式 + 启用缓存 → 命中直接返回
-    if config.response_cache.enabled
-        && !payload
-            .get("stream")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    {
-        let ck = cache_key(&requested_model, &payload);
-        if let Some(c) = cache_get(cache, &ck, config.response_cache.ttl_seconds).await {
-            let mut r = axum::response::Response::builder().status(c.status);
-            if let Some(ct) = c.content_type {
-                r = r.header("content-type", ct);
-            }
-            r = r.header("x-cache", "HIT");
-            return r
-                .body(axum::body::Body::from(c.body))
-                .unwrap_or_else(|_| error_response(500, "缓存回放失败"));
-        }
-    }
-
-    // 非 Auto：候选链 + failover（逐个试，失败切下一个，受 max_retries 限制）
-    // 黏性：从 pin 表取上次通道提到链首（复用），失败则 failover 到其他通道
-    let pinned_id = match pin_key.as_deref() {
-        Some(k) => pins.read().await.get(k).map(|e| e.channel_id.clone()),
-        None => None,
-    };
-    let input_tokens = estimate_input_tokens(&payload);
-    let required = detect_required_caps(&payload); // 当前轮硬需求（vision/pdf）
-    let candidates = ordered_candidates(
-        &config,
-        &requested_model,
-        health,
-        pinned_id.as_deref(),
-        input_tokens,
-        &required,
-    );
-    if candidates.is_empty() {
-        // 模型存在但无一个满足当前轮硬能力 → 显式 409，不静默降级（静默=客户端失守）
-        if !required.is_empty() && model_exists(&config, &requested_model) {
-            return (
-                axum::http::StatusCode::CONFLICT,
-                axum::Json(serde_json::json!({"error": {"type": "capability_unavailable",
-                    "message": format!("模型 {} 无满足能力的通道（需要 {}）", requested_model, required.join("/")),
-                    "required": required}})),
-            ).into_response();
-        }
-        return (
-            axum::http::StatusCode::NOT_FOUND,
-            axum::Json(serde_json::json!({
-                "error": {"message": format!("模型 {} 无可用通道", requested_model), "type": "invalid_request_error"}
-            })),
-        ).into_response();
-    }
-    let max_retries = config.retry.max_retries.min(candidates.len());
-    let mut last_err = String::new();
-    let mut attempted: u32 = 0; // 已重试次数（退避指数用）
-    let mut last_context_err: Option<String> = None;
-    // 退化模型只试一次：同模型换通道/重试会重新播种循环，必须换模型。
-    let mut degenerate_models: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for cand in candidates.iter() {
-        if (attempted as usize) >= max_retries.max(1) {
-            break;
-        } // 普通失败达上限；context 不足不占次数
-        if degenerate_models.contains(&cand.upstream_model) {
-            continue;
-        }
-        // 限流：通道配了 rpm 且超限 → 跳过（防打爆上游）
-        if let Some(rpm) = cand.channel.rpm {
-            if is_rate_limited(rates, &cand.channel.id, rpm) {
-                continue;
-            }
-        }
-        let policy = resolve_retry_policy(&config.retry, cand.channel.retry.as_ref());
-        match forward_one(
-            root,
-            &config,
-            health,
-            cand,
-            &requested_model,
-            &payload,
-            upstream_path,
-            dkey.as_deref(),
-            &policy,
-            pin_key.as_deref(),
-            app_type,
-        )
-        .await
-        {
-            Ok(resp) => {
-                // 成功：更新黏性 pin 到这条通道（供后续复用）
-                if let Some(k) = pin_key.as_deref() {
-                    if config.sticky_cfg().enabled {
-                        pins.write().await.insert(
-                            k.to_string(),
-                            PinEntry {
-                                channel_id: cand.channel.id.clone(),
-                                pinned_at: now_secs(),
-                            },
-                        );
-                    }
-                }
-                // 响应缓存存储（学 LiteLLM caching）：非流式 + 启用缓存 → 存 body
-                if config.response_cache.enabled
-                    && !payload
-                        .get("stream")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(false)
-                {
-                    let (parts, body) = resp.into_parts();
-                    let ct = parts
-                        .headers
-                        .get("content-type")
-                        .and_then(|v| v.to_str().ok())
-                        .map(|s| s.to_string());
-                    let bytes = http_body_util::BodyExt::collect(body)
-                        .await
-                        .map(|b| b.to_bytes().to_vec())
-                        .unwrap_or_default();
-                    let ck = cache_key(&requested_model, &payload);
-                    cache_put(
-                        cache,
-                        ck,
-                        CachedResponse {
-                            status: parts.status.as_u16(),
-                            content_type: ct,
-                            body: bytes.clone(),
-                            cached_at: std::time::Instant::now(),
-                        },
-                        config.response_cache.max_entries,
-                    )
-                    .await;
-                    let mut r =
-                        axum::response::Response::from_parts(parts, axum::body::Body::empty());
-                    *r.body_mut() = axum::body::Body::from(bytes);
-                    return r;
-                }
-                return resp;
-            }
-            Err(e) => {
-                if let Some(model) = e.degenerate_model() {
-                    degenerate_models.insert(model.to_string());
-                }
-                // context 不足：豁免 max_retries，继续试下一个（换更大窗口通道，全废才反馈）
-                if e.is_context() {
-                    last_context_err = Some(e.message());
-                    continue;
-                }
-                // 错误分类（学 LiteLLM）：致命 4xx（鉴权/参数）重试也没用 → 直接透传
-                if !e.is_retryable() {
-                    return error_response(e.status().unwrap_or(502), &e.message());
-                }
-                last_err = e.message();
-                // reasoning 退化必须用不同模型重试，不受普通网络重试上限限制。
-                if e.is_degenerate() {
-                    continue;
-                }
-                // 可重试：退避（0.5×2→8s + jitter，尊重 retry-after）再 failover
-                if attempted as usize + 1 < max_retries.max(1) {
-                    tokio::time::sleep(retry_delay(&policy, attempted, e.retry_after())).await;
-                }
-                attempted += 1;
-                continue; // failover 下一个
-            }
-        }
-    }
-    // 模型级降级链（学 LiteLLM fallbacks）：主模型所有通道失败 → 按降级链试备选模型
-    if config.model_fallback.enabled {
-        if let Some(chain) = config.model_fallback.chains.get(&requested_model) {
-            for fb_model in chain {
-                let fb_candidates =
-                    ordered_candidates(&config, fb_model, health, None, input_tokens, &required);
-                if fb_candidates.is_empty() {
-                    continue;
-                }
-                let fb_max = config.retry.max_retries.min(fb_candidates.len());
-                for cand in fb_candidates.iter().take(fb_max.max(1)) {
-                    if degenerate_models.contains(&cand.upstream_model) {
-                        continue;
-                    }
-                    if let Some(rpm) = cand.channel.rpm {
-                        if is_rate_limited(rates, &cand.channel.id, rpm) {
-                            continue;
-                        }
-                    }
-                    let policy = resolve_retry_policy(&config.retry, cand.channel.retry.as_ref());
-                    let mut fb_payload = payload.clone();
-                    fb_payload["model"] = serde_json::Value::String(fb_model.clone());
-                    match forward_one(
-                        root,
-                        &config,
-                        health,
-                        cand,
-                        fb_model,
-                        &fb_payload,
-                        upstream_path,
-                        dkey.as_deref(),
-                        &policy,
-                        pin_key.as_deref(),
-                        app_type,
-                    )
-                    .await
-                    {
-                        Ok(resp) => return resp,
-                        Err(e) => {
-                            if let Some(model) = e.degenerate_model() {
-                                degenerate_models.insert(model.to_string());
-                            }
-                            if !e.is_retryable() {
-                                return error_response(e.status().unwrap_or(502), &e.message());
-                            }
-                            continue;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    // context 不足优先反馈（客户端无感，除非全候选窗口都不够）
-    if let Some(ctx) = last_context_err {
-        return error_response(502, &format!("所有候选都装不下上下文（最后: {}）", ctx));
-    }
-    if !degenerate_models.is_empty() {
-        let skipped = degenerate_models.into_iter().collect::<Vec<_>>().join(", ");
-        return error_response(502, &format!("所有通道失败（试了 {} 条）: {}；已拒绝同模型重试: {}（请配置 model_fallback 或使用 auto）", max_retries.max(1), last_err, skipped));
-    }
-    error_response(
-        502,
-        &format!(
-            "所有通道失败（试了 {} 条）: {}",
-            max_retries.max(1),
-            last_err
-        ),
-    )
+    // 非链名：下游只能通过命名模型链使用模型。任何非链名（含上游模型名）不再直接转发，
+    // 避免绕过链的健康路由/退化换模型/优先级边界。
+    return (
+        axum::http::StatusCode::NOT_FOUND,
+        axum::Json(serde_json::json!({
+            "error": {"message": format!("未知模型名 '{requested_model}'：下游只能使用命名模型链（model_routes）配置的链名"),
+                      "type": "invalid_request_error"}
+        })),
+    ).into_response();
 }
-
 /// 命名模型链执行器：每个候选模型内部仍走现有通道选择/熔断，跨模型严格沿 Route Profile 继续。
 async fn forward_model_route(
     root: &std::path::Path,
     config: &GatewayConfig,
     health: &HealthMap,
+    pins: &PinStore,
     rates: &RateStore,
+    cache: &ResponseCacheStore,
     public_model: &str,
     route_name: &str,
     route: &ModelRouteConfig,
@@ -354,14 +152,25 @@ async fn forward_model_route(
         }
     }
     let input_tokens = estimate_input_tokens(payload);
+    // 黏性（学 cc-switch）：同一 session 优先复用上次成功的通道，失败再 failover。
+    let pinned_id = match (config.sticky_cfg().enabled, session_id) {
+        (true, Some(k)) => pins.read().await.get(k).map(|e| e.channel_id.clone()),
+        _ => None,
+    };
     let mut degenerate_models = std::collections::HashSet::new();
     let mut last_error = String::new();
     let mut last_context = None;
     let mut attempts = 0usize;
 
     for target in targets.iter().take(max_models) {
-        let candidates =
-            ordered_candidates(config, &target.model, health, None, input_tokens, &required);
+        let candidates = ordered_candidates(
+            config,
+            &target.model,
+            health,
+            pinned_id.as_deref(),
+            input_tokens,
+            &required,
+        );
         let mut model_attempts = 0usize;
         for (channel_index, candidate) in candidates
             .iter()
@@ -398,6 +207,18 @@ async fn forward_model_route(
             {
                 Ok(resp) => {
                     let succeeded = resp.status().is_success();
+                    // 成功：更新黏性 pin 到这条通道（供同 session 后续复用）
+                    if let Some(k) = session_id {
+                        if config.sticky_cfg().enabled {
+                            pins.write().await.insert(
+                                k.to_string(),
+                                PinEntry {
+                                    channel_id: candidate.channel.id.clone(),
+                                    pinned_at: now_secs(),
+                                },
+                            );
+                        }
+                    }
                     record_model_route_decision(
                         &candidate.upstream_model,
                         &candidate.channel.name,
@@ -410,6 +231,41 @@ async fn forward_model_route(
                         None,
                         succeeded,
                     );
+                    // 响应缓存存储（学 LiteLLM caching）：非流式 + 启用缓存 → 存 body
+                    if config.response_cache.enabled
+                        && !payload
+                            .get("stream")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false)
+                    {
+                        let (parts, body) = resp.into_parts();
+                        let ct = parts
+                            .headers
+                            .get("content-type")
+                            .and_then(|v| v.to_str().ok())
+                            .map(|s| s.to_string());
+                        let bytes = http_body_util::BodyExt::collect(body)
+                            .await
+                            .map(|b| b.to_bytes().to_vec())
+                            .unwrap_or_default();
+                        let ck = cache_key(public_model, payload);
+                        cache_put(
+                            cache,
+                            ck,
+                            CachedResponse {
+                                status: parts.status.as_u16(),
+                                content_type: ct,
+                                body: bytes.clone(),
+                                cached_at: std::time::Instant::now(),
+                            },
+                            config.response_cache.max_entries,
+                        )
+                        .await;
+                        let mut r =
+                            axum::response::Response::from_parts(parts, axum::body::Body::empty());
+                        *r.body_mut() = axum::body::Body::from(bytes);
+                        return r;
+                    }
                     return resp;
                 }
                 Err(error) => {

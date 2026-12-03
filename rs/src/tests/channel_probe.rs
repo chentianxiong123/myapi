@@ -82,7 +82,7 @@ async fn e2e_mock_provider_stats_consistent() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let state = S::new(dir.path().to_path_buf());
 
@@ -166,7 +166,7 @@ async fn e2e_mock_provider_channel_stats_aggregate() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let state = S::new(dir.path().to_path_buf());
     // 打 3 次 model-a（走 chA）+ 2 次 model-b（走 chB）

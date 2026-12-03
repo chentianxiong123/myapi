@@ -29,11 +29,8 @@ pub struct GatewayConfig {
     /// 响应缓存（相同请求返回缓存，省 token，学 LiteLLM caching）
     #[serde(default)]
     pub response_cache: ResponseCacheConfig,
-    /// 模型级降级链（gpt-4 挂→降级 gpt-4o，区别于通道级 failover，学 LiteLLM fallbacks）
-    #[serde(default)]
-    pub model_fallback: ModelFallbackConfig,
     /// 命名模型链：用户定义的模型节点、优先级和链内执行策略。
-    /// 缺少此段时完全保持旧的 explicit/model_fallback 行为。
+    /// 下游只能通过链使用模型；缺少此段时无可用模型。
     #[serde(default)]
     pub model_routes: std::collections::BTreeMap<String, ModelRouteConfig>,
     /// 通道测试配置（默认模型 + 测试对话，用户可编辑）
@@ -108,17 +105,6 @@ impl Default for ResponseCacheConfig {
     fn default() -> Self {
         Self { enabled: false, ttl_seconds: def_cache_ttl(), max_entries: def_cache_max_entries() }
     }
-}
-
-/// 模型级降级链配置
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ModelFallbackConfig {
-    /// 是否启用
-    #[serde(default)]
-    pub enabled: bool,
-    /// 降级链：主模型 → [备选模型...]（按序尝试）。键=对外请求的模型名
-    #[serde(default)]
-    pub chains: std::collections::HashMap<String, Vec<String>>,
 }
 
 /// 熔断器配置（学 cc-switch 三态机 + LiteLLM 失败率判定）

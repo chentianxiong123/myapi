@@ -178,7 +178,7 @@ async fn response_cache_hits_second_request() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
@@ -249,7 +249,7 @@ async fn e2e_gemini_usage_recorded() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
     let state = S::new(dir.path().to_path_buf());
 
     let payload = json!({"model": "gemini-pro", "messages": [{"role": "user", "content": "hi"}]});

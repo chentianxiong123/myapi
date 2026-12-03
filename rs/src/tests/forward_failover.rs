@@ -48,7 +48,7 @@ async fn retry_exhausted_after_max_returns_error() {
             "keys": [{"name": "主", "api-key": "sk"}],
             "channels": [{"id": "ch1", "name": "c1", "key_name": "主", "models": [{"name": "up-model"}]}]}]});
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
     let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
@@ -327,7 +327,7 @@ async fn upstream_5xx_fails_over_to_next_channel() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let state = S::new(dir.path().to_path_buf());
     // 用对外别名 my-model（两通道都服务），failover 会切到成功的通道
@@ -501,7 +501,7 @@ async fn channel_retry_override_makes_500_fatal() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});

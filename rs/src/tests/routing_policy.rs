@@ -69,7 +69,7 @@ async fn rate_limit_skips_channel_over_rpm() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let state = S::new(dir.path().to_path_buf());
     for _ in 0..5 {
@@ -120,7 +120,7 @@ async fn circuit_breaker_half_open_recovers() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
@@ -155,7 +155,7 @@ async fn daily_token_budget_returns_429_when_exceeded() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
@@ -202,7 +202,7 @@ async fn context_window_filter_skips_small_channel() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let state = S::new(dir.path().to_path_buf());
     // 长文本（>10 token 的估算）：ch1 装不下 → 应路由到 ch2(big)
@@ -246,7 +246,7 @@ async fn named_model_route_falls_back_in_configured_order() {
         ]}]
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model":"coding","messages":[{"role":"user","content":"hi"}]});
     let response = gateway::forward_chat(&state.root,&state.health,&state.pins,&state.rates,None,payload,&state.cache,None).await;
@@ -259,49 +259,27 @@ async fn named_model_route_falls_back_in_configured_order() {
 }
 
 #[tokio::test]
-async fn model_fallback_chain_tries_backup_model() {
-    // 模型级降级链（学 LiteLLM fallbacks）：主模型所有通道失败 → 降级到备选模型
+async fn unknown_model_name_returns_404_and_only_routes_are_served() {
+    // 下游只能通过命名链使用模型：直接发上游模型名（非链名）→ 404，不再直接转发。
     let upstream = MockServer::start().await;
-    // 主模型 gpt-4 通道恒 500
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))
-        .and(wiremock::matchers::body_partial_json(json!({"model": "gpt-4"})))
-        .respond_with(ResponseTemplate::new(500))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":"ok","model":"deepseek-v4","choices":[]})))
         .mount(&upstream).await;
-    // 备选 gpt-4o 通道 200
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
-        .and(wiremock::matchers::body_partial_json(json!({"model": "gpt-4o"})))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "fallback", "choices": [], "model": "gpt-4o"})))
-        .mount(&upstream).await;
-
     let dir = TempDir::new().unwrap();
     let cfg = json!({
         "listen": 0,
-        "model_fallback": {"enabled": true, "chains": {"gpt-4": ["gpt-4o"]}},
-        "providers": [{
-            "name": "p", "base_url": format!("{}/v1", upstream.uri()),
-            "disabled": false, "headers": {},
-            "keys": [{"name": "主", "api-key": "sk-up"}],
-            "channels": [
-                {"id": "ch-gpt4", "name": "gpt4通道", "key_name": "主",
-                 "models": [{"name": "gpt-4", "alias": "gpt-4"}]},
-                {"id": "ch-gpt4o", "name": "gpt4o通道", "key_name": "主",
-                 "models": [{"name": "gpt-4o", "alias": "gpt-4o"}]},
-            ],
-        }],
+        "providers": [{"name":"p","base_url":format!("{}/v1",upstream.uri()),"keys":[{"name":"主","api-key":"k"}],"channels":[
+            {"id":"c1","name":"ch1","key_name":"主","models":[{"name":"deepseek-v4"}]}]}],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
     api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
-
     let state = S::new(dir.path().to_path_buf());
-    // 请求 gpt-4 → 其通道 500 → 降级到 gpt-4o → 200
-    let payload = json!({"model": "gpt-4", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
-    assert_eq!(resp.status(), StatusCode::OK, "主模型失败应降级到备选模型");
-    let b = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap().to_bytes();
-    let v: Value = serde_json::from_slice(&b).unwrap();
-    assert_eq!(v["model"], "gpt-4o", "实际由备选模型 gpt-4o 服务");
+    let payload = json!({"model":"deepseek-v4","messages":[{"role":"user","content":"hi"}]});
+    let resp = gateway::forward_chat(&state.root,&state.health,&state.pins,&state.rates,None,payload,&state.cache,None).await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND, "非链名请求应 404");
+    let reqs = upstream.received_requests().await.unwrap();
+    assert_eq!(reqs.len(), 0, "上游不应收到任何请求");
 }
 
 #[tokio::test]

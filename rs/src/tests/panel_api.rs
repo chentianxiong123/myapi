@@ -188,7 +188,7 @@ async fn channel_test_endpoint_returns_ok_with_content() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let app = build_router(S::new(dir.path().to_path_buf()));
     let (st, j) = http_post(app, "/api/channels/test", json!({"provider": "p", "channel_id": "ch1"})).await;
@@ -221,7 +221,7 @@ async fn channel_test_endpoint_reports_upstream_error() {
         }],
     });
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
 
     let app = build_router(S::new(dir.path().to_path_buf()));
     let (st, j) = http_post(app, "/api/channels/test", json!({"provider": "p", "channel_id": "ch1"})).await;
@@ -312,7 +312,7 @@ async fn tokens_auth_uses_device_key_end_to_end() {
             "keys": [{"name": "主", "api-key": "sk"}],
             "channels": [{"id": "ch1", "name": "c", "key_name": "主",
                           "models": [{"name": "m", "alias": "my-model"}]}]}]});
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
     // 设备 key → 200

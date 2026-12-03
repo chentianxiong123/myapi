@@ -700,20 +700,6 @@ pub(crate) fn strip_history_media(messages: &mut Vec<serde_json::Value>, cap: &s
     replaced
 }
 
-/// 该模型名是否存在于任一未禁用通道的 models 里（不滤能力）。
-/// 用于区分「模型不存在（404）」和「模型存在但无一个满足当前轮硬能力（409）」。
-pub(crate) fn model_exists(config: &GatewayConfig, requested_model: &str) -> bool {
-    config.providers.iter().any(|p| {
-        !p.disabled
-            && p.channels.iter().any(|c| {
-                c.models.iter().any(|m| {
-                    let external = m.alias.as_deref().unwrap_or(&m.name);
-                    external == requested_model || m.name == requested_model
-                })
-            })
-    })
-}
-
 /// 选中通道模型的能力清单（上游模型名 → 找模型定义取 capabilities）。
 /// 找不到时返回空（视为不支持任何硬能力 → 历史轮媒体一律降级）。
 pub(crate) fn upstream_caps_of(config: &GatewayConfig, selected: &SelectedChannel) -> Vec<String> {

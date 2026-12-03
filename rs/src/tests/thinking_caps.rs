@@ -25,7 +25,7 @@ async fn thinking_required_no_capability_409_end_to_end() {
             "channels": [{"id": "ch1", "name": "c1", "key_name": "主",
                           "models": [{"name": "up-model", "alias": "my-model", "capabilities": ["vision"]}]}]}]});
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
     let state = S::new(dir.path().to_path_buf());
     // chat 请求带 reasoning_effort（思考开启）→ 需要 thinking，但模型只有 vision → 409
     let payload = json!({"model": "my-model", "reasoning_effort": "high",
@@ -50,7 +50,7 @@ async fn thinking_capability_satisfied_200_end_to_end() {
             "channels": [{"id": "ch1", "name": "c1", "key_name": "主",
                           "models": [{"name": "up-model", "alias": "my-model", "capabilities": ["thinking"]}]}]}]});
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "reasoning_effort": "high",
         "messages": [{"role": "user", "content": "hi"}]});
@@ -74,7 +74,7 @@ async fn thinking_disabled_no_requirement_200_end_to_end() {
             "channels": [{"id": "ch1", "name": "c1", "key_name": "主",
                           "models": [{"name": "up-model", "alias": "my-model"}]}]}]});
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
-    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
+    api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model",
         "thinking": {"type": "disabled"},
