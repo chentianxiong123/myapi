@@ -7,11 +7,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variants = {
-  default: 'bg-teal-600 text-white hover:bg-teal-700',
+  default: 'bg-gray-900 text-white bg-gray-900',
   destructive: 'bg-red-600 text-white hover:bg-red-700',
   outline: 'border border-gray-300 bg-white hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:hover:bg-gray-700',
   ghost: 'hover:bg-gray-100 dark:hover:bg-gray-700',
-  link: 'text-teal-600 underline-offset-4 hover:underline',
+  link: 'text-gray-700 underline-offset-4 hover:underline',
 }
 
 const sizes = {

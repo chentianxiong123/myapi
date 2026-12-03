@@ -59,7 +59,7 @@ export default function Sidebar({ active, onSelect }: Props) {
             title={i18n.t(label)}
             className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm ${
               active === id
-                ? 'bg-teal-50 font-semibold text-teal-600 dark:bg-teal-900/20'
+                ? 'bg-gray-100 font-semibold text-gray-700 dark:bg-gray-800/30'
                 : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700'
             }`}
           >
@@ -98,7 +98,7 @@ export default function Sidebar({ active, onSelect }: Props) {
         <button onClick={() => setMobileOpen(true)} className="rounded-lg p-1.5 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700">
           <Menu className="h-5 w-5" />
         </button>
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-600 text-xs text-white">MY</div>
+        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gray-900 text-xs text-white">MY</div>
         <span className="font-bold">myapi</span>
       </header>
 
@@ -109,7 +109,7 @@ export default function Sidebar({ active, onSelect }: Props) {
           <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
             <div className="flex h-14 items-center justify-between border-b border-gray-200 px-4 dark:border-gray-700">
               <div className="flex items-center gap-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-600 text-xs text-white">MY</div>
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gray-900 text-xs text-white">MY</div>
                 <span className="font-bold">myapi</span>
               </div>
               <button onClick={() => setMobileOpen(false)} className="rounded-lg p-1.5 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700">

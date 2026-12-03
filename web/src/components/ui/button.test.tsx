@@ -11,7 +11,7 @@ describe('Button（UI 原子组件）', () => {
     expect(btn.tagName).toBe('BUTTON')
     expect(btn).toHaveClass(
       'inline-flex', 'rounded-md', 'text-sm', 'font-medium',
-      'bg-teal-600', 'text-white', 'hover:bg-teal-700',
+      'bg-gray-900', 'text-white', 'bg-gray-900',
       'h-9', 'px-4', 'py-2'
     )
   })
@@ -41,7 +41,7 @@ describe('Button（UI 原子组件）', () => {
     render(<Button className="h-12 bg-emerald-600">自定义</Button>)
     const btn = screen.getByRole('button', { name: '自定义' })
     expect(btn).toHaveClass('h-12', 'bg-emerald-600')
-    expect(btn).not.toHaveClass('h-9', 'bg-teal-600')
+    expect(btn).not.toHaveClass('h-9', 'bg-gray-900')
     expect(btn).toHaveClass('inline-flex')
   })
 

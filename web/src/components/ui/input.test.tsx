@@ -10,7 +10,7 @@ describe('Input（UI 原子组件）', () => {
     expect(input.tagName).toBe('INPUT')
     expect(input).toHaveClass(
       'flex', 'h-9', 'w-full', 'rounded-md', 'border', 'px-3', 'text-sm',
-      'focus-visible:ring-teal-600', 'disabled:opacity-50'
+      'focus-visible:ring-gray-400', 'disabled:opacity-50'
     )
   })
 

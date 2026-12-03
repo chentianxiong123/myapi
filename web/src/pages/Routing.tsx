@@ -170,14 +170,14 @@ export default function Routing() {
           <button onClick={reset} className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">
             <RotateCcw className="h-4 w-4" />恢复默认
           </button>
-          <button onClick={save} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-sm text-white hover:bg-teal-700 disabled:opacity-50">
+          <button onClick={save} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white bg-gray-900 disabled:opacity-50">
             <Save className="h-4 w-4" />保存
           </button>
         </div>
       </div>
 
       {/* 用户定义的命名模型链：手工顺序为意图边界，健康评分只在同优先级内调整 */}
-      <section className="rounded-xl border border-violet-200 bg-white p-5 dark:border-violet-900 dark:bg-gray-800">
+      <section className="rounded-xl border border-gray-300 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold">命名模型链</h3>
@@ -185,7 +185,7 @@ export default function Routing() {
           </div>
           <div className="flex gap-2">
             <input value={newRouteName} onChange={e => setNewRouteName(e.target.value)} placeholder="新链路名，如 coding" className="rounded border border-gray-300 px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-700" />
-            <button onClick={addRoute} className="rounded bg-violet-600 px-3 py-1.5 text-sm text-white hover:bg-violet-700">新建链路</button>
+            <button onClick={addRoute} className="rounded bg-gray-900 px-3 py-1.5 text-sm text-white bg-gray-900">新建链路</button>
           </div>
         </div>
         {Object.entries(modelRoutes).length === 0 && <p className="rounded bg-gray-50 p-4 text-center text-xs text-gray-500 dark:bg-gray-900">还没有命名链路。新建后添加真实模型名即可；配置不会更改 Provider/Channel 或生产开关。</p>}

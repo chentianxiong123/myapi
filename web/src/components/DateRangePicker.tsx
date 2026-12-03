@@ -132,7 +132,7 @@ export default function DateRangePicker({
                 onClick={() => { onChange({ preset: p.value }); setOpen(false) }}
                 className={`rounded px-2 py-1 text-xs ${
                   selection.preset === p.value
-                    ? 'bg-teal-600 text-white'
+                    ? 'bg-gray-900 text-white'
                     : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300'
                 }`}
               >
@@ -152,7 +152,7 @@ export default function DateRangePicker({
                 className="min-w-0 flex-1 rounded border border-gray-300 px-1.5 py-1 text-xs dark:border-gray-600 dark:bg-gray-700" />
             </div>
             <button onClick={applyDatetime}
-              className="mt-1.5 w-full rounded bg-teal-600 py-1 text-xs text-white hover:bg-teal-700">
+              className="mt-1.5 w-full rounded bg-gray-900 py-1 text-xs text-white bg-gray-900">
               应用
             </button>
           </div>
@@ -187,8 +187,8 @@ export default function DateRangePicker({
                     key={i}
                     onClick={() => selectDate(date)}
                     className={`rounded py-1 text-xs ${
-                      isSelected ? 'bg-teal-600 text-white' :
-                      isToday ? 'bg-teal-50 font-bold text-teal-600 dark:bg-teal-900/30' :
+                      isSelected ? 'bg-gray-900 text-white' :
+                      isToday ? 'bg-gray-100 font-bold text-gray-700 dark:bg-gray-800/30' :
                       'hover:bg-gray-100 dark:hover:bg-gray-700'
                     }`}
                   >

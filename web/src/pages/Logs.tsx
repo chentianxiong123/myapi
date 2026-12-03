@@ -242,7 +242,7 @@ export default function Logs() {
             {visiblePages().map((p, i) => (
               typeof p === 'number' ? (
                 <button key={i} onClick={() => goToPage(p)}
-                  className={`rounded-md border px-3 py-1 text-xs ${p === page ? 'border-teal-600 bg-teal-50 font-semibold text-teal-600 dark:bg-teal-900/30' : 'border-gray-300 text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700'}`}>
+                  className={`rounded-md border px-3 py-1 text-xs ${p === page ? 'border-gray-400 bg-gray-100 font-semibold text-gray-700 dark:bg-gray-800/30' : 'border-gray-300 text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700'}`}>
                   {p}
                 </button>
               ) : (

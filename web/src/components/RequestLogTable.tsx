@@ -19,7 +19,7 @@ function elapsedColor(ms: number): string {
   if (ms < 1000) return 'text-green-600'
   if (ms < 3000) return 'text-yellow-700'
   if (ms < 5000) return 'text-yellow-600'
-  if (ms < 10000) return 'text-orange-500'
+  if (ms < 10000) return 'text-gray-700'
   return 'text-red-600'
 }
 
@@ -109,7 +109,7 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
             {log.error ? (
               <span className="rounded bg-red-100 px-1 text-[9px] text-red-600 dark:bg-red-900/30">错误</span>
             ) : (
-              <span className="rounded bg-teal-100 px-1 text-[9px] text-teal-600 dark:bg-teal-900/30">消耗</span>
+              <span className="rounded bg-gray-100 px-1 text-[9px] text-gray-700 dark:bg-gray-800/30">消耗</span>
             )}
           </div>
         </div>
@@ -127,10 +127,10 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
       const isFriend = !!log.key_name?.includes('好友')
       return (
         <div className="flex items-center gap-1">
-          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-orange-100 text-[9px] font-bold text-orange-600 dark:bg-orange-900/30">
+          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-gray-100 text-[9px] font-bold text-gray-700 dark:bg-gray-800/30">
             {!log.key_name ? '?' : isFriend ? '友' : '主'}
           </span>
-          <span className={`text-xs ${isFriend ? 'text-orange-600' : 'text-gray-500'}`}>{log.key_name || '未知'}</span>
+          <span className={`text-xs ${isFriend ? 'text-gray-700' : 'text-gray-500'}`}>{log.key_name || '未知'}</span>
         </div>
       )
     }
@@ -143,7 +143,7 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
       return (
         <div>
           <div className="flex items-center gap-1.5">
-            <Layers className="h-3.5 w-3.5 text-teal-500" />
+            <Layers className="h-3.5 w-3.5 text-gray-700" />
             <span className="font-mono text-xs">{log.model}</span>
           </div>
           {log.request_model && log.request_model !== log.model && (
@@ -165,8 +165,8 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
         <div>
           {log.is_stream ? (
             <div className="flex items-center gap-1">
-              <Zap className="h-3 w-3 text-teal-500" />
-              <span className="rounded bg-teal-100 px-1 text-[9px] text-teal-600 dark:bg-teal-900/30">流</span>
+              <Zap className="h-3 w-3 text-gray-700" />
+              <span className="rounded bg-gray-100 px-1 text-[9px] text-gray-700 dark:bg-gray-800/30">流</span>
             </div>
           ) : (
             <span className="rounded bg-gray-100 px-1 text-[9px] text-gray-500 dark:bg-gray-700">—</span>
@@ -181,18 +181,18 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
       return (
         <div className="font-mono text-xs">
           <div className="flex items-center gap-1">
-            <Database className="h-3 w-3 text-purple-500" />
+            <Database className="h-3 w-3 text-gray-700" />
             {formatTokens(log.cache_read_tokens)}
           </div>
           <div className="mt-0.5 text-[10px] text-gray-400">写 {formatTokens(log.cache_creation_tokens)}</div>
         </div>
       )
     case 'cache_write':
-      return <span className="font-mono text-xs text-indigo-600">{formatTokens(log.cache_creation_tokens)}</span>
+      return <span className="font-mono text-xs text-gray-700">{formatTokens(log.cache_creation_tokens)}</span>
     case 'hit_rate':
       return <span className="font-mono text-xs">{log.cache_hit_rate.toFixed(1)}%</span>
     case 'speed':
-      return <span className="font-mono text-xs text-teal-500">{log.output_speed_tps.toFixed(0)} t/s</span>
+      return <span className="font-mono text-xs text-gray-700">{log.output_speed_tps.toFixed(0)} t/s</span>
     case 'ttft':
       return (
         <div className={`font-mono text-xs ${elapsedColor(log.ttft_ms)}`}>
@@ -202,7 +202,7 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
     case 'duration':
       return (
         <div className={`font-mono text-xs ${elapsedColor(log.latency_ms)}`}>
-          {log.duration_s.toFixed(1)}s{log.is_stream && <span className="ml-1 rounded bg-pink-100 px-1 text-[9px] text-pink-600 dark:bg-pink-900/30">Stream</span>}
+          {log.duration_s.toFixed(1)}s{log.is_stream && <span className="ml-1 rounded bg-gray-100 px-1 text-[9px] text-gray-700 dark:bg-gray-800/30">Stream</span>}
         </div>
       )
     case 'status_code':

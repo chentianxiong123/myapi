@@ -133,7 +133,7 @@ export default function Deploy() {
           <button onClick={addInstance} className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">
             <Plus className="h-4 w-4" />添加实例
           </button>
-          <button onClick={saveAll} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-sm text-white hover:bg-teal-700 disabled:opacity-50">
+          <button onClick={saveAll} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white bg-gray-900 disabled:opacity-50">
             <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />保存
           </button>
         </div>
@@ -142,10 +142,10 @@ export default function Deploy() {
       {/* 概览卡 */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: '固定入口', value: `:${entry.listen}`, sub: '客户端认的地址', icon: Network, color: 'text-teal-600' },
+          { label: '固定入口', value: `:${entry.listen}`, sub: '客户端认的地址', icon: Network, color: 'text-gray-700' },
           { label: '主节点', value: `${masterCount}`, sub: '持有入口', icon: Server, color: 'text-green-600' },
-          { label: '备用节点', value: `${backupCount}`, sub: `${running} 运行`, icon: HeartPulse, color: 'text-violet-600' },
-          { label: '总请求', value: '—', sub: '暂无指标端点', icon: Activity, color: 'text-orange-600' },
+          { label: '备用节点', value: `${backupCount}`, sub: `${running} 运行`, icon: HeartPulse, color: 'text-gray-700' },
+          { label: '总请求', value: '—', sub: '暂无指标端点', icon: Activity, color: 'text-gray-700' },
         ].map(card => (
           <div key={card.label} className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
             <div className="flex items-center gap-2 text-xs text-gray-400"><card.icon className={`h-4 w-4 ${card.color}`} />{card.label}</div>
@@ -163,7 +163,7 @@ export default function Deploy() {
           <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-1.5 text-xs text-gray-600 dark:border-gray-600 dark:bg-gray-700">客户端（pi / opencode / claude / codex）</div>
           <div className="text-gray-300">↓</div>
           {/* 固定入口（Nginx） */}
-          <div className="rounded-lg bg-teal-50 px-5 py-2 text-xs font-semibold text-teal-600 shadow-sm dark:bg-teal-900/20">
+          <div className="rounded-lg bg-gray-100 px-5 py-2 text-xs font-semibold text-gray-700 shadow-sm dark:bg-gray-800/30">
             固定入口 :{entry.listen}（Nginx）
           </div>
           <div className="text-gray-300">↓</div>
@@ -176,7 +176,7 @@ export default function Deploy() {
                   {i.name}
                   {i.role === 'master'
                     ? <span className="rounded bg-green-100 px-1 text-[9px] text-green-700 dark:bg-green-900/30">主</span>
-                    : <span className="rounded bg-violet-100 px-1 text-[9px] text-violet-700 dark:bg-violet-900/30">备</span>}
+                    : <span className="rounded bg-gray-100 px-1 text-[9px] text-gray-700 dark:bg-gray-800/30">备</span>}
                 </div>
                 <div className="mt-0.5 flex items-center gap-1 text-[10px] text-gray-400">
                   {regionIcon(i.region)}{i.address || '未配置'}
@@ -187,7 +187,7 @@ export default function Deploy() {
           <div className="text-gray-300">↓</div>
           {/* SQLite 同步 */}
           <div className="flex gap-2">
-            <div className="rounded-lg bg-orange-50 px-3 py-1.5 text-xs font-medium text-orange-600 dark:bg-orange-900/20">
+            <div className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 dark:bg-gray-800/30">
               <Database className="mr-1 inline h-3 w-3" />SQLite 文件同步（主→备）
             </div>
             <div className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs text-gray-500 dark:bg-gray-700">
@@ -200,7 +200,7 @@ export default function Deploy() {
       {/* 固定入口 + 故障切换配置 */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
-          <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Network className="h-4 w-4 text-teal-500" />固定入口</h3>
+          <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Network className="h-4 w-4 text-gray-700" />固定入口</h3>
           <div className="grid grid-cols-2 gap-3">
             <div><label className="mb-1 block text-xs text-gray-500">监听端口（客户端认）</label>
               <input type="number" value={entry.listen} onChange={e => setEntry({ ...entry, listen: parseInt(e.target.value) || 18345 })}
@@ -217,7 +217,7 @@ export default function Deploy() {
 
         {/* SQLite 同步 */}
         <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
-          <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Database className="h-4 w-4 text-orange-500" />SQLite 同步</h3>
+          <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Database className="h-4 w-4 text-gray-700" />SQLite 同步</h3>
           <label className="mb-1 flex items-center gap-1.5 text-xs text-gray-500">
             <input type="checkbox" checked={sync.enabled} onChange={e => setSync({ ...sync, enabled: e.target.checked })} />
             启用主→备 SQLite 文件同步
@@ -238,7 +238,7 @@ export default function Deploy() {
           </div>
           <div className="mt-3 flex items-center justify-between">
             <span className="text-xs text-gray-400">上次同步：{sync.lastSync ? new Date(sync.lastSync).toLocaleTimeString('zh-CN') : '—'}</span>
-            <button onClick={syncNow} disabled={busy} className="flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1 text-xs text-white hover:bg-teal-700 disabled:opacity-50">
+            <button onClick={syncNow} disabled={busy} className="flex items-center gap-1 rounded-lg bg-gray-900 px-3 py-1 text-xs text-white bg-gray-900 disabled:opacity-50">
               <FileDown className="h-3 w-3" />立即同步
             </button>
           </div>
@@ -252,7 +252,7 @@ export default function Deploy() {
             <h3 className="flex items-center gap-2 text-sm font-semibold"><Zap className="h-4 w-4 text-amber-500" />生成的 Nginx 配置（放到常驻机，不要装手机）</h3>
             <div className="flex gap-2">
               <button onClick={copyNginxConf} className="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">复制</button>
-              <button onClick={downloadNginxConf} className="rounded bg-teal-600 px-2 py-1 text-xs text-white hover:bg-teal-700">下载</button>
+              <button onClick={downloadNginxConf} className="rounded bg-gray-900 px-2 py-1 text-xs text-white bg-gray-900">下载</button>
             </div>
           </div>
           <pre className="max-h-72 overflow-auto rounded bg-gray-900 p-3 font-mono text-xs text-gray-100">{nginxConf}</pre>

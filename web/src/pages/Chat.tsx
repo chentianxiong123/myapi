@@ -110,7 +110,7 @@ export default function Chat() {
           {messages.length === 0 && <div className="flex h-full items-center justify-center text-gray-400">发送一条消息测试模型连通性</div>}
           {messages.map((m, i) => (
             <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[80%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${m.role === 'user' ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200'}`}>
+              <div className={`max-w-[80%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${m.role === 'user' ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200'}`}>
                 {m.content}
               </div>
             </div>
@@ -127,7 +127,7 @@ export default function Chat() {
               rows={2}
               className="flex-1 resize-none rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700"
             />
-            <button onClick={send} disabled={busy || !input.trim()} className="flex w-20 items-center justify-center rounded-lg bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-50">
+            <button onClick={send} disabled={busy || !input.trim()} className="flex w-20 items-center justify-center rounded-lg bg-gray-900 text-white bg-gray-900 disabled:opacity-50">
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </button>
           </div>

@@ -334,7 +334,7 @@ export default function Providers() {
               <button
                 onClick={applyUpstreamModels}
                 disabled={applyBusy || (checkedAdd.size === 0 && checkedRemove.size === 0)}
-                className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs text-white hover:bg-teal-700 disabled:opacity-50"
+                className="rounded-lg bg-gray-900 px-3 py-1.5 text-xs text-white bg-gray-900 disabled:opacity-50"
               >
                 {applyBusy ? '应用中…' : `应用（+${checkedAdd.size} / −${checkedRemove.size}）`}
               </button>
@@ -350,7 +350,7 @@ export default function Providers() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={saveConfig} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-sm text-white hover:bg-teal-700 disabled:opacity-50">
+          <button onClick={saveConfig} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white bg-gray-900 disabled:opacity-50">
             <Key className="h-4 w-4" />保存
           </button>
           <button onClick={addProvider} className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">
@@ -396,7 +396,7 @@ export default function Providers() {
                     <Key className="h-4 w-4 text-gray-400" />
                     <span className="text-sm font-medium">密钥池</span>
                     <span className="text-xs text-gray-400">通道引用这里的名字（第一个默认为「主」）</span>
-                    <button onClick={() => addKey(idx)} className="ml-auto text-xs text-teal-600 hover:text-teal-700">+ 添加密钥</button>
+                    <button onClick={() => addKey(idx)} className="ml-auto text-xs text-gray-700 text-gray-700">+ 添加密钥</button>
                   </div>
                   <div className="space-y-1">
                     {p.keys.map((k, kidx) => (
@@ -481,7 +481,7 @@ export default function Providers() {
                     <Route className="h-4 w-4 text-gray-400" />
                     <span className="text-sm font-medium">通道</span>
                     <span className="text-xs text-gray-400">一条通道 = 密钥×路径×模型映射（模型按权重分流到通道）</span>
-                    <button onClick={() => addChannel(idx)} className="ml-auto flex items-center gap-1 text-xs text-teal-600 hover:text-teal-700"><Plus className="h-3 w-3" />添加通道</button>
+                    <button onClick={() => addChannel(idx)} className="ml-auto flex items-center gap-1 text-xs text-gray-700 text-gray-700"><Plus className="h-3 w-3" />添加通道</button>
                   </div>
 
                   {p.channels.length === 0 && (
@@ -605,13 +605,13 @@ export default function Providers() {
                                 <button
                                   onClick={() => detectUpstreamModels(idx, cidx)}
                                   disabled={diffBusy}
-                                  className="text-xs text-violet-600 hover:text-violet-700 disabled:opacity-50"
+                                  className="text-xs text-gray-700 text-gray-700 disabled:opacity-50"
                                   title="纯手动检测上游模型变更（返回新增/已消失，勾选后才写）"
                                 >
                                   {diffBusy ? '检测中…' : '🔍 检测变更'}
                                 </button>
                               )}
-                              <button onClick={() => addChannelModel(idx, cidx, 'openai_chat')} className="text-xs text-teal-600 hover:text-teal-700">+ 添加</button>
+                              <button onClick={() => addChannelModel(idx, cidx, 'openai_chat')} className="text-xs text-gray-700 text-gray-700">+ 添加</button>
                             </div>
                           </div>
                           <div className="overflow-x-auto">

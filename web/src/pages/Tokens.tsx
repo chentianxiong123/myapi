@@ -77,7 +77,7 @@ export default function Tokens() {
           <p className="text-sm text-gray-500">主密钥由 gateway.yaml 配置；这里管理分配给好友/设备的独立密钥</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={newFriend} className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-sm text-white hover:bg-teal-700">
+          <button onClick={newFriend} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white bg-gray-900">
             <Plus className="h-4 w-4" />分享给好友
           </button>
         </div>
@@ -85,7 +85,7 @@ export default function Tokens() {
 
       {/* 主密钥说明：后端不返回 master，也不返回用量统计，前端不展示假密钥/假统计 */}
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
-        <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Key className="h-4 w-4 text-teal-500" />主密钥</h3>
+        <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Key className="h-4 w-4 text-gray-700" />主密钥</h3>
         <p className="text-sm text-gray-500">主密钥由 gateway.yaml 的 auth.api_keys 配置，前端不展示明文，也不统计用量。</p>
         <p className="mt-2 text-xs text-gray-400">查看使用该密钥的请求请到「通用日志」页；工具区分靠 User-Agent。</p>
       </div>
@@ -93,7 +93,7 @@ export default function Tokens() {
       {/* 好友密钥（表格） */}
       <div className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-gray-700">
-          <h3 className="flex items-center gap-2 text-sm font-semibold"><User className="h-4 w-4 text-violet-500" />好友密钥</h3>
+          <h3 className="flex items-center gap-2 text-sm font-semibold"><User className="h-4 w-4 text-gray-700" />好友密钥</h3>
           <span className="text-xs text-gray-400">{friends.length} 个设备</span>
         </div>
         <div className="overflow-x-auto">
@@ -111,12 +111,12 @@ export default function Tokens() {
                     <div className="flex items-center gap-1 font-mono text-xs">
                       <span>{showFriendKeys.has(f.name) ? f.key : f.key.slice(0, 14) + '••••••'}</span>
                       <button onClick={() => { const s = new Set(showFriendKeys); s.has(f.name) ? s.delete(f.name) : s.add(f.name); setShowFriendKeys(s) }} className="text-gray-400 hover:text-gray-600"><Check className="h-3 w-3" /></button>
-                      <button onClick={() => copyKey(f.key)} className="text-gray-400 hover:text-teal-600"><Copy className="h-3 w-3" /></button>
+                      <button onClick={() => copyKey(f.key)} className="text-gray-400 text-gray-700"><Copy className="h-3 w-3" /></button>
                     </div>
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex gap-1">
-                      <button onClick={() => setEditing({ name: f.name, key: f.key, isNew: false })} title="编辑" className="text-gray-400 hover:text-teal-600"><Pencil className="h-3.5 w-3.5" /></button>
+                      <button onClick={() => setEditing({ name: f.name, key: f.key, isNew: false })} title="编辑" className="text-gray-400 text-gray-700"><Pencil className="h-3.5 w-3.5" /></button>
                       <button onClick={() => removeFriend(f)} title="删除" className="text-gray-400 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
                     </div>
                   </td>
@@ -153,7 +153,7 @@ export default function Tokens() {
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button onClick={() => setEditing(null)} className="rounded-lg border border-gray-300 px-4 py-1.5 text-sm hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">取消</button>
-              <button onClick={saveFriend} className="rounded-lg bg-teal-600 px-4 py-1.5 text-sm text-white hover:bg-teal-700">保存</button>
+              <button onClick={saveFriend} className="rounded-lg bg-gray-900 px-4 py-1.5 text-sm text-white bg-gray-900">保存</button>
             </div>
           </div>
         </div>
