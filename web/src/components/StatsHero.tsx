@@ -1,4 +1,4 @@
-import { Activity, Zap, AlertTriangle, Server, Layers, Database, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react'
+import { Activity, AlertTriangle, Layers, Database, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react'
 import type { StatsSummary } from '@/lib/types'
 
 interface Props {
@@ -20,8 +20,8 @@ function formatPercent(n: number): string {
 export default function StatsHero({ stats, loading }: Props) {
   if (loading || !stats) {
     return (
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-        {[...Array(8)].map((_, i) => (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+        {[...Array(6)].map((_, i) => (
           <div key={i} className="h-24 animate-pulse rounded-xl bg-gray-200 dark:bg-gray-700" />
         ))}
       </div>
@@ -65,20 +65,6 @@ export default function StatsHero({ stats, loading }: Props) {
       color: 'text-gray-900 dark:text-white bg-gray-100 dark:bg-gray-800/30',
     },
     {
-      label: '缓存写入',
-      value: formatTokens(stats.total_cache_creation_tokens),
-      sub: '首次',
-      icon: Database,
-      color: 'text-gray-900 dark:text-white bg-gray-100 dark:bg-gray-800/30',
-    },
-    {
-      label: '平均首字',
-      value: `${stats.avg_ttft_ms.toFixed(0)}ms`,
-      sub: `均延迟 ${stats.avg_latency_ms.toFixed(0)}ms`,
-      icon: Zap,
-      color: 'text-gray-900 dark:text-white bg-gray-100 dark:bg-gray-800/30',
-    },
-    {
       label: '错误率',
       value: formatPercent(stats.error_rate),
       sub: `${stats.error_count} 次`,
@@ -88,7 +74,7 @@ export default function StatsHero({ stats, loading }: Props) {
   ]
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
       {cards.map(({ label, value, sub, icon: Icon, color }) => (
         <div
           key={label}

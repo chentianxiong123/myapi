@@ -50,16 +50,16 @@ describe('StatsHero（统计概览）', () => {
 
   it('stats=null 且 loading=false 时也显示骨架（!stats 分支）', () => {
     const { container } = render(<StatsHero stats={null} loading={false} />)
-    expect(container.querySelectorAll('.animate-pulse')).toHaveLength(8)
+    expect(container.querySelectorAll('.animate-pulse')).toHaveLength(6)
     expect(screen.queryByText('请求数')).not.toBeInTheDocument()
   })
 
-  it('渲染全部 8 张卡与 8 个 lucide 图标', () => {
+  it('渲染全部 6 张卡与 6 个 lucide 图标', () => {
     const { container } = render(<StatsHero stats={stats} loading={false} />)
-    const labels = ['请求数', '总 Tokens', '输入 Tokens', '输出 Tokens', '缓存读取', '缓存写入', '平均首字', '错误率']
+    const labels = ['请求数', '总 Tokens', '输入 Tokens', '输出 Tokens', '缓存读取', '错误率']
     labels.forEach(label => expect(screen.getByText(label)).toBeInTheDocument())
-    expect(container.querySelectorAll('.rounded-xl.border')).toHaveLength(8)
-    expect(container.querySelectorAll('svg')).toHaveLength(8)
+    expect(container.querySelectorAll('.rounded-xl.border')).toHaveLength(6)
+    expect(container.querySelectorAll('svg')).toHaveLength(6)
   })
 
   it('formatTokens 三档边界：M / k / 原始数字，百分比按后端百分点直接显示', () => {
@@ -85,8 +85,6 @@ describe('StatsHero（统计概览）', () => {
     expect(cardOf('输出 Tokens')).toHaveTextContent('均速 45.6 tok/s')
     expect(cardOf('缓存读取')).toHaveTextContent('500.0k')
     expect(cardOf('缓存读取')).toHaveTextContent('命中率 39.4%')
-    expect(cardOf('缓存写入')).toHaveTextContent('999')
-    expect(cardOf('平均首字')).toHaveTextContent('246ms')
     expect(cardOf('错误率')).toHaveTextContent('2.4%')
     expect(cardOf('错误率')).toHaveTextContent('29 次')
   })
@@ -102,6 +100,5 @@ describe('StatsHero（统计概览）', () => {
     render(<StatsHero stats={small} loading={false} />)
     expect(cardOf('输入 Tokens')).toHaveTextContent('新鲜 999')
     expect(cardOf('输出 Tokens')).toHaveTextContent('12')
-    expect(cardOf('缓存写入')).toHaveTextContent('0')
   })
 })

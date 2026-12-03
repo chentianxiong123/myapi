@@ -78,11 +78,10 @@ describe('Dashboard 页（仪表盘）', () => {
     stubFetch()
     render(<Dashboard />)
 
-    // StatsHero：请求数 / 成功率 / 错误率 / 平均首字
+    // StatsHero：请求数 / 成功率 / 错误率
     expect(await screen.findByText('1,234')).toBeInTheDocument()
     expect(screen.getByText('成功 95.0%')).toBeInTheDocument()
     expect(screen.getByText('5.0%')).toBeInTheDocument()
-    expect(screen.getByText('245ms')).toBeInTheDocument()
     // ProviderStats：供应商名 / 请求数 / 平均 TTFT
     expect(screen.getByText('Provider 状态')).toBeInTheDocument()
     expect(screen.getByText('deepseek')).toBeInTheDocument()
