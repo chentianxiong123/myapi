@@ -65,7 +65,6 @@ export default function Mcp() {
       <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
         <div>
           <h2 className="text-lg font-semibold">MCP 接口</h2>
-          <p className="text-sm text-gray-500">搜索/识图作为 MCP 工具暴露给 agent（学 9router mcp_tools）</p>
         </div>
         <button onClick={saveAll} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white bg-gray-900 disabled:opacity-50">
           <Save className="h-4 w-4" />保存
@@ -170,7 +169,6 @@ export default function Mcp() {
             </div>
           ))}
         </div>
-        <p className="mt-2 text-xs text-gray-400">agent（claude/opencode/codex）的 mcpServers 引用这些，搜索/识图走 MCP 而非 HTTP 端点</p>
       </div>
     </div>
   )

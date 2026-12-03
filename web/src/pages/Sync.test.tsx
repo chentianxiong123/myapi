@@ -312,7 +312,6 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     const enableCb = within(header).getByRole('checkbox')
     fireEvent.click(enableCb)
     expect(enableCb).toBeChecked()
-    expect(screen.getByText(/1 个已覆盖/)).toBeInTheDocument()
 
     fireEvent.change(screen.getByPlaceholderText('全局 128000'), { target: { value: '200000' } })
     fireEvent.change(screen.getByPlaceholderText('全局 8192'), { target: { value: '4096' } })
@@ -331,7 +330,6 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
 
     fireEvent.click(enableCb)
     expect(enableCb).not.toBeChecked()
-    expect(screen.getByText(/0 个已覆盖/)).toBeInTheDocument()
     expect(screen.getByText(/未启用——此工具使用全局默认值/)).toBeInTheDocument()
   })
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus, Trash2, ChevronDown, ChevronRight, Key, Layers, Globe, Zap, RefreshCw, Route, ArrowLeftRight } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import StatusBar from '@/components/StatusBar'
+import InfoTooltip from '@/components/InfoTooltip'
 import { postJSON } from '@/lib/api'
 import type { Provider, ModelProtocol, ProxyPool, Channel } from '@/lib/types'
 import { MODEL_PROTOCOLS, PROXY_STRATEGIES, MODEL_KINDS } from '@/lib/types'
@@ -345,9 +346,6 @@ export default function Providers() {
       <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
         <div>
           <h2 className="text-lg font-semibold">Providers</h2>
-          <p className="text-sm text-gray-500">
-            上游供应商 · 密钥池 + 通道（一条通道 = 密钥×路径×模型映射，学 LiteLLM Deployment）
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={saveConfig} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white bg-gray-900 disabled:opacity-50">
@@ -395,7 +393,7 @@ export default function Providers() {
                   <div className="mb-1 flex items-center gap-2">
                     <ArrowLeftRight className="h-4 w-4 text-gray-400" />
                     <span className="text-sm font-medium">透传 Headers</span>
-                    <span className="text-xs text-gray-400">下游请求头 → 上游（特殊配置，默认关闭）</span>
+                    <InfoTooltip text="下游请求头 → 上游（特殊配置，默认关闭）。供应商未配时用配置页「透传 Headers 默认规则」兜底；authorization/cookie/host 等敏感头永不透传。" />
                   </div>
                   <input
                     value={p.header_passthrough || ''}
@@ -403,9 +401,6 @@ export default function Providers() {
                     placeholder="* = 全部非敏感 | re:^X- = 正则匹配 | 空 = 不透传"
                     className="w-full max-w-md rounded border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700"
                   />
-                  <p className="mt-1 text-[11px] text-gray-400">
-                    供应商未配时用配置页「透传 Headers 默认规则」兜底；authorization/cookie/host 等敏感头永不透传。
-                  </p>
                 </div>
 
                 {/* ② 密钥池 */}
@@ -498,7 +493,6 @@ export default function Providers() {
                   <div className="mb-2 flex items-center gap-2">
                     <Route className="h-4 w-4 text-gray-400" />
                     <span className="text-sm font-medium">通道</span>
-                    <span className="text-xs text-gray-400">一条通道 = 密钥×路径×模型映射（模型按权重分流到通道）</span>
                     <button onClick={() => addChannel(idx)} className="ml-auto flex items-center gap-1 text-xs text-gray-900 dark:text-white text-gray-900 dark:text-white"><Plus className="h-3 w-3" />添加通道</button>
                   </div>
 

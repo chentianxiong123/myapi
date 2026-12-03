@@ -102,7 +102,6 @@ export default function Heatmap({ data, loading }: HeatmapProps) {
       <div className="mb-1 flex items-center justify-between">
         <div>
           <h3 className="text-sm font-semibold">使用热力图</h3>
-          <p className="text-xs text-gray-400">过去 53 周的每日用量，颜色深浅可直接对比</p>
         </div>
       </div>
 

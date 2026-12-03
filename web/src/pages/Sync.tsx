@@ -368,7 +368,6 @@ export default function Sync() {
           <h3 className="flex items-center gap-2 text-sm font-semibold"><Settings className="h-4 w-4" />全局 Agent 配置（默认值）</h3>
           <button onClick={() => setAgentConfig(DEFAULT_AGENT_CONFIG)} className="text-xs text-gray-400 hover:text-gray-800 dark:text-gray-100">重置</button>
         </div>
-        <p className="mb-4 text-xs text-gray-400">所有 agent 共用；个别不一样的用下方「单点覆盖」（{overriddenCount} 个已覆盖）</p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div><label className="mb-1 block text-xs text-gray-500">全局上下文窗口</label>
             <input type="number" value={agentConfig.context_window} onChange={e => updateAgentConfig('context_window', parseInt(e.target.value) || 0)}

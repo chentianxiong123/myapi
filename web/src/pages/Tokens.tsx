@@ -86,7 +86,6 @@ export default function Tokens() {
       <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
         <div>
           <h2 className="text-lg font-semibold">密钥管理</h2>
-          <p className="text-sm text-gray-500">主密钥（#1）用于你自己；分享密钥（#2+）分给好友/设备</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => setEditing({ name: '', key: '', isNew: true })} disabled={!master} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white disabled:opacity-40">
@@ -99,7 +98,6 @@ export default function Tokens() {
       <div className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-gray-700">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><Crown className="h-4 w-4 text-gray-900 dark:text-white" />主密钥</h3>
-          <span className="text-xs text-gray-400">用于你自己（网关鉴权）</span>
         </div>
         {master ? (
           <div className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -178,9 +176,6 @@ export default function Tokens() {
                 <div><label className="mb-1 block text-xs text-gray-500">密钥（后端生成，不可改）</label>
                   <input value={editing.key} readOnly
                     className="w-full rounded border border-gray-300 px-2 py-1.5 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
-              )}
-              {editing.isNew && (
-                <p className="text-xs text-gray-400">密钥由后端安全生成，创建后显示在列表中。后端只存密钥名与密钥值，不提供额度/过期/用量等字段。</p>
               )}
             </div>
             <div className="mt-5 flex justify-end gap-2">

@@ -77,7 +77,6 @@ export default function Chat() {
       <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
         <div>
           <h2 className="text-lg font-semibold">在线测试</h2>
-          <p className="text-sm text-gray-500">选模型发消息，验证网关链路（模型 + 密钥 + 路由）</p>
         </div>
       </div>
 

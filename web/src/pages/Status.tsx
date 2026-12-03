@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { toast } from '@/components/Toast'
+import InfoTooltip from '@/components/InfoTooltip'
 import type { SystemStatus, StorageStatus, ErrorDistribution, LatencyHistogram, UpdateCheck } from '@/lib/types'
 
 /** 系统监测页：全部真数据（失败显示空/错误，不造假） */
@@ -260,14 +261,13 @@ export default function Status() {
         <div className="flex flex-wrap gap-2">
           <button onClick={doReload} disabled={busy}
             className="flex items-center gap-1 rounded-lg border border-gray-300 px-3 py-2 text-xs hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700">
-            <RotateCcw className="h-3 w-3" />重载配置（不重启进程）
+            <RotateCcw className="h-3 w-3" />重载配置（不重启进程）<InfoTooltip text="热重载不杀进程；周期任务间隔变更需下次启动生效。上游探测仅在点击时手动发起，不自动打真实上游。" />
           </button>
           <button onClick={doExport}
             className="flex items-center gap-1 rounded-lg border border-gray-300 px-3 py-2 text-xs hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">
             <Download className="h-3 w-3" />导出配置（YAML + DB）
           </button>
         </div>
-        <p className="mt-2 text-[11px] text-gray-400">热重载不杀进程；周期任务间隔变更需下次启动生效。上游探测仅在点击时手动发起，不自动打真实上游。</p>
       </Card>
     </div>
   )

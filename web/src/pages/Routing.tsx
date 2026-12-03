@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import StatusBar from '@/components/StatusBar'
+import InfoTooltip from '@/components/InfoTooltip'
 import { postJSON } from '@/lib/api'
 import type { RoutingConfig, CircuitState } from '@/lib/types'
 import {
@@ -155,16 +156,12 @@ export default function Routing() {
     <div className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 md:px-6 md:pb-6">
       {usingDefault && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
-          后端未配置路由策略，当前显示的是默认建议值（未保存前不会影响网关）
         </div>
       )}
       {/* 头部 + Auto 开关 */}
       <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
         <div>
           <h2 className="text-lg font-semibold">路由策略</h2>
-          <p className="text-sm text-gray-500">
-            配完通道就自动路由（延迟感知 + 黏性省 token + 三态熔断），开箱即用
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button onClick={reset} className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">
@@ -180,8 +177,7 @@ export default function Routing() {
       <section className="rounded-xl border border-gray-300 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold">命名模型链</h3>
-            <p className="mt-1 text-xs text-gray-500">客户端请求链路名；硬能力先过滤，失败沿用户配置顺序转移。动态评分不会跨 priority 调整。</p>
+            <h3 className="text-sm font-semibold">命名模型链 <InfoTooltip text="客户端请求链路名；硬能力先过滤，失败沿用户配置顺序转移。动态评分不会跨 priority 调整。" /></h3>
           </div>
           <div className="flex gap-2">
             <input value={newRouteName} onChange={e => setNewRouteName(e.target.value)} placeholder="新链路名，如 coding" className="rounded border border-gray-300 px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-700" />
@@ -292,7 +288,6 @@ export default function Routing() {
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-[11px] text-gray-400">最多保留最近 100 条命名链选择/故障转移记录，每 10 秒刷新。</p>
       </div>
 
       {/* ② 通道熔断状态（实时） */}
@@ -327,7 +322,6 @@ export default function Routing() {
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-[11px] text-gray-400">closed 正常放行 · open 熔断跳过 · half_open 试探恢复（学 cc-switch 三态机）</p>
       </div>
 
       {/* ③ 高级设置（折叠，开箱即用默认收起） */}

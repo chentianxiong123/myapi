@@ -124,7 +124,6 @@ export default function Deploy() {
       <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
         <div>
           <h2 className="text-lg font-semibold">部署</h2>
-          <p className="text-sm text-gray-500">主备高可用 · 客户端固定入口 + Nginx 多 upstream 故障切换 + SQLite 同步</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={genNginxConf} disabled={busy} className="flex items-center gap-1.5 rounded-lg border border-amber-300 px-3 py-1.5 text-sm text-amber-600 hover:bg-amber-50 dark:border-amber-600 dark:hover:bg-amber-900/20 disabled:opacity-50">
@@ -212,7 +211,6 @@ export default function Deploy() {
           <div className="mt-3"><label className="mb-1 block text-xs text-gray-500">proxy_next_upstream（故障切换）</label>
             <input value={entry.nextUpstream} onChange={e => setEntry({ ...entry, nextUpstream: e.target.value })}
               className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
-          <p className="mt-2 text-xs text-gray-400">客户端认固定入口，主节点挂了 Nginx 自动切到备用（proxy_next_upstream）</p>
         </div>
 
         {/* SQLite 同步 */}
@@ -256,7 +254,6 @@ export default function Deploy() {
             </div>
           </div>
           <pre className="max-h-72 overflow-auto rounded bg-gray-900 p-3 font-mono text-xs text-gray-100">{nginxConf}</pre>
-          <p className="mt-2 text-xs text-gray-400">部署到 Nginx 常驻机后 reload：nginx -s reload。客户端认 :{entry.listen}，主挂自动切备。</p>
         </div>
       )}
 

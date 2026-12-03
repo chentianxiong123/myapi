@@ -41,7 +41,6 @@ describe('Heatmap（使用热力图）', () => {
   it('空数据：渲染 53×7 格子、标题、图例与 0 汇总', () => {
     const { container } = render(<Heatmap data={[]} />)
     expect(screen.getByText('使用热力图')).toBeInTheDocument()
-    expect(screen.getByText(/过去 53 周/)).toBeInTheDocument()
     expect(screen.getByText(/0 Tokens · 0 次请求/)).toBeInTheDocument()
     const cells = container.querySelectorAll('.aspect-square')
     expect(cells).toHaveLength(371)

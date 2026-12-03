@@ -57,7 +57,6 @@ export default function ProxyPools() {
       <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
         <div>
           <h2 className="text-lg font-semibold">代理池</h2>
-          <p className="text-sm text-gray-500">学 9router proxyPools：多个代理池，Provider 引用 + 选择策略</p>
         </div>
         <div className="flex gap-2">
           <button onClick={addPool} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white bg-gray-900">
