@@ -238,9 +238,9 @@ describe('Logs 页（通用日志）', () => {
     expect(screen.getAllByRole('columnheader').some(th => th.textContent === '状态码')).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: '状态码' }))
     expect(screen.getAllByRole('columnheader').some(th => th.textContent === '状态码')).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: '使用者' }))
-    expect(screen.getAllByRole('columnheader').some(th => th.textContent === '使用者')).toBe(true)
-    expect(screen.getAllByText('主密钥').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: '请求链' }))
+    expect(screen.getAllByRole('columnheader').some(th => th.textContent === '请求链')).toBe(true)
+    expect(screen.getAllByText('auto').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: /^列 / }))
   })
 
@@ -302,8 +302,7 @@ describe('Logs 页（通用日志）', () => {
     expect(screen.getByText('0 t/s')).toBeInTheDocument()
     expect(screen.getByText('-')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /^列 / }))
-    fireEvent.click(screen.getByRole('button', { name: '使用者' }))
+    // 使用者列默认显示：稀疏行密钥为空时显示「未知」，不猜来源
     expect(screen.getByText('未知')).toBeInTheDocument()
     expect(screen.queryByText('主密钥')).not.toBeInTheDocument()
   })

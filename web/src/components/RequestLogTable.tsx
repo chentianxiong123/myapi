@@ -118,13 +118,14 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
         </div>
       )
     case 'key_name': {
-      const isFriend = !!log.key_name?.includes('好友')
+      // 设备/好友/主密钥统一对待：只记密钥名，不做分类（不靠名字猜“主/友”）
+      const name = log.key_name?.trim() || ''
       return (
-        <div className="flex items-center gap-1">
-          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-gray-100 text-[9px] font-bold text-gray-900 dark:text-white dark:bg-gray-800/30">
-            {!log.key_name ? '?' : isFriend ? '友' : '主'}
+        <div className="flex items-center gap-1.5">
+          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-gray-100 text-[9px] font-bold text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+            {name ? name.slice(0, 1) : '?'}
           </span>
-          <span className={`text-xs ${isFriend ? 'text-gray-900 dark:text-white' : 'text-gray-500'}`}>{log.key_name || '未知'}</span>
+          <span className="text-xs text-gray-900 dark:text-gray-100">{name || '未知'}</span>
         </div>
       )
     }

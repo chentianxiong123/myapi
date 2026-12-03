@@ -4,7 +4,7 @@
  */
 export const REQUEST_LOG_COLUMNS = [
   { id: 'time', label: '时间', defaultVisible: true, locked: true },
-  { id: 'key_name', label: '使用者', defaultVisible: false },
+  { id: 'key_name', label: '使用者', defaultVisible: true },
   { id: 'provider', label: 'Provider', defaultVisible: true },
   { id: 'model', label: '模型', defaultVisible: true },
   { id: 'request_model', label: '请求链', defaultVisible: false },
