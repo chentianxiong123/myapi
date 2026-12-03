@@ -208,6 +208,50 @@ pub(crate) async fn get_model_route_status(State(s): State<S>) -> axum::Json<Val
 /// GET /api/settings：运行时配置（DB settings 表，与 YAML 分离）。
 
 /// 返回 meta（key/标签/默认/说明）+ values（当前值，缺失时用默认）。
+/// POST /api/login：面板登录（可关闭）。panel_password 空=不启用鉴权。
+pub(crate) async fn post_login(State(s): State<S>, Json(payload): Json<Value>) -> axum::response::Response {
+    let pw = crate::runtime_settings::get_or(
+        &s.root,
+        crate::runtime_settings::KEY_PANEL_PASSWORD,
+        crate::runtime_settings::DEFAULT_PANEL_PASSWORD,
+    );
+    if pw.trim().is_empty() {
+        // 未启用鉴权：视为已登录
+        return axum::Json(json!({"ok": true, "authenticated": true, "enabled": false})).into_response();
+    }
+    let input = payload.get("password").and_then(|v| v.as_str()).unwrap_or("");
+    if input != pw {
+        return (axum::http::StatusCode::UNAUTHORIZED, axum::Json(json!({"ok": false, "error": "密码错误"}))).into_response();
+    }
+    let token = crate::panel_auth::issue_token(&pw);
+    let cookie = format!("{}={}; HttpOnly; Path=/; Max-Age={}; SameSite=Lax", crate::panel_auth::COOKIE_NAME, token, crate::panel_auth::TTL_SECS);
+    ([(axum::http::header::SET_COOKIE, cookie)], axum::Json(json!({"ok": true, "authenticated": true, "enabled": true}))).into_response()
+}
+
+/// POST /api/logout：清会话 cookie。
+pub(crate) async fn post_logout() -> axum::response::Response {
+    let cookie = format!("{}={}; HttpOnly; Path=/; Max-Age=0; SameSite=Lax", crate::panel_auth::COOKIE_NAME, "");
+    ([(axum::http::header::SET_COOKIE, cookie)], axum::Json(json!({"ok": true}))).into_response()
+}
+
+/// GET /api/me：前端检查面板登录态（enabled=是否启用鉴权；authenticated=当前是否已登录）。
+pub(crate) async fn get_me(State(s): State<S>, headers: axum::http::HeaderMap) -> axum::response::Response {
+    let pw = crate::runtime_settings::get_or(
+        &s.root,
+        crate::runtime_settings::KEY_PANEL_PASSWORD,
+        crate::runtime_settings::DEFAULT_PANEL_PASSWORD,
+    );
+    if pw.trim().is_empty() {
+        return axum::Json(json!({"ok": true, "enabled": false, "authenticated": true})).into_response();
+    }
+    let cookie = headers.get(axum::http::header::COOKIE).and_then(|v| v.to_str().ok());
+    let authed = crate::panel_auth::extract_from_cookie(cookie)
+        .as_deref()
+        .map(|t| crate::panel_auth::verify_token(&pw, t))
+        .unwrap_or(false);
+    axum::Json(json!({"ok": true, "enabled": true, "authenticated": authed})).into_response()
+}
+
 pub(crate) async fn get_settings(State(s): State<S>) -> axum::response::Response {
     let meta = crate::runtime_settings::metadata();
     let items: Vec<Value> = meta.into_iter().map(|(key, label, default, desc, ty)| {

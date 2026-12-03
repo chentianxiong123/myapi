@@ -21,6 +21,7 @@ futures-core = "0.3"
 futures-util = "0.3"
 bytes = "1"
 sha2 = "0.10"
+hmac = "0.12"
 http-body-util = "0.1"
 
 [dev-dependencies]

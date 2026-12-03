@@ -19,6 +19,7 @@ pub mod core {
 
 use axum::{
     extract::{Query, State},
+    middleware,
     response::IntoResponse,
     routing::{get, post},
     Json, Router,
@@ -376,8 +377,56 @@ gateway_section_handler!(get_providers, post_providers, "providers");
 gateway_section_handler!(get_routing, post_routing, "routing");
 gateway_section_handler!(get_proxypools, post_proxypools, "proxy_pools");
 
+/// 面板登录中间件（可关闭）：panel_password 空=不鉴权。
+/// 公开路径：/health、/v1/*（下游客户端，用 API key）、/api/login|logout|me。
+/// 其他（/api/*、/stats/*、页面）需登录：未登录页面→302 /login；API→401。
+async fn require_panel_login(
+    State(s): State<S>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path().to_string();
+    let is_public = path == "/health"
+        || path.starts_with("/v1/")
+        || matches!(path.as_str(), "/api/login" | "/api/logout" | "/api/me");
+    if is_public {
+        return next.run(req).await;
+    }
+    let pw = runtime_settings::get_or(&s.root, KEY_PANEL_PASSWORD, DEFAULT_PANEL_PASSWORD);
+    if pw.trim().is_empty() {
+        return next.run(req).await;
+    }
+    let cookie = req
+        .headers()
+        .get(axum::http::header::COOKIE)
+        .and_then(|v| v.to_str().ok());
+    let authed = panel_auth::extract_from_cookie(cookie)
+        .as_deref()
+        .map(|t| panel_auth::verify_token(&pw, t))
+        .unwrap_or(false);
+    if authed {
+        return next.run(req).await;
+    }
+    // 未登录：页面（HTML）→ 302 /login；API → 401
+    let is_html = req
+        .headers()
+        .get(axum::http::header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .map(|a| a.contains("text/html"))
+        .unwrap_or(false);
+    if is_html {
+        return (axum::http::StatusCode::FOUND, [(axum::http::header::LOCATION, "/login")])
+            .into_response();
+    }
+    (axum::http::StatusCode::UNAUTHORIZED, axum::Json(json!({"ok": false, "error": "未登录"})))
+        .into_response()
+}
+
 pub fn build_router(state: S) -> Router {
     Router::new()
+        .route("/api/login", post(post_login))
+        .route("/api/logout", post(post_logout))
+        .route("/api/me", get(get_me))
         .route("/api/config", get(get_config).post(post_config))
  .route("/api/config/export", get(get_config_export))
  .route("/api/settings", get(get_settings).post(post_settings))
@@ -444,6 +493,7 @@ pub fn build_router(state: S) -> Router {
         .route("/health", get(health))
         .route("/v1/health/upstream", get(gateway_health_upstream))
         .fallback_service(ServeDir::new(root().parent().unwrap_or(&root()).join("web").join("dist")))
+        .layer(middleware::from_fn_with_state(state.clone(), require_panel_login))
         .layer(CorsLayer::permissive()) // 跨域：前端/浏览器调网关（个人网关内网用，permissive）
         .with_state(state)
 }
@@ -511,6 +561,8 @@ mod config_io;
 pub(crate) use config_io::*;
 mod runtime_settings;
 pub(crate) use runtime_settings::*;
+mod panel_auth;
+pub(crate) use panel_auth::*;
 mod monitoring;
 pub(crate) use monitoring::*;
 

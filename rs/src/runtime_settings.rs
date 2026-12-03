@@ -38,7 +38,10 @@ pub fn init_table(root: &Path) -> Result<(), String> {
 
 /// 读单个设置（不存在返回 None）
 pub fn get(root: &Path, key: &str) -> Option<String> {
-    let conn = Connection::open(settings_db_path(root)).ok()?;
+    // 不存在不创建空 DB 文件（否则后续 list 读到“有 DB 无表”误判为损坏）
+    let p = settings_db_path(root);
+    if !p.exists() { return None; }
+    let conn = Connection::open(&p).ok()?;
     conn.query_row(
         "SELECT value FROM settings WHERE key = ?1",
         params![key], |r| r.get::<_, String>(0),

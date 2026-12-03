@@ -11,6 +11,7 @@
 
 mod helpers;
 mod panel_api;
+mod panel_login;
 mod forward_failover;
 mod stress_boundary;
 mod multi_turn_stream;

@@ -29,6 +29,17 @@ pub(super) async fn http_get(router: Router, uri: &str) -> (StatusCode, Value) {
     (status, json)
 }
 
+pub(super) async fn http_get_with_cookie(router: Router, uri: &str, cookie: &str) -> (StatusCode, Value) {
+    let resp = router
+        .oneshot(Request::get(uri).header("cookie", cookie).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, json)
+}
+
 pub(super) async fn http_post(router: Router, uri: &str, body: Value) -> (StatusCode, Value) {
     let resp = router.oneshot(
         Request::post(uri)

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { Activity, Sun, Moon, Languages } from 'lucide-react'
+import { Activity, Sun, Moon, Languages, LogOut } from 'lucide-react'
 import { useTheme } from '@/contexts/ThemeContext'
 
 // 各路由对应的标题 key（与 Sidebar 导航一致）
@@ -34,6 +34,12 @@ export default function AppHeader({ active }: { active: string }) {
     localStorage.setItem('language', next)
   }
 
+  function logout() {
+    fetch('/api/logout', { method: 'POST' })
+      .catch(() => {})
+      .finally(() => window.location.reload())
+  }
+
   return (
     <header
       className="relative z-30 hidden h-[var(--app-header-height,3.5rem)] shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-5 md:flex dark:border-gray-700 dark:bg-gray-800"
@@ -53,6 +59,10 @@ export default function AppHeader({ active }: { active: string }) {
         <button onClick={toggleLanguage} title="切换语言"
           className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700">
           <Languages className="h-4 w-4" />
+        </button>
+        <button onClick={logout} title="退出登录"
+          className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700">
+          <LogOut className="h-4 w-4" />
         </button>
       </div>
     </header>

@@ -11,6 +11,7 @@ import Chat from './pages/Chat'
 import Sync from './pages/Sync'
 import Tokens from './pages/Tokens'
 import Deploy from './pages/Deploy'
+import Login from './pages/Login'
 import Status from './pages/Status'
 import Sidebar from './components/Sidebar'
 import AppHeader from './components/AppHeader'
@@ -40,6 +41,21 @@ function tabFromHash(): string {
 
 export default function App() {
   const [tab, setTab] = useState(tabFromHash)
+  // 面板登录态（可关闭：enabled=false 直接进面板）
+  const [auth, setAuth] = useState<{ loading: boolean; enabled: boolean; authed: boolean }>({
+    loading: true,
+    enabled: false,
+    authed: true,
+  })
+
+  useEffect(() => {
+    fetch('/api/me')
+      .then(r => r.json())
+      .then(d =>
+        setAuth({ loading: false, enabled: !!d.enabled, authed: !!d.authenticated }),
+      )
+      .catch(() => setAuth({ loading: false, enabled: false, authed: true }))
+  }, [])
 
   // 同步 URL → state（前进/后退/手动改 hash）
   useEffect(() => {
@@ -56,6 +72,16 @@ export default function App() {
   }
 
   const Page = PAGES[tab] || Dashboard
+
+  if (auth.loading) {
+    return (
+      <div className="flex h-svh items-center justify-center text-sm text-gray-400">加载中…</div>
+    )
+  }
+  // 未登录（启用鉴权但无有效会话）：显示登录页
+  if (auth.enabled && !auth.authed) {
+    return <Login onSuccess={() => setAuth(prev => ({ ...prev, authed: true }))} />
+  }
 
   // 布局（对齐 newapi）：整页 flex-col 锁死不滚动；顶栏固定；下方 side+main 占满剩余高度；
   // 只有 main 内部滚动。min-h-0 是让 flex 子项可收缩、内部滚动生效的关键；
