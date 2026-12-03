@@ -25,23 +25,25 @@ fn auth_configured_requires_valid_key() {
 }
 
 #[test]
-fn auth_device_name_distinguishes_multi_device() {
-    // 多设备身份区分：Named {name,key} → 鉴权返回设备名（日志/统计按设备聚合）
+fn auth_key_no_distinguishes_multi_key() {
+    // 多密钥身份区分：Named {name,key} → 鉴权返回密钥名；日志 downstream_key 记编号（#1 主密钥 / #2+ 分享）
     let auth = AuthConfig {
         api_keys: vec![
-            AuthKey::Named { name: "手机".into(), key: "sk-phone".into() },
+            AuthKey::Named { name: "主密钥".into(), key: "sk-phone".into() },
             AuthKey::Named { name: "笔记本".into(), key: "sk-laptop".into() },
         ],
         daily_token_budget: None,
     };
-    // 每设备独立 key → 识别出对应设备名
-    assert_eq!(validate_auth(&auth, Some("Bearer sk-phone")).unwrap(), Some("手机".into()));
+    // 每密钥独立 key → 鉴权识别出对应密钥名
+    assert_eq!(validate_auth(&auth, Some("Bearer sk-phone")).unwrap(), Some("主密钥".into()));
     assert_eq!(validate_auth(&auth, Some("Bearer sk-laptop")).unwrap(), Some("笔记本".into()));
     // 未知 key → 401
     assert!(validate_auth(&auth, Some("Bearer sk-evil")).is_err());
-    // downstream_key 同样返回设备名
-    assert_eq!(downstream_key(&auth, Some("Bearer sk-phone")), Some("手机".into()));
-    assert_eq!(downstream_key(&auth, Some("Bearer sk-laptop")), Some("笔记本".into()));
+    // downstream_key 返回密钥编号；未匹配返回 None（不兜底记原始 token）
+    assert_eq!(downstream_key(&auth, Some("Bearer sk-phone")), Some("#1".into()));
+    assert_eq!(downstream_key(&auth, Some("Bearer sk-laptop")), Some("#2".into()));
+    assert_eq!(downstream_key(&auth, Some("Bearer sk-evil")), None);
+    assert_eq!(downstream_key(&auth, None), None);
 }
 
 #[test]

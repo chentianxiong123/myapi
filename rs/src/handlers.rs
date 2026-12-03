@@ -231,7 +231,17 @@ pub(crate) async fn post_settings(State(s): State<S>, Json(payload): Json<Value>
 }
 
 pub(crate) async fn get_tokens(State(s): State<S>) -> axum::response::Response {
-    axum::Json(json!({"ok": true, "tokens": read_auth_keys(&s.root)})).into_response()
+    let keys = read_auth_keys(&s.root);
+    // #1 = 主密钥，#2+ = 分享密钥；编号 = 列表位置，与日志 downstream_key 一致
+    let tokens: Vec<Value> = keys.iter().enumerate().map(|(i, k)| {
+        json!({
+            "no": i + 1,
+            "is_master": i == 0,
+            "name": k.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+            "key": k.get("key").and_then(|v| v.as_str()).unwrap_or(""),
+        })
+    }).collect();
+    axum::Json(json!({"ok": true, "tokens": tokens})).into_response()
 }
 
 /// GET /api/system/status：系统状态（健康/版本/uptime/存储形态/rollup 配置）
@@ -307,6 +317,8 @@ fn generate_device_key() -> String {
 
 pub(crate) async fn post_token(State(s): State<S>, Json(p): Json<Value>) -> axum::response::Response {
     let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    // master=true 创建主密钥（#1，仅 api_keys 为空时允许）；不传则创建分享密钥（#2+）
+    let master = p.get("master").and_then(|v| v.as_bool()).unwrap_or(false);
     if name.is_empty() {
         return axum::Json(json!({"ok": false, "error": "name 必填"})).into_response();
     }
@@ -314,8 +326,14 @@ pub(crate) async fn post_token(State(s): State<S>, Json(p): Json<Value>) -> axum
     let key = p.get("key").and_then(|v| v.as_str()).filter(|k| !k.is_empty())
         .map(|s| s.to_string()).unwrap_or_else(generate_device_key);
     let mut keys = read_auth_keys(&s.root);
+    if master && !keys.is_empty() {
+        return axum::Json(json!({"ok": false, "error": "主密钥已存在（#1）"})).into_response();
+    }
+    if !master && keys.is_empty() {
+        return axum::Json(json!({"ok": false, "error": "请先创建主密钥（#1），再创建分享密钥"})).into_response();
+    }
     if keys.iter().any(|k| k.get("name").and_then(|v| v.as_str()) == Some(name)) {
-        return axum::Json(json!({"ok": false, "error": format!("设备 {} 已存在", name)})).into_response();
+        return axum::Json(json!({"ok": false, "error": format!("密钥 {} 已存在", name)})).into_response();
     }
     keys.push(json!({"name": name, "key": key}));
     match write_auth_keys(&s.root, &keys) {
@@ -326,17 +344,19 @@ pub(crate) async fn post_token(State(s): State<S>, Json(p): Json<Value>) -> axum
 
 pub(crate) async fn put_token(State(s): State<S>, Json(p): Json<Value>) -> axum::response::Response {
     let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let new_name = p.get("new_name").and_then(|v| v.as_str()).unwrap_or(name);
     let key = p.get("key").and_then(|v| v.as_str()).unwrap_or("");
     let mut keys = read_auth_keys(&s.root);
     let mut found = false;
     for k in keys.iter_mut() {
         if k.get("name").and_then(|v| v.as_str()) == Some(name) {
+            k["name"] = json!(new_name);
             k["key"] = json!(key);
             found = true;
         }
     }
     if !found {
-        return axum::Json(json!({"ok": false, "error": format!("设备 {} 不存在", name)})).into_response();
+        return axum::Json(json!({"ok": false, "error": format!("密钥 {} 不存在", name)})).into_response();
     }
     match write_auth_keys(&s.root, &keys) {
         Ok(_) => axum::Json(json!({"ok": true})).into_response(),
@@ -346,9 +366,14 @@ pub(crate) async fn put_token(State(s): State<S>, Json(p): Json<Value>) -> axum:
 
 pub(crate) async fn delete_token(State(s): State<S>, Json(p): Json<Value>) -> axum::response::Response {
     let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    let keys: Vec<Value> = read_auth_keys(&s.root).into_iter()
+    let keys = read_auth_keys(&s.root);
+    // 主密钥（#1）不可删：删了网关鉴权直接断
+    if keys.iter().position(|k| k.get("name").and_then(|v| v.as_str()) == Some(name)) == Some(0) {
+        return axum::Json(json!({"ok": false, "error": "主密钥不可删除（删除后网关鉴权会中断）"})).into_response();
+    }
+    let filtered: Vec<Value> = keys.into_iter()
         .filter(|k| k.get("name").and_then(|v| v.as_str()) != Some(name)).collect();
-    match write_auth_keys(&s.root, &keys) {
+    match write_auth_keys(&s.root, &filtered) {
         Ok(_) => axum::Json(json!({"ok": true})).into_response(),
         Err(e) => axum::Json(json!({"ok": false, "error": e.to_string()})).into_response(),
     }

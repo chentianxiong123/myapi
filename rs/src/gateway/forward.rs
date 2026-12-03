@@ -60,7 +60,7 @@ pub async fn forward_generic(
         .as_deref()
         .unwrap_or("session");
     let pin_key = session_key(&payload, auth_header, granularity);
-    let dkey = device_name.or_else(|| downstream_key(&config.auth, auth_header)); // 多设备身份：日志/记账按设备名
+    let dkey = downstream_key(&config.auth, auth_header); // 日志/记账/预算统一按密钥编号（#1 主密钥 / #2+ 分享）
 
     if let Some((route_name, route)) = model_route_for(&config, &requested_model) {
         // 响应缓存查询（学 LiteLLM caching）：非流式 + 启用缓存 → 命中直接返回

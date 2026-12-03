@@ -245,10 +245,17 @@ async fn tokens_crud_end_to_end() {
     let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(j["tokens"].as_array().unwrap().len(), 0, "初始无 token");
 
-    // POST 不传 key → 后端 CSPRNG 生成并返回（前端不再 Math.random 造假）
-    let gen_payload = json!({"name": "生成设备"});
+    // 先创建分享密钥 → 拒绝（必须先有主密钥 #1）
+    let share_first = json!({"name": "手机"});
     let resp = router.clone().oneshot(Request::post("/api/tokens").header("content-type", "application/json")
-        .body(Body::from(gen_payload.to_string())).unwrap()).await.unwrap();
+        .body(Body::from(share_first.to_string())).unwrap()).await.unwrap();
+    let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(j["ok"], false, "空列表时创建分享密钥应被拒");
+
+    // POST master → 主密钥 #1，key 由后端 CSPRNG 生成并返回（前端不 Math.random 造假）
+    let master = json!({"name": "主密钥", "master": true});
+    let resp = router.clone().oneshot(Request::post("/api/tokens").header("content-type", "application/json")
+        .body(Body::from(master.to_string())).unwrap()).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(j["ok"], true);
@@ -256,44 +263,53 @@ async fn tokens_crud_end_to_end() {
     assert!(generated.starts_with("sk-myapi-"), "key 前缀: {}", generated);
     assert_eq!(generated.len(), "sk-myapi-".len() + 32, "key 应为 16 字节 hex: {}", generated);
     assert!(generated["sk-myapi-".len()..].chars().all(|c| c.is_ascii_hexdigit()), "key 应为 hex");
-    // 回读确认落库
+    // 回读确认落库（no=1, is_master=true）
     let resp = router.clone().oneshot(Request::get("/api/tokens").body(Body::empty()).unwrap()).await.unwrap();
     let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(j["tokens"][0]["key"], generated, "生成的 key 应落 gateway.yaml");
-    // 删除生成设备，恢复后续用例的初始状态
-    let del_gen = json!({"name": "生成设备"});
-    router.clone().oneshot(Request::delete("/api/tokens").header("content-type", "application/json")
-        .body(Body::from(del_gen.to_string())).unwrap()).await.unwrap();
+    assert_eq!(j["tokens"][0]["no"], 1);
+    assert_eq!(j["tokens"][0]["is_master"], true);
+    assert_eq!(j["tokens"][0]["name"], "主密钥");
 
-    // POST 加设备（显式 key 仍兼容）
+    // DELETE 主密钥 → 拒绝（删了网关鉴权就断）
+    let del_master = json!({"name": "主密钥"});
+    let resp = router.clone().oneshot(Request::delete("/api/tokens").header("content-type", "application/json")
+        .body(Body::from(del_master.to_string())).unwrap()).await.unwrap();
+    let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(j["ok"], false, "主密钥不可删");
+
+    // POST 分享密钥（显式 key 仍兼容）
     let add = json!({"name": "手机", "key": "sk-phone"});
     let resp = router.clone().oneshot(Request::post("/api/tokens").header("content-type", "application/json")
         .body(Body::from(add.to_string())).unwrap()).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 
-    // GET 回读（设备名+key 落 gateway.yaml）
+    // GET 回读（分享密钥 no=2, is_master=false，落 gateway.yaml）
     let resp = router.clone().oneshot(Request::get("/api/tokens").body(Body::empty()).unwrap()).await.unwrap();
     let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(j["tokens"][0]["name"], "手机");
-    assert_eq!(j["tokens"][0]["key"], "sk-phone");
+    assert_eq!(j["tokens"][1]["no"], 2);
+    assert_eq!(j["tokens"][1]["is_master"], false);
+    assert_eq!(j["tokens"][1]["name"], "手机");
+    assert_eq!(j["tokens"][1]["key"], "sk-phone");
 
-    // PUT 改 key
-    let upd = json!({"name": "手机", "key": "sk-phone-v2"});
+    // PUT 改名 + 改 key
+    let upd = json!({"name": "手机", "new_name": "手机2", "key": "sk-phone-v2"});
     let resp = router.clone().oneshot(Request::put("/api/tokens").header("content-type", "application/json")
         .body(Body::from(upd.to_string())).unwrap()).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let resp = router.clone().oneshot(Request::get("/api/tokens").body(Body::empty()).unwrap()).await.unwrap();
     let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(j["tokens"][0]["key"], "sk-phone-v2", "PUT 应更新 key");
+    assert_eq!(j["tokens"][1]["name"], "手机2", "PUT 应更新密钥名");
+    assert_eq!(j["tokens"][1]["key"], "sk-phone-v2", "PUT 应更新 key");
 
-    // DELETE 删
-    let del = json!({"name": "手机"});
+    // DELETE 删分享密钥（只剩主密钥）
+    let del = json!({"name": "手机2"});
     let resp = router.clone().oneshot(Request::delete("/api/tokens").header("content-type", "application/json")
         .body(Body::from(del.to_string())).unwrap()).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let resp = router.clone().oneshot(Request::get("/api/tokens").body(Body::empty()).unwrap()).await.unwrap();
     let j: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(j["tokens"].as_array().unwrap().len(), 0, "DELETE 应删空");
+    assert_eq!(j["tokens"].as_array().unwrap().len(), 1, "DELETE 后只剩主密钥");
 }
 
 #[tokio::test]

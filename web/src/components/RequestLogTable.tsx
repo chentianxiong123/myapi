@@ -90,7 +90,7 @@ export default function RequestLogTable({ logs, loading, columns = DEFAULT_COLUM
 
 const COLUMN_LABELS: Record<RequestLogColumnId, string> = {
   time: '时间',
-  key_name: '使用者',
+  key_name: '密钥',
   provider: 'Provider',
   model: '模型',
   request_model: '请求链',
@@ -118,14 +118,12 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
         </div>
       )
     case 'key_name': {
-      // 设备/好友/主密钥统一对待：只记密钥名，不做分类（不靠名字猜“主/友”）
-      const name = log.key_name?.trim() || ''
+      // 日志记的是密钥编号（#1 主密钥 / #2+ 分享密钥），直接显示编号
+      const no = log.key_name?.trim() || ''
       return (
         <div className="flex items-center gap-1.5">
-          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-gray-100 text-[9px] font-bold text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-            {name ? name.slice(0, 1) : '?'}
-          </span>
-          <span className="text-xs text-gray-900 dark:text-gray-100">{name || '未知'}</span>
+          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-gray-100 text-[9px] font-bold text-gray-600 dark:bg-gray-700 dark:text-gray-300">钥</span>
+          <span className="font-mono text-xs text-gray-900 dark:text-gray-100">{no || '未知'}</span>
         </div>
       )
     }

@@ -57,13 +57,14 @@ pub fn validate_auth(auth: &AuthConfig, auth_header: Option<&str>) -> Result<Opt
     Err("无效的 API key".into())
 }
 
-/// 取下游设备名（多设备身份区分：Named→name；Plain→key 本身；未配→原始 key 兜底）
+/// 取下游密钥编号（日志来源标识）：#1 = 主密钥，#2+ = 分享密钥。
+/// 编号 = auth.api_keys 列表位置，与 /api/tokens 返回的 no 一致。未匹配返回 None（不兜底记原始 token）。
 pub(crate) fn downstream_key(auth: &AuthConfig, auth_header: Option<&str>) -> Option<String> {
     let token = auth_header.and_then(|h| h.strip_prefix("Bearer "))?;
-    for k in &auth.api_keys {
+    for (i, k) in auth.api_keys.iter().enumerate() {
         if k.matches(token) {
-            return Some(k.device_name().to_string());
+            return Some(format!("#{}", i + 1));
         }
     }
-    Some(token.to_string())
+    None
 }
