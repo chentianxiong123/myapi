@@ -62,7 +62,7 @@ describe('Sidebar（导航）', () => {
 
   it('active 项高亮，非 active 项不高亮', () => {
     render(<Sidebar active="tokens" onSelect={() => {}} />)
-    expect(screen.getByText('密钥').closest('button')).toHaveClass('font-semibold', 'text-blue-600')
+    expect(screen.getByText('密钥').closest('button')).toHaveClass('font-semibold', 'text-teal-blue')
     expect(screen.getByText('供应商').closest('button')).not.toHaveClass('font-semibold')
   })
 

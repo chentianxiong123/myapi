@@ -38,7 +38,7 @@ export default function AppHeader({ active }: { active: string }) {
     <header
       className="relative z-30 hidden h-[var(--app-header-height,3.5rem)] shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-5 md:flex dark:border-gray-700 dark:bg-gray-800"
     >
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-xs font-bold text-white">MY</div>
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-blue text-xs font-bold text-white">MY</div>
       <span className="font-bold">myapi</span>
       <span className="mx-1 h-4 w-px bg-gray-200 dark:bg-gray-700" />
       <span className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">

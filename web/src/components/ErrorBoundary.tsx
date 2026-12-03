@@ -26,7 +26,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             <p className="mb-4 text-gray-500">{this.state.error?.message}</p>
             <button
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
+              className="inline-flex items-center gap-2 rounded-lg bg-teal-blue px-4 py-2 text-white hover:bg-teal-blue"
             >
               <RefreshCw className="h-4 w-4" />刷新页面
             </button>

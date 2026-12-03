@@ -105,7 +105,7 @@ export default function Models() {
       {/* 总览卡（学 StatsHero） */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
-          { label: '模型总数', value: summary.total, sub: '对外暴露', icon: Layers, color: 'text-blue-600' },
+          { label: '模型总数', value: summary.total, sub: '对外暴露', icon: Layers, color: 'text-teal-blue' },
           { label: '未采集', value: summary.noData, sub: '无请求数据', icon: Activity, color: 'text-gray-500' },
           { label: '健康', value: summary.healthy, sub: '≥99% 成功率', icon: ShieldCheck, color: 'text-green-600' },
           { label: '降级', value: summary.degraded, sub: '90~99%', icon: AlertTriangle, color: 'text-amber-600' },
@@ -130,7 +130,7 @@ export default function Models() {
             <div key={m.id} className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
               {/* 模型头：alias + 类型 + 整体健康 */}
               <div className="mb-3 flex items-center gap-2">
-                <Layers className="h-4 w-4 text-blue-600" />
+                <Layers className="h-4 w-4 text-teal-blue" />
                 <span className="font-mono font-semibold">{m.alias}</span>
                 <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-700">{KIND_LABEL[m.kind || 'chat']}</span>
                 <span className="ml-auto flex items-center gap-1 text-xs">
@@ -184,7 +184,7 @@ export default function Models() {
                       </div>
                       {/* 命中比进度条 */}
                       <div className="mt-1 h-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-                        <div className={`h-full ${cooling ? 'bg-red-400' : 'bg-blue-500'}`} style={{ width: `${pct}%` }} />
+                        <div className={`h-full ${cooling ? 'bg-red-400' : 'bg-teal-blue'}`} style={{ width: `${pct}%` }} />
                       </div>
                       {/* 熔断原因 */}
                       {cooling && h.cooldown_reason && (

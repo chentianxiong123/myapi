@@ -38,7 +38,7 @@ export default function Settings() {
                 onClick={() => setTheme(value as any)}
                 className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm ${
                   theme === value
-                    ? 'border-blue-600 bg-blue-50 text-blue-600 dark:bg-blue-900/20'
+                    ? 'border-teal-blue bg-teal-blue text-teal-blue dark:bg-teal-blue/20'
                     : 'border-gray-300 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700'
                 }`}
               >
@@ -62,7 +62,7 @@ export default function Settings() {
                 onClick={() => { i18n.changeLanguage(value); localStorage.setItem('language', value) }}
                 className={`rounded-lg border px-3 py-2 text-sm ${
                   i18n.language === value
-                    ? 'border-blue-600 bg-blue-50 text-blue-600 dark:bg-blue-900/20'
+                    ? 'border-teal-blue bg-teal-blue text-teal-blue dark:bg-teal-blue/20'
                     : 'border-gray-300 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700'
                 }`}
               >
