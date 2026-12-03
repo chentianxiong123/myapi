@@ -150,46 +150,6 @@ export default function Config() {
         </div>
       </div>
 
-      {/* 网关配置：路由策略 */}
-      <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
-        <h3 className="mb-4 text-sm font-semibold">路由策略</h3>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs text-gray-500">策略</label>
-            <select
-              value={config.routing.strategy}
-              onChange={e => setConfig({ ...config, routing: { ...config.routing, strategy: e.target.value as any } })}
-              className="w-full rounded border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700"
-            >
-              <option value="latency-based">延迟优先</option>
-              <option value="round-robin">轮询</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-gray-500">会话粘性</label>
-            <select
-              value={config.routing.session_affinity ? 'true' : 'false'}
-              onChange={e => setConfig({ ...config, routing: { ...config.routing, session_affinity: e.target.value === 'true' } })}
-              className="w-full rounded border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700"
-            >
-              <option value="true">开启</option>
-              <option value="false">关闭</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-gray-500">透传 Headers</label>
-            <select
-              value={config.routing.passthrough_headers ? 'true' : 'false'}
-              onChange={e => setConfig({ ...config, routing: { ...config.routing, passthrough_headers: e.target.value === 'true' } })}
-              className="w-full rounded border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700"
-            >
-              <option value="true">开启</option>
-              <option value="false">关闭</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
       {/* 运行时配置（DB settings，与 YAML 分离；学 sub2api 双层） */}
       <RuntimeSettings />
 

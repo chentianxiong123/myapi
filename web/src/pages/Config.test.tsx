@@ -77,18 +77,13 @@ function stubFetch(opts: {
 describe('Config 页（网关配置 + 运行时参数）', () => {
   beforeEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('渲染 /api/config 真数据（Provider / 模型 / 路由策略）', async () => {
+  it('渲染 /api/config 真数据（Provider / 模型）', async () => {
     stubFetch()
     render(<Config />)
     expect(await screen.findByText('Provider 管理')).toBeInTheDocument()
     expect(screen.getByDisplayValue('DeepSeek 官方')).toBeInTheDocument()
     expect(screen.getByDisplayValue('https://api.deepseek.com/v1')).toBeInTheDocument()
     expect(screen.getByDisplayValue('deepseek-v4')).toBeInTheDocument()
-    expect(screen.getByText('路由策略')).toBeInTheDocument()
-    const selects = screen.getAllByRole('combobox') as HTMLSelectElement[]
-    expect(selects[0].value).toBe('latency-based')
-    expect(selects[1].value).toBe('true')
-    expect(selects[2].value).toBe('false')
   })
 
   it('渲染 /api/settings 运行时参数真数据（label / key / value / desc）', async () => {
@@ -138,7 +133,7 @@ describe('Config 页（网关配置 + 运行时参数）', () => {
     expect(screen.queryByText('日志级别')).not.toBeInTheDocument()
   })
 
-  it('添加 / 编辑 / 删除 Provider 及切换路由策略', async () => {
+  it('添加 / 编辑 / 删除 Provider', async () => {
     stubFetch()
     render(<Config />)
     await screen.findByDisplayValue('DeepSeek 官方')
@@ -147,9 +142,6 @@ describe('Config 页（网关配置 + 运行时参数）', () => {
     expect(screen.getAllByPlaceholderText('Provider 名称')).toHaveLength(2)
     fireEvent.change(screen.getAllByPlaceholderText('Provider 名称')[1], { target: { value: '新建供应商' } })
     expect(screen.getByDisplayValue('新建供应商')).toBeInTheDocument()
-
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'round-robin' } })
-    expect((screen.getAllByRole('combobox')[0] as HTMLSelectElement).value).toBe('round-robin')
 
     const delButtons = document.querySelectorAll('button.text-red-500')
     expect(delButtons.length).toBeGreaterThan(0)
@@ -243,23 +235,7 @@ describe('Config 页（网关配置 + 运行时参数）', () => {
     expect(screen.getByDisplayValue('sk-new-key')).toBeInTheDocument()
   })
 
-  it('切换会话粘性与透传 Headers 下拉时更新路由配置', async () => {
-    stubFetch()
-    render(<Config />)
-    await screen.findByDisplayValue('DeepSeek 官方')
-
-    const selects = screen.getAllByRole('combobox') as HTMLSelectElement[]
-    expect(selects[1].value).toBe('true')
-    expect(selects[2].value).toBe('false')
-    fireEvent.change(selects[1], { target: { value: 'false' } })
-    fireEvent.change(selects[2], { target: { value: 'true' } })
-
-    const after = screen.getAllByRole('combobox') as HTMLSelectElement[]
-    expect(after[1].value).toBe('false')
-    expect(after[2].value).toBe('true')
-  })
-
-  it('模型 alias 缺省 / 会话粘性为 false / 透传为 true 时渲染另一分支', async () => {
+  it('模型 alias 缺省时渲染空别名', async () => {
     stubFetch({
       config: {
         providers: [{
@@ -276,10 +252,6 @@ describe('Config 页（网关配置 + 运行时参数）', () => {
 
     const aliasInput = document.querySelector('input[placeholder="alias"]') as HTMLInputElement
     expect(aliasInput.value).toBe('')
-    const selects = screen.getAllByRole('combobox') as HTMLSelectElement[]
-    expect(selects[0].value).toBe('round-robin')
-    expect(selects[1].value).toBe('false')
-    expect(selects[2].value).toBe('true')
   })
 
   it('保存配置请求失败时提示保存失败', async () => {
