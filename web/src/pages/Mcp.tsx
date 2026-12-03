@@ -75,10 +75,10 @@ export default function Mcp() {
       {/* 概览 */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: 'MCP 工具', value: `${tools.filter(t => t.enabled).length}/${tools.length}`, sub: '启用', icon: Plug, color: 'text-gray-700' },
-          { label: '搜索', value: tools.find(t => t.tool === 'search')?.enabled ? '开' : '关', sub: 'webSearch', icon: Search, color: 'text-gray-700' },
-          { label: '识图', value: tools.find(t => t.tool === 'vision')?.enabled ? '开' : '关', sub: 'vision', icon: Eye, color: 'text-gray-700' },
-          { label: 'MCP Server', value: `${servers.filter(s => s.enabled).length}`, sub: '启动', icon: Server, color: 'text-gray-700' },
+          { label: 'MCP 工具', value: `${tools.filter(t => t.enabled).length}/${tools.length}`, sub: '启用', icon: Plug, color: 'text-gray-900 dark:text-white' },
+          { label: '搜索', value: tools.find(t => t.tool === 'search')?.enabled ? '开' : '关', sub: 'webSearch', icon: Search, color: 'text-gray-900 dark:text-white' },
+          { label: '识图', value: tools.find(t => t.tool === 'vision')?.enabled ? '开' : '关', sub: 'vision', icon: Eye, color: 'text-gray-900 dark:text-white' },
+          { label: 'MCP Server', value: `${servers.filter(s => s.enabled).length}`, sub: '启动', icon: Server, color: 'text-gray-900 dark:text-white' },
         ].map(card => (
           <div key={card.label} className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
             <div className="flex items-center gap-2 text-xs text-gray-400"><card.icon className={`h-4 w-4 ${card.color}`} />{card.label}</div>
@@ -96,7 +96,7 @@ export default function Mcp() {
           {tools.map((t, i) => (
             <div key={t.tool} className="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
               <div className="flex items-center gap-2">
-                {t.tool === 'search' ? <Search className="h-4 w-4 text-gray-700" /> : <Eye className="h-4 w-4 text-gray-700" />}
+                {t.tool === 'search' ? <Search className="h-4 w-4 text-gray-900 dark:text-white" /> : <Eye className="h-4 w-4 text-gray-900 dark:text-white" />}
                 <span className="font-medium">{t.tool === 'search' ? '搜索（webSearch）' : '识图（vision）'}</span>
                 <label className="ml-auto flex items-center gap-1 text-xs text-gray-500">
                   <input type="checkbox" checked={t.enabled} onChange={() => toggleTool(i)} />启用
@@ -133,7 +133,7 @@ export default function Mcp() {
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><Server className="h-4 w-4" />MCP Server（agent 的 mcpServers 配置）</h3>
-          <button onClick={addServer} className="flex items-center gap-1 text-xs text-gray-700 text-gray-700"><Plus className="h-3 w-3" />添加 Server</button>
+          <button onClick={addServer} className="flex items-center gap-1 text-xs text-gray-900 dark:text-white text-gray-900 dark:text-white"><Plus className="h-3 w-3" />添加 Server</button>
         </div>
         <div className="space-y-2">
           {servers.length === 0 && <p className="text-xs text-gray-400">暂无 MCP Server 配置（数据来自 /api/mcp）</p>}

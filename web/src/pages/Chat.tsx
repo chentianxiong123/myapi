@@ -104,7 +104,7 @@ export default function Chat() {
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2 dark:border-gray-700">
           <span className="flex items-center gap-1.5 text-sm font-medium"><Terminal className="h-4 w-4" />对话</span>
           {busy && <span className="text-xs text-gray-400">耗时 {elapsed}s…</span>}
-          <button onClick={clearChat} className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-600"><Eraser className="h-3 w-3" />清空</button>
+          <button onClick={clearChat} className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-800 dark:text-gray-100"><Eraser className="h-3 w-3" />清空</button>
         </div>
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {messages.length === 0 && <div className="flex h-full items-center justify-center text-gray-400">发送一条消息测试模型连通性</div>}

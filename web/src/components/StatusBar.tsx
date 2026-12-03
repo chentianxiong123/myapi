@@ -15,7 +15,7 @@ export default function StatusBar({ busy, text, onClear }: Props) {
       {onClear && (
         <button
           onClick={onClear}
-          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+          className="text-gray-400 hover:text-gray-800 dark:text-gray-100 dark:hover:text-gray-300"
         >
           清空日志
         </button>

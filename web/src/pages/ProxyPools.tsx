@@ -69,7 +69,7 @@ export default function ProxyPools() {
       {/* 概览 */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {[
-          { label: '代理池', value: `${pools.length}`, sub: `${active} 启用`, icon: Globe, color: 'text-gray-700' },
+          { label: '代理池', value: `${pools.length}`, sub: `${active} 启用`, icon: Globe, color: 'text-gray-900 dark:text-white' },
           { label: '可用', value: `${pools.filter(p => p.testStatus === 'ok').length}`, sub: '测试通过', icon: Check, color: 'text-green-600' },
           { label: '失效', value: `${pools.filter(p => p.testStatus === 'fail').length}`, sub: '测试失败', icon: X, color: 'text-red-500' },
         ].map(card => (
@@ -116,7 +116,7 @@ export default function ProxyPools() {
                 className={p.isActive ? 'text-green-500 hover:text-green-700' : 'text-gray-300 hover:text-gray-500'}>
                 <Power className="h-4 w-4" />
               </button>
-              <button onClick={() => setEditing({ ...p })} title="编辑" className="text-gray-400 text-gray-700"><Pencil className="h-4 w-4" /></button>
+              <button onClick={() => setEditing({ ...p })} title="编辑" className="text-gray-400 text-gray-900 dark:text-white"><Pencil className="h-4 w-4" /></button>
               <button onClick={() => removePool(p)} title="删除" className="text-gray-400 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
             </div>
           ))}
@@ -130,7 +130,7 @@ export default function ProxyPools() {
           <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800" onClick={e => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-sm font-semibold"><Shield className="h-4 w-4" />{pools.some(p => p.id === editing.id) ? '编辑代理池' : '新建代理池'}</h3>
-              <button onClick={() => setEditing(null)} className="text-gray-400 hover:text-gray-600">✕</button>
+              <button onClick={() => setEditing(null)} className="text-gray-400 hover:text-gray-800 dark:text-gray-100">✕</button>
             </div>
             <div className="space-y-3">
               <div><label className="mb-1 block text-xs text-gray-500">池名</label>

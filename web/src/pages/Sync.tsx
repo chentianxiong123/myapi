@@ -296,7 +296,7 @@ export default function Sync() {
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><Server className="h-4 w-4" />主机列表</h3>
-          <button onClick={addHost} className="flex items-center gap-1 text-xs text-gray-700 text-gray-700"><Plus className="h-3 w-3" />添加主机</button>
+          <button onClick={addHost} className="flex items-center gap-1 text-xs text-gray-900 dark:text-white text-gray-900 dark:text-white"><Plus className="h-3 w-3" />添加主机</button>
         </div>
         <div className="space-y-2">
           {hosts.map((h, idx) => (
@@ -366,7 +366,7 @@ export default function Sync() {
       <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <div className="mb-1 flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><Settings className="h-4 w-4" />全局 Agent 配置（默认值）</h3>
-          <button onClick={() => setAgentConfig(DEFAULT_AGENT_CONFIG)} className="text-xs text-gray-400 hover:text-gray-600">重置</button>
+          <button onClick={() => setAgentConfig(DEFAULT_AGENT_CONFIG)} className="text-xs text-gray-400 hover:text-gray-800 dark:text-gray-100">重置</button>
         </div>
         <p className="mb-4 text-xs text-gray-400">所有 agent 共用；个别不一样的用下方「单点覆盖」（{overriddenCount} 个已覆盖）</p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -410,7 +410,7 @@ export default function Sync() {
                   <span>{adapter}</span>
                   <span className="ml-auto text-xs text-gray-400">{insts.length} 台</span>
                   <button onClick={e => { e.stopPropagation(); syncAdapter(adapter) }}
-                    className="ml-2 rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700 bg-gray-100 dark:bg-gray-800/30">同步</button>
+                    className="ml-2 rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-900 dark:text-white bg-gray-100 dark:bg-gray-800/30">同步</button>
                 </button>
                 {expanded && (
                   <div className="border-t border-gray-200 p-3 dark:border-gray-700">
@@ -431,7 +431,7 @@ export default function Sync() {
                         </tr>
                       ))}</tbody>
                     </table>
-                    <button onClick={() => addInstance(adapter)} className="mt-2 flex items-center gap-1 text-xs text-gray-700 text-gray-700"><Plus className="h-3 w-3" />添加实例</button>
+                    <button onClick={() => addInstance(adapter)} className="mt-2 flex items-center gap-1 text-xs text-gray-900 dark:text-white text-gray-900 dark:text-white"><Plus className="h-3 w-3" />添加实例</button>
 
                     {/* 单点覆盖（可选，不填=用全局默认）*/}
                     <div className="mt-3 rounded-lg border border-dashed border-gray-300 dark:border-gray-600">
@@ -500,7 +500,7 @@ export default function Sync() {
       <div className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2 dark:border-gray-700">
           <span className="text-sm font-medium">同步日志</span>
-          <button onClick={() => setLogs([])} className="text-xs text-gray-400 hover:text-gray-600">清空</button>
+          <button onClick={() => setLogs([])} className="text-xs text-gray-400 hover:text-gray-800 dark:text-gray-100">清空</button>
         </div>
         <div className="max-h-40 overflow-auto p-4 font-mono text-xs">
           {logs.length === 0 ? <span className="text-gray-400">— 选择上方功能执行</span> : logs.map((log, i) => <div key={i}>{log}</div>)}

@@ -59,7 +59,7 @@ export default function Sidebar({ active, onSelect }: Props) {
             title={i18n.t(label)}
             className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm ${
               active === id
-                ? 'bg-gray-100 font-semibold text-gray-700 dark:bg-gray-800/30'
+                ? 'bg-gray-100 font-semibold text-gray-900 dark:text-white dark:bg-gray-800/30'
                 : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700'
             }`}
           >

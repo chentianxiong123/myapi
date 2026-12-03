@@ -51,7 +51,7 @@ describe('Table（UI 原子组件）', () => {
     render(
       <Table>
         <TableHeader ref={headRef} className="bg-gray-50" data-testid="thead">
-          <TableRow><TableHead ref={thRef} className="text-gray-700" data-testid="th" /></TableRow>
+          <TableRow><TableHead ref={thRef} className="text-gray-900 dark:text-white" data-testid="th" /></TableRow>
         </TableHeader>
         <TableBody ref={bodyRef} className="bg-white" data-testid="tbody">
           <TableRow ref={rowRef} className="bg-gray-100" data-testid="tr">
@@ -63,7 +63,7 @@ describe('Table（UI 原子组件）', () => {
     expect(screen.getByTestId('thead')).toHaveClass('bg-gray-50')
     expect(screen.getByTestId('tbody')).toHaveClass('bg-white')
     expect(screen.getByTestId('tr')).toHaveClass('bg-gray-100')
-    expect(screen.getByTestId('th')).toHaveClass('text-gray-700')
+    expect(screen.getByTestId('th')).toHaveClass('text-gray-900 dark:text-white')
     expect(screen.getByTestId('td')).toHaveClass('p-4')
     expect(screen.getByTestId('td')).not.toHaveClass('p-2')
     expect(headRef.current).toBe(screen.getByTestId('thead'))

@@ -11,7 +11,7 @@ const variants = {
   destructive: 'bg-red-600 text-white hover:bg-red-700',
   outline: 'border border-gray-300 bg-white hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:hover:bg-gray-700',
   ghost: 'hover:bg-gray-100 dark:hover:bg-gray-700',
-  link: 'text-gray-700 underline-offset-4 hover:underline',
+  link: 'text-gray-900 dark:text-white underline-offset-4 hover:underline',
 }
 
 const sizes = {

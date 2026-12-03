@@ -188,7 +188,7 @@ export default function DateRangePicker({
                     onClick={() => selectDate(date)}
                     className={`rounded py-1 text-xs ${
                       isSelected ? 'bg-gray-900 text-white' :
-                      isToday ? 'bg-gray-100 font-bold text-gray-700 dark:bg-gray-800/30' :
+                      isToday ? 'bg-gray-100 font-bold text-gray-900 dark:text-white dark:bg-gray-800/30' :
                       'hover:bg-gray-100 dark:hover:bg-gray-700'
                     }`}
                   >

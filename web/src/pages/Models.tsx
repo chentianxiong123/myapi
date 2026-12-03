@@ -105,7 +105,7 @@ export default function Models() {
       {/* 总览卡（学 StatsHero） */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
-          { label: '模型总数', value: summary.total, sub: '对外暴露', icon: Layers, color: 'text-gray-700' },
+          { label: '模型总数', value: summary.total, sub: '对外暴露', icon: Layers, color: 'text-gray-900 dark:text-white' },
           { label: '未采集', value: summary.noData, sub: '无请求数据', icon: Activity, color: 'text-gray-500' },
           { label: '健康', value: summary.healthy, sub: '≥99% 成功率', icon: ShieldCheck, color: 'text-green-600' },
           { label: '降级', value: summary.degraded, sub: '90~99%', icon: AlertTriangle, color: 'text-amber-600' },
@@ -130,7 +130,7 @@ export default function Models() {
             <div key={m.id} className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
               {/* 模型头：alias + 类型 + 整体健康 */}
               <div className="mb-3 flex items-center gap-2">
-                <Layers className="h-4 w-4 text-gray-700" />
+                <Layers className="h-4 w-4 text-gray-900 dark:text-white" />
                 <span className="font-mono font-semibold">{m.alias}</span>
                 <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-700">{KIND_LABEL[m.kind || 'chat']}</span>
                 <span className="ml-auto flex items-center gap-1 text-xs">

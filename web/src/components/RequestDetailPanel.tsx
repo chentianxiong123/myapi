@@ -20,7 +20,7 @@ function elapsedColor(ms: number): string {
   if (ms < 1000) return 'text-green-600'
   if (ms < 3000) return 'text-yellow-700'
   if (ms < 5000) return 'text-yellow-600'
-  if (ms < 10000) return 'text-gray-700'
+  if (ms < 10000) return 'text-gray-900 dark:text-white'
   return 'text-red-600'
 }
 
