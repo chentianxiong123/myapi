@@ -108,8 +108,10 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
           <div className="mt-0.5">
             {log.error ? (
               <span className="rounded bg-red-100 px-1 text-[9px] text-red-600 dark:bg-red-900/30">错误</span>
+            ) : log.is_stream ? (
+              <span className="rounded bg-sky-100 px-1 text-[9px] text-sky-700 dark:bg-sky-900/30">流</span>
             ) : (
-              <span className="rounded bg-gray-100 px-1 text-[9px] text-gray-900 dark:text-white dark:bg-gray-800/30">消耗</span>
+              <span className="rounded bg-green-100 px-1 text-[9px] text-green-700 dark:bg-green-900/30">完成</span>
             )}
           </div>
         </div>
@@ -145,9 +147,6 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
           <div className="flex items-center gap-1.5">
             <Layers className="h-3.5 w-3.5 text-sky-600" />
             <span className="font-mono text-xs text-sky-600">{log.model}</span>
-            {log.is_stream && (
-              <span className="rounded bg-sky-100 px-1 text-[9px] text-sky-700 dark:bg-sky-900/30">流</span>
-            )}
           </div>
           {log.request_model && log.request_model !== log.model && (
             <div className="mt-0.5 text-[10px] text-sky-400">请求 {log.request_model}</div>
