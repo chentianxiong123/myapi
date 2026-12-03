@@ -7,6 +7,7 @@ import {
   resolveRequestLogColumns, setRequestLogColumn, TOGGLEABLE_REQUEST_LOG_COLUMNS,
   STATUS_CODE_OPTIONS, type RequestLogColumnId,
 } from '@/lib/requestLogColumns'
+import { useLocalStorageState } from '@/hooks/useLocalStorageState'
 
 /** 后端 /api/logs 行（gateway_logs::query_recent 返回）→ 前端 RequestLog 适配。
  * 后端缺的字段（app_type/key_name 等）显示 — / 未知，不猜测来源，不伪造数据。 */
@@ -52,13 +53,14 @@ export default function Logs() {
   const [filterProvider, setFilterProvider] = useState('')
   const [filterError, setFilterError] = useState<'all' | 'error' | 'success'>('all')
   const [filterStatus, setFilterStatus] = useState<number | undefined>(undefined)
-  const [limit, setLimit] = useState(100)
-  const [columns, setColumns] = useState<RequestLogColumnId[]>(() => resolveRequestLogColumns(undefined))
-  const [colOverrides, setColOverrides] = useState<Record<string, boolean>>({})
+  // 用户配置持久化到浏览器 localStorage（列勾选、条数、每页条数），刷新后保留
+  const [limit, setLimit] = useLocalStorageState<number>('myapi.logLimit', 100)
+  const [colOverrides, setColOverrides] = useLocalStorageState<Record<string, boolean>>('myapi.logColumns', {})
+  const [columns, setColumns] = useState<RequestLogColumnId[]>(() => resolveRequestLogColumns(colOverrides))
   const [openMenu, setOpenMenu] = useState<'status' | 'columns' | null>(null)
   // 分页（学 sub2api Pagination）
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(50)
+  const [pageSize, setPageSize] = useLocalStorageState<number>('myapi.logPageSize', 50)
 
   useEffect(() => { loadLogs() }, [limit])
 

@@ -31,6 +31,7 @@ describe('Logs 页（通用日志）', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    localStorage.clear()   // 列勾选/条数等持久化配置：每个用例从零开始
   })
 
   it('按 URL 分发真数据：表头/模型/应用/token 数全部渲染', async () => {
