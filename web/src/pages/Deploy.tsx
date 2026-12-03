@@ -7,7 +7,7 @@ import { toast } from '@/components/Toast'
 import StatusBar from '@/components/StatusBar'
 import type { DeployInstance, GatewayEntry, SqliteSync } from '@/lib/types'
 
-const DEFAULT_ENTRY: GatewayEntry = { listen: 8380, readTimeout: 120, nextUpstream: 'error timeout http_502 http_503 http_504' }
+const DEFAULT_ENTRY: GatewayEntry = { listen: 18345, readTimeout: 120, nextUpstream: 'error timeout http_502 http_503 http_504' }
 
 // 不写死任何目标 IP/路径——这些必须从后端 /api/deploy/instances 的 sync 段读取
 const DEFAULT_SYNC: SqliteSync = {
@@ -203,7 +203,7 @@ export default function Deploy() {
           <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Network className="h-4 w-4 text-blue-500" />固定入口</h3>
           <div className="grid grid-cols-2 gap-3">
             <div><label className="mb-1 block text-xs text-gray-500">监听端口（客户端认）</label>
-              <input type="number" value={entry.listen} onChange={e => setEntry({ ...entry, listen: parseInt(e.target.value) || 8380 })}
+              <input type="number" value={entry.listen} onChange={e => setEntry({ ...entry, listen: parseInt(e.target.value) || 18345 })}
                 className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-sm dark:border-gray-600 dark:bg-gray-700" /></div>
             <div><label className="mb-1 block text-xs text-gray-500">proxy_read_timeout（秒）</label>
               <input type="number" value={entry.readTimeout} onChange={e => setEntry({ ...entry, readTimeout: parseInt(e.target.value) || 120 })}

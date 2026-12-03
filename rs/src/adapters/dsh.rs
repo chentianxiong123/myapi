@@ -107,7 +107,7 @@ impl DshAdapter {
             c.insert(YV::String("displayName".into()), YV::String(DEFAULT_PROVIDER_ID.into()));
         }
         c.entry(YV::String("apiKeyEnv".into())).or_insert(YV::String("DSH_MYAPI_API_KEY".into()));
-        // 统一只下发 3 个档位名（auto/pro/flash），调度在网关黑盒
+        // 下发注入模型名（命名链名；无链时回退上游模型 id），路由在网关按命名链
         let mut models: Vec<YV> = Vec::new();
         let ctx = ir.models.first().map(|m| m.context_window).unwrap_or(200000);
         let maxt = ir.models.first().map(|m| m.max_tokens).unwrap_or(8192);

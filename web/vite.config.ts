@@ -13,9 +13,9 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     proxy: {
-      '/api': 'http://127.0.0.1:8317',
-      '/v1': 'http://127.0.0.1:8317',
-      '/stats': 'http://127.0.0.1:8317',
+      '/api': 'http://127.0.0.1:18345',
+      '/v1': 'http://127.0.0.1:18345',
+      '/stats': 'http://127.0.0.1:18345',
     },
   },
   build: {

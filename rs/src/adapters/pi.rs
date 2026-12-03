@@ -114,7 +114,7 @@ impl Adapter for PiAdapter {
             c.insert("baseUrl".into(), Value::String(ir.base_url.clone()));
             c.insert("api".into(), Value::String(if ir.api.is_empty() { "openai-completions".into() } else { ir.api.clone() }));
             c.insert("apiKey".into(), Value::String(ir.api_key.clone()));
-            // 统一只下发 3 个档位名（auto/pro/flash），调度在网关黑盒
+            // 下发注入模型名（命名链名；无链时回退上游模型 id），路由在网关按命名链
             let ctx = ir.models.first().map(|m| m.context_window).unwrap_or(200000);
             let maxt = ir.models.first().map(|m| m.max_tokens).unwrap_or(8192);
             let mut models: Vec<Value> = Vec::new();

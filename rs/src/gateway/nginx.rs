@@ -55,7 +55,7 @@ pub async fn probe_upstream(root: &std::path::Path) -> Vec<serde_json::Value> {
 /// SSE 流式：proxy_buffering off + 长 read timeout。
 pub fn generate_nginx_conf(deploy: &serde_json::Value) -> String {
     let entry = deploy.get("entry").cloned().unwrap_or_else(|| serde_json::json!({}));
-    let listen = entry.get("listen").and_then(|v| v.as_u64()).unwrap_or(8380);
+    let listen = entry.get("listen").and_then(|v| v.as_u64()).unwrap_or(18345);
     let read_timeout = entry.get("readTimeout").and_then(|v| v.as_u64()).unwrap_or(120);
     let next_upstream = entry.get("nextUpstream").and_then(|v| v.as_str()).unwrap_or("error timeout http_502 http_503 http_504");
     let instances = deploy.get("instances").and_then(|v| v.as_array()).cloned().unwrap_or_default();

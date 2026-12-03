@@ -109,7 +109,7 @@ impl HermesAdapter {
             c.insert(YV::String("base_url".into()), YV::String(ir.base_url.clone()));
             c.insert(YV::String("api_key".into()), YV::String(ir.api_key.clone()));
             let mut models_map = Mapping::new();
-            // 统一只下发 3 个档位名（auto/pro/flash），调度在网关黑盒
+            // 下发注入模型名（命名链名；无链时回退上游模型 id），路由在网关按命名链
             for t in crate::adapters::model_names_for_inject(ir) { models_map.insert(YV::String(t), YV::Mapping(Default::default())); }
             c.insert(YV::String("models".into()), YV::Mapping(models_map));
         }

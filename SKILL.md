@@ -15,7 +15,7 @@ description: 个人 LLM 网关 + 配置下发器的运维技能。当需要诊�
 - 网关配置：`config/gateway.yaml`（启动必需，真相源）
 - 运行时配置：`config/runtime.db`（DB settings，运行时旋钮）
 - 请求日志：`config/gateway-logs.db`（明细 + `usage_daily_rollups` 日聚合）
-- 面板：`http://127.0.0.1:8380/`（或 gateway.yaml `panel_port`）
+- 面板：`http://127.0.0.1:18345/`（或 gateway.yaml `panel_port`）
 
 ## 配置分层（混合方案，学 sub2api）
 

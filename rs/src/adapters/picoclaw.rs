@@ -78,7 +78,7 @@ impl PicoclawAdapter {
             m.get("provider").and_then(|v| v.as_str()) != Some(MYAPI_PROVIDER)
         }).collect();
         let mut model_list = kept;
-        // 统一只下发 3 个档位名（auto/pro/flash），调度在网关黑盒
+        // 下发注入模型名（命名链名；无链时回退上游模型 id），路由在网关按命名链
         for t in crate::adapters::model_names_for_inject(ir) {
             model_list.push(json!({
                 "model_name": t,

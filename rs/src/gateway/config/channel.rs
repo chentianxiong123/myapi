@@ -86,7 +86,7 @@ pub struct Provider {
     pub proxy_strategy: String,
 }
 
-pub(crate) fn def_listen() -> u16 { 8380 }
+pub(crate) fn def_listen() -> u16 { 18345 }
 
 /// 选中的通道 + 解析出的上游真实模型名 + 用的 key
 pub struct SelectedChannel {

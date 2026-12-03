@@ -127,7 +127,7 @@ impl Adapter for OpencodeAdapter {
         o.insert("baseURL".into(), Value::String(ir.base_url.clone()));
         o.insert("apiKey".into(), Value::String(ir.api_key.clone()));
         if !o.contains_key("setCacheKey") { o.insert("setCacheKey".into(), Value::Bool(true)); }
-        // 统一只下发 3 个档位名（auto/pro/flash），调度在网关黑盒
+        // 下发注入模型名（命名链名；无链时回退上游模型 id），路由在网关按命名链
         let mut models = serde_json::Map::new();
         let ctx = ir.models.first().map(|m| m.context_window).unwrap_or(200000);
         let maxt = ir.models.first().map(|m| m.max_tokens).unwrap_or(8192);

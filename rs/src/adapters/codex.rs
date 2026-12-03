@@ -74,7 +74,7 @@ impl Adapter for CodexAdapter {
         let ctx_win = ir.meta.get("context_window").and_then(|v| v.as_u64()).unwrap_or(512000);
         let auto_compact = ir.meta.get("auto_compact_token_limit").and_then(|v| v.as_u64()).unwrap_or(200000);
         let mut providers: Vec<Value> = Vec::new();
-        // Codex 单档位：model 下发档位名（auto=全部/pro=质量型/flash=速度型）→ 网关档位路由
+        // Codex 单模型入口：model 下发注入模型名（命名链名；无链时回退上游模型 id）→ 网关命名链路由
         // Codex 只配一个默认 model：取注入清单（链名/上游模型）的第一个；catalog 列出全部注入名。
         let inject_names = crate::adapters::model_names_for_inject(ir);
         let default_model = inject_names.first().cloned().unwrap_or_else(|| String::new());
@@ -155,7 +155,7 @@ mod tests {
         match out {
             Rendered::Json(v) => {
                 let arr = v.as_array().unwrap();
-                assert_eq!(arr.len(), 1, "Codex 单档位：只生成一个 provider（首个注入模型，不按模型循环）");
+                assert_eq!(arr.len(), 1, "Codex 单模型入口：只生成一个 provider（首个注入模型，不按模型循环）");
                 assert_eq!(arr[0].get("name").and_then(|x| x.as_str()), Some("gpt-x"), "provider 名为第一个注入模型");
                 // config 里 model 下发注入模型名，不是档位名
                 let cfg = arr[0].pointer("/settings_config/config").and_then(|x| x.as_str()).unwrap();

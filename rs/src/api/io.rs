@@ -48,8 +48,8 @@ pub fn gateway_cfg() -> GatewayCfg {
     let g = raw.get("gateway").cloned().unwrap_or(Value::Object(Default::default()));
     let mgmt = g.get("management").cloned().unwrap_or(Value::Object(Default::default()));
     GatewayCfg {
-        listen: g.get("listen").and_then(|v| v.as_u64()).unwrap_or(8380) as u16,
-        panel_port: g.get("panel_port").and_then(|v| v.as_u64()).unwrap_or(17834) as u16,
+        listen: g.get("listen").and_then(|v| v.as_u64()).unwrap_or(18345) as u16,
+        panel_port: g.get("panel_port").and_then(|v| v.as_u64()).unwrap_or(18345) as u16,
         key: mgmt.get("key").and_then(|v| v.as_str()).unwrap_or("").into(),
         upstreams: g.get("upstreams").and_then(|v| v.as_array())
             .map(|s| s.iter().cloned().collect()).unwrap_or_default(),

@@ -135,7 +135,7 @@ impl Adapter for OmpAdapter {
             c.insert(YV::String("api".into()), YV::String(if ir.api.is_empty() { "openai-completions".into() } else { ir.api.clone() }));
             c.insert(YV::String("apiKey".into()), YV::String(ir.api_key.clone()));
             let mut models: Vec<YV> = Vec::new();
-            // 档位化：下发档位名（auto/pro/flash），客户端从档位选 → 网关档位路由
+            // 下发注入模型名（命名链名；无链时回退上游模型 id），客户端从链名选 → 网关命名链路由
             // 不下发具体模型 id（真实模型由网关按档位选择）
             let ctx = ir.models.first().map(|m| m.context_window).unwrap_or(200000);
             let maxt = ir.models.first().map(|m| m.max_tokens).unwrap_or(8192);
