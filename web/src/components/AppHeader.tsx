@@ -23,7 +23,7 @@ const TITLES: Record<string, string> = {
  * 桌面固定顶栏（≥md）。移动端顶栏由 Sidebar 自带的 hamburger header 承担（md:hidden）。
  * 高度 h-14（3.5rem）与 Sidebar 移动端顶栏一致，App 布局用 CSS 变量 --app-header-height 锁定。
  */
-export default function AppHeader({ active }: { active: string }) {
+export default function AppHeader({ active, showLogout = false }: { active: string; showLogout?: boolean }) {
   const { t, i18n } = useTranslation()
   const { theme, setTheme } = useTheme()
 
@@ -60,10 +60,12 @@ export default function AppHeader({ active }: { active: string }) {
           className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700">
           <Languages className="h-4 w-4" />
         </button>
-        <button onClick={logout} title="退出登录"
-          className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700">
-          <LogOut className="h-4 w-4" />
-        </button>
+        {showLogout && (
+          <button onClick={logout} title="退出登录"
+            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700">
+            <LogOut className="h-4 w-4" />
+          </button>
+        )}
       </div>
     </header>
   )

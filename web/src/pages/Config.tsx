@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { RotateCcw, Save } from 'lucide-react'
 import { api } from '@/lib/api'
 import { toast } from '@/components/Toast'
 import StatusBar from '@/components/StatusBar'
@@ -101,43 +101,46 @@ function RuntimeSettings() {
           const isBool = it.type === 'bool'
           const isOn = on(cur)
           return (
-            <div key={it.key} className="flex flex-wrap items-center gap-2">
-              <div className="w-40 shrink-0">
+            <div key={it.key} className="flex flex-wrap items-start gap-x-3 gap-y-2">
+              <div className="w-40 shrink-0 pt-0.5">
                 <label className="mb-1 block text-xs text-gray-500">{it.label}</label>
                 <div className="font-mono text-[10px] text-gray-400">{it.key}</div>
               </div>
-              {isBool ? (
-                <button
-                  onClick={() =>
-                    setEdits(prev => ({ ...prev, [it.key]: isOn ? 'false' : 'true' }))
-                  }
-                  className={`relative h-5 w-9 rounded-full transition-colors ${
-                    isOn ? 'bg-teal-500' : 'bg-gray-300 dark:bg-gray-600'
-                  }`}
-                  aria-label={it.label}
-                >
-                  <span
-                    className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                      isOn ? 'translate-x-4' : 'translate-x-0.5'
+              <div className="flex items-center gap-2">
+                {isBool ? (
+                  <button
+                    onClick={() =>
+                      setEdits(prev => ({ ...prev, [it.key]: isOn ? 'false' : 'true' }))
+                    }
+                    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                      isOn ? 'bg-teal-500' : 'bg-gray-300 dark:bg-gray-600'
                     }`}
+                    aria-label={it.label}
+                  >
+                    <span
+                      className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                        isOn ? 'translate-x-4' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                ) : (
+                  <input
+                    value={cur}
+                    onChange={e => setEdits(prev => ({ ...prev, [it.key]: e.target.value }))}
+                    type={it.type === 'password' ? 'password' : 'text'}
+                    className="w-32 rounded border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700"
                   />
+                )}
+                <button
+                  onClick={() => saveOne(it.key)}
+                  disabled={saving || cur === it.value}
+                  className="flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 px-3 py-1 text-xs hover:bg-gray-50 disabled:opacity-40 dark:border-gray-600 dark:hover:bg-gray-700"
+                >
+                  <Save className="h-3 w-3" />
+                  保存
                 </button>
-              ) : (
-                <input
-                  value={cur}
-                  onChange={e => setEdits(prev => ({ ...prev, [it.key]: e.target.value }))}
-                  type={it.type === 'password' ? 'password' : 'text'}
-                  className="w-32 rounded border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700"
-                />
-              )}
-              <button
-                onClick={() => saveOne(it.key)}
-                disabled={saving || cur === it.value}
-                className="rounded-lg border border-gray-300 px-3 py-1 text-xs hover:bg-gray-50 disabled:opacity-40 dark:border-gray-600 dark:hover:bg-gray-700"
-              >
-                保存
-              </button>
-              <span className="text-xs text-gray-400">{it.desc}</span>
+              </div>
+              <span className="pt-1.5 text-xs text-gray-400">{it.desc}</span>
             </div>
           )
         })}

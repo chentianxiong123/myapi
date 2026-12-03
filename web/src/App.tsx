@@ -88,7 +88,7 @@ export default function App() {
   // 100svh 避开移动端地址栏导致的裁切。
   return (
     <div className="flex h-svh flex-col overflow-hidden">
-      <AppHeader active={tab} />
+      <AppHeader active={tab} showLogout={auth.enabled} />
       <div className="flex min-h-0 flex-1">
         <Sidebar active={tab} onSelect={select} />
         {/* 移动端：给 Sidebar 自带的 fixed 顶栏留位（不随 main 滚动）。
