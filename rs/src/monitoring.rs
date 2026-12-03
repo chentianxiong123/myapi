@@ -114,6 +114,7 @@ pub fn query_system_status(root: &Path) -> Value {
     let version = crate::api::get_version();
     let storage = format!("{:?}", crate::gateway_logs::LogStorage::from_env());
     let rollup = crate::gateway_logs::RollupConfig::from_runtime(root);
+    let (cpu_percent, mem_rss_mb) = sys_resources();
     json!({
         "ok": true,
         "status": "healthy",
@@ -121,8 +122,37 @@ pub fn query_system_status(root: &Path) -> Value {
         "uptime_secs": uptime_secs,
         "started_at": chrono_iso(started),
         "log_storage": storage,
+        "cpu_percent": cpu_percent,
+        "mem_rss_mb": mem_rss_mb,
         "rollup": { "retain_days": rollup.retain_days, "interval_secs": rollup.interval_secs, "max_rows": rollup.max_rows }
     })
+}
+
+/// 进程资源采样：进程 CPU 占用%（平均，/proc/self/stat）+ 进程内存 RSS（MB）
+pub fn sys_resources() -> (f64, f64) {
+    (process_cpu_percent(), process_mem_rss_mb())
+}
+
+fn process_mem_rss_mb() -> f64 {
+    let Ok(s) = std::fs::read_to_string("/proc/self/status") else { return 0.0 };
+    s.lines().find(|l| l.starts_with("VmRSS:"))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|kb| kb.parse::<f64>().ok())
+        .map(|kb| kb / 1024.0)
+        .unwrap_or(0.0)
+}
+
+/// 进程平均 CPU%：/proc/self/stat utime+stime（clock ticks）÷ 系统 uptime ÷ 核数
+fn process_cpu_percent() -> f64 {
+    let Ok(stat) = std::fs::read_to_string("/proc/self/stat") else { return 0.0 };
+    let after_name = stat.split(')').nth(1).unwrap_or("");
+    let f: Vec<u64> = after_name.split_whitespace().map(|x| x.parse().unwrap_or(0)).collect();
+    let cpu_ticks = f.get(11).copied().unwrap_or(0) + f.get(12).copied().unwrap_or(0);
+    let uptime = std::fs::read_to_string("/proc/uptime").ok()
+        .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok()).unwrap_or(0.0);
+    if uptime <= 0.0 { return 0.0 }
+    let ncpu = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64;
+    (cpu_ticks as f64 / 100.0) / uptime * 100.0 / ncpu
 }
 
 use std::sync::OnceLock;

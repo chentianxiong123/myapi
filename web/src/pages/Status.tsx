@@ -20,10 +20,15 @@ export default function Status() {
   const [probing, setProbing] = useState(false)
   const [errMsg, setErrMsg] = useState('')
   const [update, setUpdate] = useState<{ loading: boolean; result: UpdateCheck | null }>({ loading: false, result: null })
+  const [showSys, setShowSys] = useState(true)
 
   async function load() {
     setBusy(true)
     setErrMsg('')
+    try {
+      const s = await api.getSettings()
+      if (s.ok) setShowSys(s.items.find(i => i.key === 'show_sys_resources')?.value !== 'false')
+    } catch { /* 保持默认开 */ }
     const results = await Promise.allSettled([
       api.getSystemStatus(),
       api.getStorageStatus(),
@@ -128,12 +133,14 @@ export default function Status() {
           <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
             <Kv k="状态" v={<span className="flex items-center gap-1 text-green-600"><CheckCircle2 className="h-3 w-3" />{sys.status}</span>} />
             <Kv k="运行时间" v={formatUptime(sys.uptime_secs)} />
-            <Kv k="存储形态" v={sys.log_storage} />
             <Kv k="启动于" v={formatDateTime(sys.started_at)} />
             <Kv k="版本" v={String(sys.version?.myapi ?? '-')} />
-            <Kv k="保留天数" v={`${String(sys.rollup.retain_days)}天`} />
-            <Kv k="聚合间隔" v={formatSecsReadable(sys.rollup.interval_secs)} />
-            <Kv k="单次上限" v={formatCount(sys.rollup.max_rows)} />
+            {showSys && (
+              <>
+                <Kv k="CPU" v={`${Math.round(sys.cpu_percent ?? 0)}%`} />
+                <Kv k="内存" v={`${(sys.mem_rss_mb ?? 0).toFixed(1)} MB`} />
+              </>
+            )}
           </div>
         ) : <Empty />}
       </Card>
@@ -197,13 +204,19 @@ export default function Status() {
           <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
             <Kv k="日志库" v={storage.log_db.path} />
             <Kv k="日志库大小" v={formatBytes(storage.log_db.bytes)} />
-            <Kv k="明细行数" v={String(storage.log_db.rows)} />
             <Kv k="明细行数" v={formatCount(storage.log_db.rows)} />
             <Kv k="日聚合行数" v={formatCount(storage.log_db.rollup_rows)} />
             <Kv k="运行时库" v={storage.runtime_db.path} />
             <Kv k="运行时库大小" v={formatBytes(storage.runtime_db.bytes)} />
             <Kv k="运行时项数" v={formatCount(storage.runtime_db.settings_count)} />
             <Kv k="保留天数" v={`${storage.retain_days}天`} />
+            {sys && (
+              <>
+                <Kv k="存储形态" v={sys.log_storage} />
+                <Kv k="聚合间隔" v={formatSecsReadable(sys.rollup.interval_secs)} />
+                <Kv k="单次上限" v={formatCount(sys.rollup.max_rows)} />
+              </>
+            )}
           </div>
         ) : <Empty />}
       </Card>

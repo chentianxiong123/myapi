@@ -132,6 +132,10 @@ pub const DEFAULT_UPDATE_CHECK_URL: &str = "";
 pub const KEY_LOG_REQUESTS: &str = "log_requests";
 pub const DEFAULT_LOG_REQUESTS: &str = "true";
 
+/// 进程状态卡显示系统资源（CPU/内存）
+pub const KEY_SHOW_SYS_RESOURCES: &str = "show_sys_resources";
+pub const DEFAULT_SHOW_SYS_RESOURCES: &str = "true";
+
 /// 参数元数据（前端展示：key / 标签 / 默认值 / 说明 / 输入类型）
 /// 类型：text=文本框；password=密码框；bool=开关；number=数字。
 pub fn metadata() -> Vec<(&'static str, &'static str, &'static str, &'static str, &'static str)> {
@@ -144,6 +148,7 @@ pub fn metadata() -> Vec<(&'static str, &'static str, &'static str, &'static str
         (KEY_PANEL_PASSWORD, "面板登录密码", DEFAULT_PANEL_PASSWORD, "设置后访问面板需登录；留空=不启用", "password"),
         (KEY_UPDATE_CHECK_ENABLED, "检查更新", DEFAULT_UPDATE_CHECK_ENABLED, "关掉不检测新版本（手动检查也不查）", "bool"),
         (KEY_UPDATE_CHECK_URL, "更新检测地址", DEFAULT_UPDATE_CHECK_URL, "GitHub Releases API 或返回 {version,url} 的 JSON；空=不检测", "text"),
+        (KEY_SHOW_SYS_RESOURCES, "显示系统资源(CPU/内存)", DEFAULT_SHOW_SYS_RESOURCES, "进程状态卡显示 CPU 占用/内存；关掉只看基本信息", "bool"),
     ]
 }
 

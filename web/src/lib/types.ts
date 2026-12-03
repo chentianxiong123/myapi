@@ -175,6 +175,8 @@ export interface SystemStatus {
   uptime_secs: number
   started_at: string
   log_storage: string
+  cpu_percent: number
+  mem_rss_mb: number
   rollup: { retain_days: number; interval_secs: number; max_rows: number }
 }
 export interface StorageStatus {
