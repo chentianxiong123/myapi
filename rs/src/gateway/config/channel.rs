@@ -69,6 +69,10 @@ pub struct Provider {
     pub disabled: bool,
     #[serde(default)]
     pub headers: HashMap<String, String>,
+    /// 透传规则（特殊配置，默认关闭）：`*`=全部非敏感；`re:xxx`=正则；空=不透传。
+    /// 供应商未配时用运行时全局兜底（header_passthrough）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_passthrough: Option<String>,
     /// 密钥池（第一个默认「主」）
     #[serde(default)]
     pub keys: Vec<NamedKey>,

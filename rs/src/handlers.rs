@@ -210,9 +210,9 @@ pub(crate) async fn get_model_route_status(State(s): State<S>) -> axum::Json<Val
 /// 返回 meta（key/标签/默认/说明）+ values（当前值，缺失时用默认）。
 pub(crate) async fn get_settings(State(s): State<S>) -> axum::response::Response {
     let meta = crate::runtime_settings::metadata();
-    let items: Vec<Value> = meta.into_iter().map(|(key, label, default, desc)| {
+    let items: Vec<Value> = meta.into_iter().map(|(key, label, default, desc, ty)| {
         let current = crate::runtime_settings::get_or(&s.root, key, default);
-        json!({"key": key, "label": label, "default": default, "value": current, "desc": desc})
+        json!({"key": key, "label": label, "default": default, "value": current, "desc": desc, "type": ty})
     }).collect();
     axum::Json(json!({"ok": true, "items": items})).into_response()
 }
@@ -430,7 +430,7 @@ pub(crate) async fn gateway_chat(
     let auth = headers.get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
     let app_type = detect_app_type(&headers);
-    gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, payload, &s.cache, app_type).await
+    gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, payload, &s.cache, app_type, Some(&headers)).await
 }
 
 /// 从 User-Agent 推断客户端类型（pi/opencode/claude/codex...）。
@@ -458,7 +458,7 @@ pub(crate) async fn gateway_embeddings(
     let auth = headers.get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
     let app_type = detect_app_type(&headers);
-    gateway::forward_embeddings(&s.root, &s.health, &s.pins, &s.rates, auth, payload, &s.cache, app_type).await
+    gateway::forward_embeddings(&s.root, &s.health, &s.pins, &s.rates, auth, payload, &s.cache, app_type, Some(&headers)).await
 }
 
 /// POST /v1/messages：Anthropic 请求 → 转 chat → 路由 → 响应转回 Anthropic（学 cc-switch 接管 Claude）
@@ -474,7 +474,7 @@ pub(crate) async fn gateway_messages(
         Ok(b) => b,
         Err(e) => return proto_error(400, &format!("Anthropic 转换失败: {e}")),
     };
-    let resp = gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, chat_body, &s.cache, app_type).await;
+    let resp = gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, chat_body, &s.cache, app_type, Some(&headers)).await;
     if stream {
         return proto_stream_reply(resp, protocol_stream::AnthropicSseState::new()).await;
     }
@@ -494,7 +494,7 @@ pub(crate) async fn gateway_responses(
         Ok(b) => b,
         Err(e) => return proto_error(400, &format!("Responses 转换失败: {e}")),
     };
-    let resp = gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, chat_body, &s.cache, app_type).await;
+    let resp = gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, chat_body, &s.cache, app_type, Some(&headers)).await;
     if stream {
         return proto_stream_reply(resp, protocol_stream::ResponsesSseState::new()).await;
     }

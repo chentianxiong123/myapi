@@ -89,13 +89,13 @@ async fn e2e_mock_provider_stats_consistent() {
     // 打 3 个成功请求（usage: 10 in / 20 out each → 共 30 in / 60 out）
     for i in 0..3 {
         let payload = json!({"model": "my-model", "seed": "ok", "messages": [{"role": "user", "content": format!("q{}", i)}]});
-        let r = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+        let r = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
         assert_eq!(r.status(), StatusCode::OK, "成功请求 {i} 应 200");
     }
     // 打 2 个失败请求（500，max_retries=1 且 5xx 不在 retry_on_status → 只打 1 次，记 1 条失败日志）
     for i in 0..2 {
         let payload = json!({"model": "my-model", "seed": "bad", "messages": [{"role": "user", "content": format!("bad{}", i)}]});
-        let r = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+        let r = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
         assert_eq!(r.status(), StatusCode::BAD_GATEWAY, "失败请求 {i} 应 502");
     }
     // 等流式/异步日志落库（非流式是同步记，但保险等一下）
@@ -172,11 +172,11 @@ async fn e2e_mock_provider_channel_stats_aggregate() {
     // 打 3 次 model-a（走 chA）+ 2 次 model-b（走 chB）
     for _ in 0..3 {
         let payload = json!({"model": "model-a", "messages": [{"role": "user", "content": "hi"}]});
-        let _ = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+        let _ = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     }
     for _ in 0..2 {
         let payload = json!({"model": "model-b", "messages": [{"role": "user", "content": "hi"}]});
-        let _ = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+        let _ = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     }
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 

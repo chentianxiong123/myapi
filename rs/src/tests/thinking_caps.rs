@@ -30,7 +30,7 @@ async fn thinking_required_no_capability_409_end_to_end() {
     // chat 请求带 reasoning_effort（思考开启）→ 需要 thinking，但模型只有 vision → 409
     let payload = json!({"model": "my-model", "reasoning_effort": "high",
         "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::CONFLICT, "带 thinking + 模型无 thinking → 409");
 }
 
@@ -54,7 +54,7 @@ async fn thinking_capability_satisfied_200_end_to_end() {
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "reasoning_effort": "high",
         "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK, "模型带 thinking + 请求带 thinking → 200");
 }
 
@@ -79,6 +79,6 @@ async fn thinking_disabled_no_requirement_200_end_to_end() {
     let payload = json!({"model": "my-model",
         "thinking": {"type": "disabled"},
         "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK, "thinking disabled 不算需求 → 200");
 }

@@ -32,6 +32,7 @@ mod cache;
 mod circuit;
 mod config;
 mod forward;
+mod headers;
 mod model_probe;
 mod nginx;
 mod routing;

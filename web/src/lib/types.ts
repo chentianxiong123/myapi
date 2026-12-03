@@ -7,6 +7,9 @@ export interface Provider {
   base_url: string
   disabled: boolean
   headers: Record<string, string>
+  // 透传规则（特殊配置，默认关闭）：'*'=全部非敏感；'re:xxx'=正则；空=不透传。
+  // 供应商未配时用配置页「透传 Headers 默认规则」全局兜底。
+  header_passthrough?: string
   // 密钥池（命名密钥，学 LiteLLM 继承+覆盖）：通道引用名字，不直接填 key
   // 约定：第一个 key 名为 '主'，通道不指定 key_name 时自动用它
   keys: Array<{ name: string; 'api-key': string }>
@@ -199,6 +202,8 @@ export interface RuntimeSetting {
   default: string
   value: string
   desc: string
+  // text=文本框；password=密码框；bool=开关；number=数字
+  type?: string
 }
 
 export interface TrendPoint {

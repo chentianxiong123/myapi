@@ -40,13 +40,13 @@ async fn downstream_auth_rejects_missing_or_wrong_key() {
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
 
     // 无 Bearer → 401
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload.clone(), &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload.clone(), &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     // 错 key → 401
-    let resp2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer wrong"), payload.clone(), &state.cache, None).await;
+    let resp2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer wrong"), payload.clone(), &state.cache, None, None).await;
     assert_eq!(resp2.status(), StatusCode::UNAUTHORIZED);
     // 对 key → 放行 200
-    let resp3 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer sk-downstream-secret"), payload, &state.cache, None).await;
+    let resp3 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer sk-downstream-secret"), payload, &state.cache, None, None).await;
     assert_eq!(resp3.status(), StatusCode::OK);
     // 上游只被对 key 那 1 次调用（前两次 401 没转发）
     assert_eq!(upstream.received_requests().await.unwrap().len(), 1);
@@ -94,7 +94,7 @@ async fn keyword_disable_trips_immediately_and_fails_over() {
 
     // 单次请求：主通道关键词命中熔断 → 切备用 → 备用成功
     let payload = json!({"model": "my-model", "chan": "main", "messages": [{"role": "user", "content": "hi"}]});
-    let r = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let r = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     // 备用通道接住 → 200（若关键词熔断没生效，会重试主通道或全失败）
     assert_eq!(r.status(), StatusCode::OK, "关键词熔断后应切到备用通道成功");
 
@@ -136,7 +136,7 @@ async fn keyword_disable_no_false_positive_on_normal_500() {
     api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-    let _ = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let _ = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
 
     // 普通 500 无关键词 → 不强制熔断（error_count 正常，不出现"关键词熔断"日志）
     let logs = gateway_logs::query_recent(&dir.path(), 10).unwrap();

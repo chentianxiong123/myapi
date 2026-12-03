@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Plus, Trash2, ChevronDown, ChevronRight, Key, Layers, Globe, Zap, RefreshCw, Route } from 'lucide-react'
+import { Plus, Trash2, ChevronDown, ChevronRight, Key, Layers, Globe, Zap, RefreshCw, Route, ArrowLeftRight } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import StatusBar from '@/components/StatusBar'
 import { postJSON } from '@/lib/api'
@@ -66,7 +66,7 @@ export default function Providers() {
 
   function addProvider() {
     setProviders([...providers, {
-      name: '', base_url: '', disabled: false, headers: { 'User-Agent': 'opencode/1.18.30' },
+      name: '', base_url: '', disabled: false, headers: { 'User-Agent': 'opencode/1.18.30' }, header_passthrough: '',
       keys: [{ name: '主', 'api-key': '' }], channels: [], proxy: '', proxy_pool_id: '', proxy_strategy: 'none',
     }])
   }
@@ -390,7 +390,25 @@ export default function Providers() {
 
             {open && (
               <div className="border-t border-gray-200 p-4 dark:border-gray-700">
-                {/* ① 密钥池 */}
+                {/* ① 透传 Headers（特殊配置，默认关闭）：下游请求头 → 上游 */}
+                <div className="mb-4">
+                  <div className="mb-1 flex items-center gap-2">
+                    <ArrowLeftRight className="h-4 w-4 text-gray-400" />
+                    <span className="text-sm font-medium">透传 Headers</span>
+                    <span className="text-xs text-gray-400">下游请求头 → 上游（特殊配置，默认关闭）</span>
+                  </div>
+                  <input
+                    value={p.header_passthrough || ''}
+                    onChange={e => updateProvider(idx, 'header_passthrough', e.target.value)}
+                    placeholder="* = 全部非敏感 | re:^X- = 正则匹配 | 空 = 不透传"
+                    className="w-full max-w-md rounded border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700"
+                  />
+                  <p className="mt-1 text-[11px] text-gray-400">
+                    供应商未配时用配置页「透传 Headers 默认规则」兜底；authorization/cookie/host 等敏感头永不透传。
+                  </p>
+                </div>
+
+                {/* ② 密钥池 */}
                 <div className="mb-4">
                   <div className="mb-2 flex items-center gap-2">
                     <Key className="h-4 w-4 text-gray-400" />

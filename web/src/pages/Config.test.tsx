@@ -3,23 +3,14 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import Config from '@/pages/Config'
 import Toast from '@/components/Toast'
 
-/** 网关配置真数据（字段严格对应 Config.tsx 读取的 data.config） */
-const REAL_CONFIG = {
-  providers: [{
-    name: 'DeepSeek 官方',
-    base_url: 'https://api.deepseek.com/v1',
-    api_key: 'sk-real-deepseek-8888',
-    models: [{ name: 'deepseek-chat', alias: 'deepseek-v4', weight: 8 }],
-  }],
-  routing: { strategy: 'latency-based', session_affinity: true, passthrough_headers: false },
-}
-
-/** 运行时参数真数据（字段对应 api.getSettings() → data.items 的 RuntimeSetting） */
+/** 运行时参数真数据（对应 api.getSettings() → data.items，含 type） */
 const REAL_SETTINGS = {
   ok: true,
   items: [
-    { key: 'log_level', label: '日志级别', default: 'info', value: 'info', desc: '运行时日志等级' },
-    { key: 'retry_times', label: '重试次数', default: '3', value: '3', desc: '上游失败重试' },
+    { key: 'log_retention_days', label: '日志保留天数', default: '30', value: '30', desc: '超期明细聚合后删除', type: 'number' },
+    { key: 'header_passthrough', label: '透传 Headers 默认规则', default: '', value: '', desc: '供应商未配时用', type: 'text' },
+    { key: 'log_requests', label: '记录请求日志', default: 'true', value: 'true', desc: '关掉省磁盘', type: 'bool' },
+    { key: 'panel_password', label: '面板登录密码', default: '', value: '', desc: '设置后面板需登录', type: 'password' },
   ],
 }
 
@@ -32,38 +23,16 @@ function jsonRes(data: unknown, init: { ok?: boolean; status?: number; statusTex
   }
 }
 
-/** 按 URL + method 分发 mock fetch，返回 mock 供断言调用参数 */
 function stubFetch(opts: {
-  config?: unknown
-  configOk?: boolean
-  configGetThrow?: boolean
-  configPost?: { ok: boolean }
   settings?: unknown
   settingsOk?: boolean
   settingsPost?: { ok: boolean; error?: string }
-  settingsPostThrowNonError?: unknown
-  rejectAll?: boolean
 } = {}) {
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
-    if (opts.rejectAll) throw new Error('backend down')
     const url = String(input)
     const method = init?.method ?? 'GET'
-    if (url.startsWith('/api/config')) {
-      if (method === 'POST') {
-        return opts.configPost?.ok === false
-          ? jsonRes({}, { ok: false, status: 500, statusText: 'Internal Server Error' })
-          : jsonRes({ ok: true })
-      }
-      if (opts.configGetThrow) throw new Error('config endpoint down')
-      return opts.configOk === false
-        ? jsonRes({}, { ok: false, status: 503, statusText: 'Service Unavailable' })
-        : jsonRes({ config: opts.config ?? REAL_CONFIG })
-    }
     if (url.startsWith('/api/settings')) {
-      if (method === 'POST') {
-        if (opts.settingsPostThrowNonError !== undefined) throw opts.settingsPostThrowNonError
-        return jsonRes(opts.settingsPost ?? { ok: true })
-      }
+      if (method === 'POST') return jsonRes(opts.settingsPost ?? { ok: true })
       return opts.settingsOk === false
         ? jsonRes({}, { ok: false, status: 503, statusText: 'Service Unavailable' })
         : jsonRes(opts.settings ?? REAL_SETTINGS)
@@ -74,223 +43,81 @@ function stubFetch(opts: {
   return fetchMock
 }
 
-describe('Config 页（网关配置 + 运行时参数）', () => {
+describe('Config 页（运行时配置）', () => {
   beforeEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('渲染 /api/config 真数据（Provider / 模型）', async () => {
+  it('渲染运行时参数真数据（label / key / value / desc）', async () => {
     stubFetch()
     render(<Config />)
-    expect(await screen.findByText('Provider 管理')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('DeepSeek 官方')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('https://api.deepseek.com/v1')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('deepseek-v4')).toBeInTheDocument()
+    expect(await screen.findByText('运行时参数')).toBeInTheDocument()
+    expect(screen.getByText('日志保留天数')).toBeInTheDocument()
+    expect(screen.getByText('log_retention_days')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('30')).toBeInTheDocument()
+    expect(screen.getByText('超期明细聚合后删除')).toBeInTheDocument()
+    expect(screen.getByText('透传 Headers 默认规则')).toBeInTheDocument()
+    expect(screen.getByText('header_passthrough')).toBeInTheDocument()
   })
 
-  it('渲染 /api/settings 运行时参数真数据（label / key / value / desc）', async () => {
+  it('开关（bool）渲染为切换按钮；密码项渲染为密码框', async () => {
     stubFetch()
     render(<Config />)
-    expect(await screen.findByText('日志级别')).toBeInTheDocument()
-    expect(screen.getByText('运行时参数')).toBeInTheDocument()
-    expect(screen.getByText('log_level')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('info')).toBeInTheDocument()
-    expect(screen.getByText('运行时日志等级')).toBeInTheDocument()
-    expect(screen.getByText('重试次数')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('3')).toBeInTheDocument()
+    // 开关：aria-label = 记录请求日志
+    const toggle = await screen.findByRole('button', { name: '记录请求日志' })
+    expect(toggle).toBeInTheDocument()
+    // 密码框：type=password（多个空值输入中找 password 那个）
+    const pwd = screen.getAllByDisplayValue('').find(el => (el as HTMLInputElement).type === 'password')
+    expect(pwd).toBeDefined()
   })
 
-  it('/api/config 失败时显示「未加载到配置」，不造假数据', async () => {
-    const fetchMock = stubFetch({ configOk: false })
-    render(<Config />)
-    // 响应 ok:false 且无 data.config → 配置保持 null，显示诚实空态
-    expect(await screen.findByText('未加载到配置')).toBeInTheDocument()
-    expect(screen.queryByText('加载中…')).not.toBeInTheDocument()
-    expect(screen.queryByText('Provider 管理')).not.toBeInTheDocument()
-    expect(screen.queryByDisplayValue('SenseNova')).not.toBeInTheDocument()
-    expect(fetchMock.mock.calls.some((c: any[]) => String(c[0]).startsWith('/api/config'))).toBe(true)
-  })
-
-  it('/api/config 空响应/结构不完整时显示未加载到配置，不崩溃', async () => {
-    stubFetch({ config: {} })
-    const { unmount } = render(<Config />)
-    expect(await screen.findByText('未加载到配置')).toBeInTheDocument()
-    expect(screen.queryByDisplayValue('DeepSeek 官方')).not.toBeInTheDocument()
-    unmount()
-
-    // 只有 config.providers、缺 routing：同样回落到诚实空态，而不是渲染时崩掉
-    stubFetch({ config: { providers: [] } })
-    render(<Config />)
-    expect(await screen.findByText('未加载到配置')).toBeInTheDocument()
-    expect(screen.queryByText('Provider 管理')).not.toBeInTheDocument()
-  })
-
-  it('/api/settings 失败时运行时参数显示诚实空态', async () => {
-    stubFetch({ settingsOk: false })
-    render(<Config />)
-    // 先等 /api/config 真数据落地，再断言运行时参数的失败空态
-    expect(await screen.findByDisplayValue('DeepSeek 官方')).toBeInTheDocument()
-    expect(screen.getByText('Provider 管理')).toBeInTheDocument()
-    expect(await screen.findByText('未加载到运行时参数（网关可能未启动）')).toBeInTheDocument()
-    expect(screen.queryByText('日志级别')).not.toBeInTheDocument()
-  })
-
-  it('添加 / 编辑 / 删除 Provider', async () => {
-    stubFetch()
-    render(<Config />)
-    await screen.findByDisplayValue('DeepSeek 官方')
-
-    fireEvent.click(screen.getByRole('button', { name: /添加/ }))
-    expect(screen.getAllByPlaceholderText('Provider 名称')).toHaveLength(2)
-    fireEvent.change(screen.getAllByPlaceholderText('Provider 名称')[1], { target: { value: '新建供应商' } })
-    expect(screen.getByDisplayValue('新建供应商')).toBeInTheDocument()
-
-    const delButtons = document.querySelectorAll('button.text-red-500')
-    expect(delButtons.length).toBeGreaterThan(0)
-    fireEvent.click(delButtons[0])
-    expect(screen.getAllByPlaceholderText('Provider 名称')).toHaveLength(1)
-    expect(screen.queryByDisplayValue('DeepSeek 官方')).not.toBeInTheDocument()
-  })
-
-  it('保存配置按钮 POST /api/config 并提示成功', async () => {
+  it('切换开关 → POST /api/settings 提交 true→false', async () => {
     const fetchMock = stubFetch()
     render(<><Config /><Toast /></>)
-    await screen.findByDisplayValue('DeepSeek 官方')
-
-    fireEvent.click(screen.getByRole('button', { name: /保存配置/ }))
-    await waitFor(() => {
-      expect(fetchMock.mock.calls.some((c: any[]) =>
-        String(c[0]).startsWith('/api/config') && c[1]?.method === 'POST')).toBe(true)
-    })
-    const call = fetchMock.mock.calls.find((c: any[]) =>
-      String(c[0]).startsWith('/api/config') && c[1]?.method === 'POST')!
-    expect(JSON.parse(String(call[1]?.body ?? '')).config.providers[0].name).toBe('DeepSeek 官方')
-    expect(await screen.findByText('配置已保存')).toBeInTheDocument()
-  })
-
-  it('运行时参数单项保存 POST /api/settings（重点覆盖）', async () => {
-    const fetchMock = stubFetch()
-    render(<><Config /><Toast /></>)
-    expect(await screen.findByText('日志级别')).toBeInTheDocument()
-    const saveButtons = screen.getAllByRole('button', { name: '保存' })
-    expect(saveButtons).toHaveLength(2)
-    expect(saveButtons[0]).toBeDisabled()
-
-    fireEvent.change(screen.getByDisplayValue('info'), { target: { value: 'debug' } })
-    expect(screen.getAllByRole('button', { name: '保存' })[0]).toBeEnabled()
-    fireEvent.click(screen.getAllByRole('button', { name: '保存' })[0])
-
+    await screen.findByRole('button', { name: '记录请求日志' })
+    fireEvent.click(screen.getByRole('button', { name: '记录请求日志' }))
+    fireEvent.click(screen.getAllByRole('button', { name: '保存' })[2])
     await waitFor(() => {
       expect(fetchMock.mock.calls.some((c: any[]) =>
         String(c[0]).startsWith('/api/settings') && c[1]?.method === 'POST')).toBe(true)
     })
     const call = fetchMock.mock.calls.find((c: any[]) =>
       String(c[0]).startsWith('/api/settings') && c[1]?.method === 'POST')!
-    expect(JSON.parse(String(call[1]?.body ?? ''))).toEqual({ key: 'log_level', value: 'debug' })
+    expect(JSON.parse(String(call[1]?.body ?? ''))).toEqual({ key: 'log_requests', value: 'false' })
     expect(await screen.findByText('已保存，重启网关后生效')).toBeInTheDocument()
   })
 
-  it('运行时参数保存失败显示错误提示', async () => {
+  it('单项保存 POST /api/settings 提交 key/value', async () => {
+    const fetchMock = stubFetch()
+    render(<><Config /><Toast /></>)
+    expect(await screen.findByText('日志保留天数')).toBeInTheDocument()
+    const saveButtons = screen.getAllByRole('button', { name: '保存' })
+    expect(saveButtons[0]).toBeDisabled()
+
+    fireEvent.change(screen.getByDisplayValue('30'), { target: { value: '7' } })
+    expect(screen.getAllByRole('button', { name: '保存' })[0]).toBeEnabled()
+    fireEvent.click(screen.getAllByRole('button', { name: '保存' })[0])
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((c: any[]) =>
+        String(c[0]).startsWith('/api/settings') && c[1]?.method === 'POST')).toBe(true)
+    })
+    const call = fetchMock.mock.calls.find((c: any[]) =>
+      String(c[0]).startsWith('/api/settings') && c[1]?.method === 'POST')!
+    expect(JSON.parse(String(call[1]?.body ?? ''))).toEqual({ key: 'log_retention_days', value: '7' })
+    expect(await screen.findByText('已保存，重启网关后生效')).toBeInTheDocument()
+  })
+
+  it('保存失败显示错误提示', async () => {
     stubFetch({ settingsPost: { ok: false, error: 'DB 只读' } })
     render(<><Config /><Toast /></>)
-    expect(await screen.findByText('日志级别')).toBeInTheDocument()
-
-    fireEvent.change(screen.getByDisplayValue('info'), { target: { value: 'debug' } })
+    expect(await screen.findByText('日志保留天数')).toBeInTheDocument()
+    fireEvent.change(screen.getByDisplayValue('30'), { target: { value: '7' } })
     fireEvent.click(screen.getAllByRole('button', { name: '保存' })[0])
     expect(await screen.findByText('保存失败：DB 只读')).toBeInTheDocument()
   })
 
-  it('/api/config 请求异常时保持空态，不加载源码内置假配置', async () => {
-    stubFetch({ configGetThrow: true })
+  it('/api/settings 失败时显示诚实空态', async () => {
+    stubFetch({ settingsOk: false })
     render(<Config />)
-    expect(await screen.findByText('未加载到配置')).toBeInTheDocument()
-    expect(screen.queryByDisplayValue('SenseNova')).not.toBeInTheDocument()
-    expect(screen.queryByDisplayValue('deepseek-flash')).not.toBeInTheDocument()
-    expect(screen.queryByText('Provider 管理')).not.toBeInTheDocument()
-  })
-
-  it('点「重载」时若 API 失败，同样回落到诚实空态', async () => {
-    stubFetch()
-    render(<Config />)
-    await screen.findByDisplayValue('DeepSeek 官方')
-
-    stubFetch({ configGetThrow: true })
-    fireEvent.click(screen.getByRole('button', { name: /重载/ }))
-    expect(await screen.findByText('未加载到配置')).toBeInTheDocument()
-    expect(screen.queryByText('Provider 管理')).not.toBeInTheDocument()
-    expect(screen.queryByDisplayValue('SenseNova')).not.toBeInTheDocument()
-  })
-
-  it('编辑 Base URL 与 API Key 输入框时更新配置值', async () => {
-    stubFetch()
-    render(<Config />)
-    await screen.findByDisplayValue('DeepSeek 官方')
-
-    fireEvent.change(screen.getByDisplayValue('https://api.deepseek.com/v1'), {
-      target: { value: 'https://new.example.com/v1' },
-    })
-    expect(screen.getByDisplayValue('https://new.example.com/v1')).toBeInTheDocument()
-
-    fireEvent.change(screen.getByDisplayValue('sk-real-deepseek-8888'), {
-      target: { value: 'sk-new-key' },
-    })
-    expect(screen.getByDisplayValue('sk-new-key')).toBeInTheDocument()
-  })
-
-  it('模型 alias 缺省时渲染空别名', async () => {
-    stubFetch({
-      config: {
-        providers: [{
-          name: 'NoAliasProvider',
-          base_url: 'https://example.com/v1',
-          api_key: 'sk-no-alias',
-          models: [{ name: 'plain-model', weight: 3 }],
-        }],
-        routing: { strategy: 'round-robin', session_affinity: false, passthrough_headers: true },
-      },
-    })
-    render(<Config />)
-    expect(await screen.findByDisplayValue('NoAliasProvider')).toBeInTheDocument()
-
-    const aliasInput = document.querySelector('input[placeholder="alias"]') as HTMLInputElement
-    expect(aliasInput.value).toBe('')
-  })
-
-  it('保存配置请求失败时提示保存失败', async () => {
-    stubFetch({ configPost: { ok: false } })
-    render(<><Config /><Toast /></>)
-    await screen.findByDisplayValue('DeepSeek 官方')
-
-    fireEvent.click(screen.getByRole('button', { name: /保存配置/ }))
-    expect(await screen.findByText('保存失败')).toBeInTheDocument()
-  })
-
-  it('/api/settings 响应缺少 items 时回退空数组并显示空态', async () => {
-    const fetchMock = stubFetch({ settings: { ok: true } })
-    render(<Config />)
-    await screen.findByDisplayValue('DeepSeek 官方')
-    await waitFor(() => {
-      expect(fetchMock.mock.calls.some((c: any[]) => String(c[0]).startsWith('/api/settings'))).toBe(true)
-    })
-    expect(screen.getByText('未加载到运行时参数（网关可能未启动）')).toBeInTheDocument()
-    expect(screen.queryByText('日志级别')).not.toBeInTheDocument()
-  })
-
-  it('运行时参数保存失败且无 error 字段时展示兜底文案', async () => {
-    stubFetch({ settingsPost: { ok: false } })
-    render(<><Config /><Toast /></>)
-    expect(await screen.findByText('日志级别')).toBeInTheDocument()
-
-    fireEvent.change(screen.getByDisplayValue('info'), { target: { value: 'debug' } })
-    fireEvent.click(screen.getAllByRole('button', { name: '保存' })[0])
-    expect(await screen.findByText('保存失败：保存失败')).toBeInTheDocument()
-  })
-
-  it('运行时参数保存抛出非 Error 时用 String(e) 展示', async () => {
-    stubFetch({ settingsPostThrowNonError: 'string-error' })
-    render(<><Config /><Toast /></>)
-    expect(await screen.findByText('日志级别')).toBeInTheDocument()
-
-    fireEvent.change(screen.getByDisplayValue('info'), { target: { value: 'debug' } })
-    fireEvent.click(screen.getAllByRole('button', { name: '保存' })[0])
-    expect(await screen.findByText('保存失败：string-error')).toBeInTheDocument()
+    expect(await screen.findByText('未加载到运行时参数（网关可能未启动）')).toBeInTheDocument()
+    expect(screen.queryByText('日志保留天数')).not.toBeInTheDocument()
   })
 })

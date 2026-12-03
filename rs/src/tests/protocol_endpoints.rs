@@ -234,7 +234,7 @@ async fn anthropic_upstream_nonstream_roundtrip() {
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "claude-up", "max_tokens": 100,
         "messages": [{"role": "user", "content": "你好"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
     let j: Value = serde_json::from_slice(&bytes).unwrap();
@@ -266,7 +266,7 @@ async fn anthropic_upstream_stream_to_chat_sse() {
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "claude-up", "max_tokens": 100, "stream": true,
         "messages": [{"role": "user", "content": "你好"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
     let s = String::from_utf8(bytes.to_vec()).unwrap();

@@ -27,7 +27,7 @@ async fn sticky_session_reuses_same_channel() {
     // 同 session_id 发 3 次（首次成功后 pin，后续复用同通道）
     for _ in 0..3 {
         let payload = json!({"model": "my-model", "session_id": "sess-sticky", "messages": [{"role": "user", "content": "hi"}]});
-        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
         assert_eq!(resp.status(), StatusCode::OK);
     }
 
@@ -74,7 +74,7 @@ async fn rate_limit_skips_channel_over_rpm() {
     let state = S::new(dir.path().to_path_buf());
     for _ in 0..5 {
         let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
-        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
         assert_eq!(resp.status(), StatusCode::OK, "限流应 failover 到 ch2，整体仍 200");
     }
 
@@ -125,7 +125,7 @@ async fn circuit_breaker_half_open_recovers() {
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
     // 单通道成功请求（验证 recovery 后通道恢复服务）
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(upstream.received_requests().await.unwrap().len(), 1);
 }
@@ -161,12 +161,12 @@ async fn daily_token_budget_returns_429_when_exceeded() {
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
 
     // 第 1 次：预算内（0 < 100），放行，记 200 token
-    let resp1 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer sk-user"), payload.clone(), &state.cache, None).await;
+    let resp1 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer sk-user"), payload.clone(), &state.cache, None, None).await;
     assert_eq!(resp1.status(), StatusCode::OK);
     tokio::time::sleep(std::time::Duration::from_millis(100)).await; // 等日志落库
 
     // 第 2 次：已用 200 > 预算 100 → 429
-    let resp2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer sk-user"), payload, &state.cache, None).await;
+    let resp2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer sk-user"), payload, &state.cache, None, None).await;
     assert_eq!(resp2.status(), StatusCode::TOO_MANY_REQUESTS, "超每日 token 预算应 429");
 }
 
@@ -208,7 +208,7 @@ async fn context_window_filter_skips_small_channel() {
     // 长文本（>10 token 的估算）：ch1 装不下 → 应路由到 ch2(big)
     let long_text = "x".repeat(200);
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": long_text}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     // 实际打到 big（ch2），不是 small（ch1 被过滤）
     let reqs = upstream.received_requests().await.unwrap();
@@ -249,7 +249,7 @@ async fn named_model_route_falls_back_in_configured_order() {
     api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &inject_routes(cfg)).unwrap();
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model":"coding","messages":[{"role":"user","content":"hi"}]});
-    let response = gateway::forward_chat(&state.root,&state.health,&state.pins,&state.rates,None,payload,&state.cache,None).await;
+    let response = gateway::forward_chat(&state.root,&state.health,&state.pins,&state.rates,None,payload,&state.cache,None, None).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
     assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["model"], "backup-model");
@@ -276,7 +276,7 @@ async fn unknown_model_name_returns_404_and_only_routes_are_served() {
     api::write_yaml_json(&dir.path().join("config").join("gateway.yaml"), &cfg).unwrap();
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model":"deepseek-v4","messages":[{"role":"user","content":"hi"}]});
-    let resp = gateway::forward_chat(&state.root,&state.health,&state.pins,&state.rates,None,payload,&state.cache,None).await;
+    let resp = gateway::forward_chat(&state.root,&state.health,&state.pins,&state.rates,None,payload,&state.cache,None, None).await;
     assert_eq!(resp.status(), StatusCode::NOT_FOUND, "非链名请求应 404");
     let reqs = upstream.received_requests().await.unwrap();
     assert_eq!(reqs.len(), 0, "上游不应收到任何请求");

@@ -13,6 +13,7 @@ pub async fn forward_generic(
     upstream_path: &str,
     cache: &ResponseCacheStore,
     app_type: Option<&str>,
+    downstream_headers: Option<&axum::http::HeaderMap>,
 ) -> axum::response::Response {
     let config = load_config(root);
     // 下游鉴权：校验 Bearer key（api_keys 配了才校验，空=内网不鉴权）。
@@ -97,6 +98,7 @@ pub async fn forward_generic(
             dkey.as_deref(),
             pin_key.as_deref(),
             app_type,
+            downstream_headers,
         )
         .await;
     }
@@ -127,6 +129,7 @@ async fn forward_model_route(
     dkey: Option<&str>,
     session_id: Option<&str>,
     app_type: Option<&str>,
+    downstream_headers: Option<&axum::http::HeaderMap>,
 ) -> axum::response::Response {
     let targets = model_route_targets(config, public_model, payload, health)
         .await
@@ -202,6 +205,7 @@ async fn forward_model_route(
                 &policy,
                 session_id,
                 app_type,
+                downstream_headers,
             )
             .await
             {
@@ -341,6 +345,7 @@ pub(crate) async fn forward_one(
     policy: &RetryConfig,
     session_id: Option<&str>,
     app_type: Option<&str>,
+    downstream_headers: Option<&axum::http::HeaderMap>,
 ) -> Result<axum::response::Response, ForwardError> {
     // 把请求里的模型名换成上游真实名
     let mut upstream_payload = payload.clone();
@@ -393,22 +398,21 @@ pub(crate) async fn forward_one(
             retry_after: None,
             msg: format!("client 构造失败: {}", e),
         })?;
-    let mut req = if is_anthropic {
-        // Claude 上游用 x-api-key + anthropic-version（非 Bearer）
-        client
-            .post(&url)
-            .header("x-api-key", &selected.api_key)
-            .header("anthropic-version", "2023-06-01")
-            .header("Content-Type", "application/json")
-    } else {
-        client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", selected.api_key))
-            .header("Content-Type", "application/json")
-    };
-    for (k, v) in &selected.provider.headers {
-        req = req.header(k.as_str(), v.as_str());
-    }
+    // 上游请求头管道（headers.rs）：认证 + 标准头 + 供应商固定改写头 + 透传特殊层。
+    let mut req = crate::gateway::headers::apply_auth(
+        client.post(&url),
+        is_anthropic,
+        &selected.api_key,
+    );
+    req = crate::gateway::headers::apply_fixed_headers(req, &selected.provider.headers);
+    // 透传（特殊配置）：供应商规则 > 运行时全局兜底；默认关闭。skip 名单硬编码兜底。
+    let global_rule = crate::runtime_settings::get(root, crate::runtime_settings::KEY_HEADER_PASSTHROUGH);
+    let rule = selected.provider.header_passthrough.as_deref().or(global_rule.as_deref());
+    req = crate::gateway::headers::apply_passthrough(
+        req,
+        downstream_headers.unwrap_or(&axum::http::HeaderMap::new()),
+        rule,
+    );
 
     let start = std::time::Instant::now();
     let cb = config.cb();

@@ -28,7 +28,7 @@ async fn multi_turn_history_preserved() {
         {"role": "assistant", "content": "第一轮回复"},
         {"role": "user", "content": "第二轮"},
     ]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let reqs = upstream.received_requests().await.unwrap();
     let body: Value = serde_json::from_slice(&reqs[0].body).unwrap();
@@ -54,7 +54,7 @@ async fn multi_turn_tool_round_preserved() {
         {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "search", "input": {"q": "x"}}]},
         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "结果"}]},
     ]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let reqs = upstream.received_requests().await.unwrap();
     let body: Value = serde_json::from_slice(&reqs[0].body).unwrap();
@@ -80,7 +80,7 @@ async fn multi_turn_each_round_logged() {
     let state = S::new(dir.path().to_path_buf());
     for _ in 0..2 {
         let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
-        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+        let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
         assert_eq!(resp.status(), StatusCode::OK);
     }
     // 查 request_logs：2 条，模型名 up-model（真实）
@@ -112,7 +112,7 @@ async fn multi_turn_stream_history() {
         {"role": "assistant", "content": "第一轮回复"},
         {"role": "user", "content": "第二轮"},
     ]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let reqs = upstream.received_requests().await.unwrap();
     let mbody: Value = serde_json::from_slice(&reqs[0].body).unwrap();
@@ -140,7 +140,7 @@ async fn non_streaming_cache_tokens_logged() {
 
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
 
     let logs = gateway_logs::query_recent(&dir.path(), 5).unwrap();
@@ -184,13 +184,13 @@ async fn response_cache_hits_second_request() {
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
 
     // 第 1 次：未命中，转发上游
-    let r1 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload.clone(), &state.cache, None).await;
+    let r1 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload.clone(), &state.cache, None, None).await;
     assert_eq!(r1.status(), StatusCode::OK);
     let b1 = http_body_util::BodyExt::collect(r1.into_body()).await.unwrap().to_bytes();
     assert!(String::from_utf8_lossy(&b1).contains("hello"));
 
     // 第 2 次：命中缓存（上游只调 1 次），返回同样内容 + x-cache: HIT
-    let r2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let r2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(r2.status(), StatusCode::OK);
     assert_eq!(r2.headers().get("x-cache").and_then(|v| v.to_str().ok()), Some("HIT"), "第 2 次应命中缓存");
     let b2 = http_body_util::BodyExt::collect(r2.into_body()).await.unwrap().to_bytes();
@@ -253,7 +253,7 @@ async fn e2e_gemini_usage_recorded() {
     let state = S::new(dir.path().to_path_buf());
 
     let payload = json!({"model": "gemini-pro", "messages": [{"role": "user", "content": "hi"}]});
-    let r = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let r = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(r.status(), StatusCode::OK);
     assert!(wait_summary(&dir.path(), Some(12), Some(6)).await, "Gemini 非流式 usage 应入库");
 }
@@ -272,7 +272,7 @@ async fn stream_mock_openai_usage_recorded() {
     let dir = TempDir::new().unwrap();
     let state = stream_mock_state(dir.path(), &upstream).await;
     let payload = json!({"model":"my-model","stream":true,"messages":[{"role":"user","content":"hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status().as_u16(), 200);
     let _ = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap();
     assert!(wait_summary(&dir.path(), Some(20), Some(8)).await, "OpenAI 流式 usage 应入库");
@@ -294,7 +294,7 @@ async fn stream_mock_anthropic_split_usage_recorded() {
     let dir = TempDir::new().unwrap();
     let state = stream_mock_state(dir.path(), &upstream).await;
     let payload = json!({"model":"my-model","stream":true,"messages":[{"role":"user","content":"hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status().as_u16(), 200);
     let _ = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap();
     assert!(wait_summary(&dir.path(), Some(30), Some(12)).await, "Anthropic 分片 usage 应入库");
@@ -315,7 +315,7 @@ async fn stream_mock_gemini_usage_recorded() {
     let dir = TempDir::new().unwrap();
     let state = stream_mock_state(dir.path(), &upstream).await;
     let payload = json!({"model":"my-model","stream":true,"messages":[{"role":"user","content":"hi"}]});
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, None, payload, &state.cache, None, None).await;
     assert_eq!(resp.status().as_u16(), 200);
     let _ = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap();
     assert!(wait_summary(&dir.path(), Some(25), Some(9)).await, "Gemini 流式 usage 应入库");

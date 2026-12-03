@@ -99,12 +99,29 @@ pub const DEFAULT_ROLLUP_INTERVAL_SECS: &str = "3600";
 pub const KEY_LOG_MAX_ROWS: &str = "log_max_rows";
 pub const DEFAULT_LOG_MAX_ROWS: &str = "50000";
 
-/// 参数元数据（前端展示：key / 标签 / 默认值 / 说明）
-pub fn metadata() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+/// 透传 Headers 全局兜底（特殊配置）：供应商未配 header_passthrough 时用此默认。
+/// 规则：`*`=全部非敏感；`re:xxx`=正则；空=不透传。
+pub const KEY_HEADER_PASSTHROUGH: &str = "header_passthrough";
+pub const DEFAULT_HEADER_PASSTHROUGH: &str = "";
+
+/// 面板登录密码（留空=不启用面板鉴权）
+pub const KEY_PANEL_PASSWORD: &str = "panel_password";
+pub const DEFAULT_PANEL_PASSWORD: &str = "";
+
+/// 请求日志开关（关掉省磁盘）
+pub const KEY_LOG_REQUESTS: &str = "log_requests";
+pub const DEFAULT_LOG_REQUESTS: &str = "true";
+
+/// 参数元数据（前端展示：key / 标签 / 默认值 / 说明 / 输入类型）
+/// 类型：text=文本框；password=密码框；bool=开关；number=数字。
+pub fn metadata() -> Vec<(&'static str, &'static str, &'static str, &'static str, &'static str)> {
     vec![
-        (KEY_LOG_RETENTION_DAYS, "日志保留天数", DEFAULT_LOG_RETENTION_DAYS, "超期明细聚合到日表后删除，0=不裁剪"),
-        (KEY_ROLLUP_INTERVAL_SECS, "聚合间隔(秒)", DEFAULT_ROLLUP_INTERVAL_SECS, "周期 rollup 间隔，0=禁用周期任务"),
-        (KEY_LOG_MAX_ROWS, "单次处理上限", DEFAULT_LOG_MAX_ROWS, "单次 rollup 最大行数，0=不限"),
+        (KEY_LOG_RETENTION_DAYS, "日志保留天数", DEFAULT_LOG_RETENTION_DAYS, "超期明细聚合到日表后删除，0=不裁剪", "number"),
+        (KEY_ROLLUP_INTERVAL_SECS, "聚合间隔(秒)", DEFAULT_ROLLUP_INTERVAL_SECS, "周期 rollup 间隔，0=禁用周期任务", "number"),
+        (KEY_LOG_MAX_ROWS, "单次处理上限", DEFAULT_LOG_MAX_ROWS, "单次 rollup 最大行数，0=不限", "number"),
+        (KEY_HEADER_PASSTHROUGH, "透传 Headers 默认规则", DEFAULT_HEADER_PASSTHROUGH, "供应商未配时用；*=全部非敏感，re:xxx=正则，空=不透传", "text"),
+        (KEY_LOG_REQUESTS, "记录请求日志", DEFAULT_LOG_REQUESTS, "关掉省磁盘（仍保留聚合统计）", "bool"),
+        (KEY_PANEL_PASSWORD, "面板登录密码", DEFAULT_PANEL_PASSWORD, "设置后访问面板需登录；留空=不启用", "password"),
     ]
 }
 

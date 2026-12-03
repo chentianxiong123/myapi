@@ -332,9 +332,9 @@ async fn tokens_auth_uses_device_key_end_to_end() {
     let state = S::new(dir.path().to_path_buf());
     let payload = json!({"model": "my-model", "messages": [{"role": "user", "content": "hi"}]});
     // 设备 key → 200
-    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer sk-phone"), payload.clone(), &state.cache, None).await;
+    let resp = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer sk-phone"), payload.clone(), &state.cache, None, None).await;
     assert_eq!(resp.status(), StatusCode::OK, "设备 key 应通过");
     // 错 key → 401
-    let resp2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer sk-evil"), payload.clone(), &state.cache, None).await;
+    let resp2 = gateway::forward_chat(&state.root, &state.health, &state.pins, &state.rates, Some("Bearer sk-evil"), payload.clone(), &state.cache, None, None).await;
     assert_eq!(resp2.status(), StatusCode::UNAUTHORIZED, "错 key 应 401");
 }
