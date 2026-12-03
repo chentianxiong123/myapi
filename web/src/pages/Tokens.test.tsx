@@ -103,47 +103,41 @@ describe('Tokens 页（主密钥 + 分享密钥，彻底去假数据）', () => 
     vi.unstubAllGlobals()
   })
 
-  it('GET 真数据：渲染编号（#1 主密钥 / #2 分享）+ 脱敏密钥，主密钥无删除按钮', async () => {
+  it('GET 真数据：主密钥区 + 分享密钥区分开，主密钥无删除按钮', async () => {
     stubFetch()
     render(<><Tokens /><Toast /></>)
 
-    expect(await screen.findByText('#1')).toBeInTheDocument()
-    expect(screen.getByText('#2')).toBeInTheDocument()
-    expect(screen.getByText('主密钥')).toBeInTheDocument()
+    expect(await screen.findByText('分享密钥')).toBeInTheDocument()
     expect(screen.getByText('老张')).toBeInTheDocument()
-    // 密钥脱敏显示（不是一次性泄漏）
     expect(screen.getByText(mask('sk-laozhang-bbbb0002'))).toBeInTheDocument()
 
-    // 主密钥行无删除按钮，分享密钥行有
-    const masterRow = rowOf('#1')
-    const shareRow = rowOf('#2')
-    expect(masterRow.querySelectorAll('button').length).toBe(3)   // 显示/复制/改名
-    expect(shareRow.querySelectorAll('button').length).toBe(4)   // 显示/复制/改名/删除
+    // 主密钥卡片（#1）：无删除按钮；分享行（老张）：有删除
+    const masterCard = screen.getByText('#1').closest('div.rounded-xl')!
+    expect(masterCard.querySelector('button[title="删除"]')).toBeNull()
+    const shareRow = screen.getByText('老张').closest('tr')!
+    expect(shareRow.querySelector('button[title="删除"]')).not.toBeNull()
   })
 
-  it('无主密钥时显示「创建主密钥」，点击 POST {name, master:true}', async () => {
-    const fetchMock = stubFetch({ initial: [] })
+  it('无主密钥时主密钥区显示缺失提示，无创建主密钥按钮', async () => {
+    stubFetch({ initial: [] })
     render(<><Tokens /><Toast /></>)
-
-    const btn = await screen.findByRole('button', { name: /创建主密钥/ })
-    expect(screen.getByText(/还没有密钥/)).toBeInTheDocument()
-    fireEvent.click(btn)
-    await new Promise(r => setTimeout(r, 0))
-
-    const post = callWithMethod(fetchMock, 'POST')!
-    expect(JSON.parse(post[1]!.body as string)).toEqual({ name: '主密钥', master: true })
+    expect(await screen.findByText(/主密钥缺失/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /创建主密钥/ })).toBeNull()
+    expect(screen.getByText(/还没有分享密钥/)).toBeInTheDocument()
   })
 
   it('GET 返回 ok:false 时不造假数据，显示空态', async () => {
     stubFetch({ failGet: true })
     render(<><Tokens /><Toast /></>)
-    expect(await screen.findByText(/还没有密钥/)).toBeInTheDocument()
+    expect(await screen.findByText(/主密钥缺失/)).toBeInTheDocument()
+    expect(screen.getByText(/还没有分享密钥/)).toBeInTheDocument()
   })
 
   it('fetch 整体 reject 时保持空列表', async () => {
     stubFetch({ rejectAll: true })
     render(<><Tokens /><Toast /></>)
-    expect(await screen.findByText(/还没有密钥/)).toBeInTheDocument()
+    expect(await screen.findByText(/主密钥缺失/)).toBeInTheDocument()
+    expect(screen.getByText(/还没有分享密钥/)).toBeInTheDocument()
   })
 
   it('新建分享密钥：POST 只传 {name} 不含 key；后端返回 key 后 toast 显示', async () => {
@@ -152,7 +146,7 @@ describe('Tokens 页（主密钥 + 分享密钥，彻底去假数据）', () => 
     render(<><Tokens /><Toast /></>)
     await screen.findByText('#1')
 
-    fireEvent.click(screen.getByRole('button', { name: /分享给好友/ }))
+    fireEvent.click(screen.getByRole('button', { name: /新增分享密钥/ }))
     fireEvent.change(screen.getByPlaceholderText('如 老张'), { target: { value: '小李' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await new Promise(r => setTimeout(r, 0))
@@ -167,7 +161,7 @@ describe('Tokens 页（主密钥 + 分享密钥，彻底去假数据）', () => 
     render(<><Tokens /><Toast /></>)
     await screen.findByText('#1')
 
-    fireEvent.click(screen.getByRole('button', { name: /分享给好友/ }))
+    fireEvent.click(screen.getByRole('button', { name: /新增分享密钥/ }))
     const dialog = document.querySelector('div.fixed.inset-0')!
     expect(dialog.querySelectorAll('input').length).toBe(1)
     // 弹窗只有一个 label（密钥名），没有额度/过期/模型/IP 等控件
@@ -196,14 +190,12 @@ describe('Tokens 页（主密钥 + 分享密钥，彻底去假数据）', () => 
     expect(await screen.findByText('老张2')).toBeInTheDocument()
   })
 
-  it('主密钥点删除：不发起 DELETE，提示主密钥不可删除', async () => {
+  it('主密钥区无删除按钮，不发起 DELETE', async () => {
     const fetchMock = stubFetch()
     render(<><Tokens /><Toast /></>)
     await screen.findByText('#1')
-
-    // 主密钥行只有显示/复制/改名，没有删除按钮
-    const masterRow = rowOf('#1')
-    expect(masterRow.querySelectorAll('button')).toHaveLength(3)
+    const masterCard = screen.getByText('#1').closest('div.rounded-xl')!
+    expect(masterCard.querySelector('button[title="删除"]')).toBeNull()
     expect(callWithMethod(fetchMock, 'DELETE')).toBeUndefined()
   })
 
@@ -278,7 +270,7 @@ describe('Tokens 页（主密钥 + 分享密钥，彻底去假数据）', () => 
     render(<><Tokens /><Toast /></>)
     await screen.findByText('#1')
 
-    fireEvent.click(screen.getByRole('button', { name: /分享给好友/ }))
+    fireEvent.click(screen.getByRole('button', { name: /新增分享密钥/ }))
     fireEvent.change(screen.getByPlaceholderText('如 老张'), { target: { value: '  ' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await new Promise(r => setTimeout(r, 0))
@@ -292,7 +284,7 @@ describe('Tokens 页（主密钥 + 分享密钥，彻底去假数据）', () => 
     render(<><Tokens /><Toast /></>)
     await screen.findByText('#1')
 
-    fireEvent.click(screen.getByRole('button', { name: /分享给好友/ }))
+    fireEvent.click(screen.getByRole('button', { name: /新增分享密钥/ }))
     fireEvent.change(screen.getByPlaceholderText('如 老张'), { target: { value: '老张' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(await screen.findByText('密钥名重复')).toBeInTheDocument()
@@ -304,7 +296,7 @@ describe('Tokens 页（主密钥 + 分享密钥，彻底去假数据）', () => 
     render(<><Tokens /><Toast /></>)
     await screen.findByText('#1')
 
-    fireEvent.click(screen.getByRole('button', { name: /分享给好友/ }))
+    fireEvent.click(screen.getByRole('button', { name: /新增分享密钥/ }))
     fireEvent.change(screen.getByPlaceholderText('如 老张'), { target: { value: '小李' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(await screen.findByText('保存失败')).toBeInTheDocument()
@@ -315,18 +307,19 @@ describe('Tokens 页（主密钥 + 分享密钥，彻底去假数据）', () => 
     render(<><Tokens /><Toast /></>)
     await screen.findByText('#1')
 
-    fireEvent.click(screen.getByRole('button', { name: /分享给好友/ }))
+    fireEvent.click(screen.getByRole('button', { name: /新增分享密钥/ }))
     fireEvent.change(screen.getByPlaceholderText('如 老张'), { target: { value: '小李' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(await screen.findByText('网络错误')).toBeInTheDocument()
   })
 
-  it('空列表时不能分享（先建主密钥），提示后端错误', async () => {
+  it('无主密钥时新增分享密钥禁用，无创建主密钥按钮', async () => {
     stubFetch({ initial: [] })
     render(<><Tokens /><Toast /></>)
-    // 无主密钥 → 不显示「分享给好友」按钮
-    expect(await screen.findByRole('button', { name: /创建主密钥/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /分享给好友/ })).toBeNull()
+    await screen.findByText(/主密钥缺失/)
+    const addBtn = screen.getByRole('button', { name: /新增分享密钥/ })
+    expect(addBtn).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /创建主密钥/ })).toBeNull()
   })
 
   it('页面与表格都不存在假数据字段文案/假统计', async () => {
@@ -343,7 +336,7 @@ describe('Tokens 页（主密钥 + 分享密钥，彻底去假数据）', () => 
     await screen.findByText('#1')
 
     const open = () => {
-      fireEvent.click(screen.getByRole('button', { name: /分享给好友/ }))
+      fireEvent.click(screen.getByRole('button', { name: /新增分享密钥/ }))
       expect(screen.getByRole('button', { name: '保存' })).toBeInTheDocument()
     }
     const close = () =>

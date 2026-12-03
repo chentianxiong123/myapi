@@ -58,7 +58,7 @@ describe('Status 页（系统监测，全部真数据）', () => {
     await screen.findByText('healthy')
     expect(screen.getAllByText('12').length).toBeGreaterThan(0)
     expect(screen.getByText('2.0 KB')).toBeInTheDocument()
-    expect(screen.getAllByText('30').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('30天').length).toBeGreaterThan(0)
   })
 
   it('展示错误分布 + 延迟直方图', async () => {

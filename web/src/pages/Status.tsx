@@ -128,11 +128,11 @@ export default function Status() {
             <Kv k="状态" v={<span className="flex items-center gap-1 text-green-600"><CheckCircle2 className="h-3 w-3" />{sys.status}</span>} />
             <Kv k="运行时间" v={formatUptime(sys.uptime_secs)} />
             <Kv k="存储形态" v={sys.log_storage} />
-            <Kv k="启动于" v={sys.started_at} />
-            <Kv k="版本" v={JSON.stringify(sys.version).slice(0, 60)} />
-            <Kv k="保留天数" v={String(sys.rollup.retain_days)} />
-            <Kv k="聚合间隔" v={`${sys.rollup.interval_secs}s`} />
-            <Kv k="单次上限" v={String(sys.rollup.max_rows)} />
+            <Kv k="启动于" v={formatDateTime(sys.started_at)} />
+            <Kv k="版本" v={String(sys.version?.myapi ?? '-')} />
+            <Kv k="保留天数" v={`${String(sys.rollup.retain_days)}天`} />
+            <Kv k="聚合间隔" v={formatSecsReadable(sys.rollup.interval_secs)} />
+            <Kv k="单次上限" v={formatCount(sys.rollup.max_rows)} />
           </div>
         ) : <Empty />}
       </Card>
@@ -197,11 +197,12 @@ export default function Status() {
             <Kv k="日志库" v={storage.log_db.path} />
             <Kv k="日志库大小" v={formatBytes(storage.log_db.bytes)} />
             <Kv k="明细行数" v={String(storage.log_db.rows)} />
-            <Kv k="日聚合行数" v={String(storage.log_db.rollup_rows)} />
+            <Kv k="明细行数" v={formatCount(storage.log_db.rows)} />
+            <Kv k="日聚合行数" v={formatCount(storage.log_db.rollup_rows)} />
             <Kv k="运行时库" v={storage.runtime_db.path} />
             <Kv k="运行时库大小" v={formatBytes(storage.runtime_db.bytes)} />
-            <Kv k="运行时项数" v={String(storage.runtime_db.settings_count)} />
-            <Kv k="保留天数" v={String(storage.retain_days)} />
+            <Kv k="运行时项数" v={formatCount(storage.runtime_db.settings_count)} />
+            <Kv k="保留天数" v={`${storage.retain_days}天`} />
           </div>
         ) : <Empty />}
       </Card>
@@ -304,6 +305,31 @@ function formatUptime(secs: number): string {
   if (secs < 3600) return `${Math.floor(secs / 60)}m ${secs % 60}s`
   const h = Math.floor(secs / 3600)
   return `${h}h ${Math.floor((secs % 3600) / 60)}m`
+}
+
+/** ISO 时间 → 本地「月-日 时:分」 */
+function formatDateTime(iso: string): string {
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return iso
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mi = String(d.getMinutes()).padStart(2, '0')
+  return `${mm}-${dd} ${hh}:${mi}`
+}
+
+/** 秒 → 人类可读（1小时 / 30分钟 / 60秒） */
+function formatSecsReadable(secs: number): string {
+  if (secs >= 3600 && secs % 3600 === 0) return `${secs / 3600}小时`
+  if (secs >= 60 && secs % 60 === 0) return `${secs / 60}分钟`
+  return `${secs}秒`
+}
+
+/** 数字 → 人类可读（5万 / 3千 / 999） */
+function formatCount(n: number): string {
+  if (n >= 10000) return `${Math.round(n / 10000)}万`
+  if (n >= 1000) return `${Math.round(n / 1000)}千`
+  return String(n)
 }
 
 function formatBytes(n: number): string {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Plus, Key, Copy, Trash2, Pencil, Check, Crown } from 'lucide-react'
+import { Plus, Key, Copy, Trash2, Pencil, Eye, EyeOff, Crown } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import StatusBar from '@/components/StatusBar'
 
@@ -28,7 +28,8 @@ export default function Tokens() {
   }
   useEffect(() => { loadTokens() }, [])
 
-  const hasMaster = tokens.some(t => t.is_master)
+  const master = tokens.find(t => t.is_master)
+  const shares = tokens.filter(t => !t.is_master)
 
   async function copyKey(key: string) {
     try { await navigator.clipboard.writeText(key); toast('密钥已复制') }
@@ -39,17 +40,6 @@ export default function Tokens() {
     const s = new Set(showKeys)
     s.has(t.no) ? s.delete(t.no) : s.add(t.no)
     setShowKeys(s)
-  }
-
-  async function createMaster() {
-    const r = await fetch('/api/tokens', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: '主密钥', master: true }),
-    })
-    const d = await r.json()
-    if (!d.ok) { toast(d.error || '创建失败'); return }
-    await loadTokens()
-    toast(`主密钥已创建：${d.key}`)
   }
 
   async function saveEdit() {
@@ -99,64 +89,77 @@ export default function Tokens() {
           <p className="text-sm text-gray-500">主密钥（#1）用于你自己；分享密钥（#2+）分给好友/设备</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {!hasMaster ? (
-            <button onClick={createMaster} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white">
-              <Crown className="h-4 w-4" />创建主密钥
-            </button>
-          ) : (
-            <button onClick={() => setEditing({ name: '', key: '', isNew: true })} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white">
-              <Plus className="h-4 w-4" />分享给好友
-            </button>
-          )}
+          <button onClick={() => setEditing({ name: '', key: '', isNew: true })} disabled={!master} className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white disabled:opacity-40">
+            <Plus className="h-4 w-4" />新增分享密钥
+          </button>
         </div>
       </div>
 
-      {/* 密钥列表：#1 主密钥 + #2+ 分享密钥 */}
+      {/* 主密钥（一定有，不可删） */}
       <div className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-gray-700">
-          <h3 className="flex items-center gap-2 text-sm font-semibold"><Key className="h-4 w-4 text-gray-900 dark:text-white" />全部密钥</h3>
-          <span className="text-xs text-gray-400">{tokens.length} 个</span>
+          <h3 className="flex items-center gap-2 text-sm font-semibold"><Crown className="h-4 w-4 text-gray-900 dark:text-white" />主密钥</h3>
+          <span className="text-xs text-gray-400">用于你自己（网关鉴权）</span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead><tr className="border-b border-gray-200 dark:border-gray-700">
-              <th className="w-14 px-3 py-2 font-medium text-gray-500">编号</th>
-              <th className="px-3 py-2 font-medium text-gray-500">密钥名</th>
-              <th className="px-3 py-2 font-medium text-gray-500">密钥</th>
-              <th className="w-24 px-3 py-2"></th>
-            </tr></thead>
-            <tbody>
-              {tokens.map(t => (
-                <tr key={t.no} className="border-b border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-700/50">
-                  <td className="px-3 py-2">
-                    <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs ${t.is_master ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'}`}>
-                      {t.is_master && <Crown className="h-3 w-3" />}#{t.no}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 font-medium">{t.name}</td>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-1 font-mono text-xs">
-                      <span>{showKeys.has(t.no) ? t.key : masked(t.key)}</span>
-                      <button onClick={() => toggleKey(t)} className="text-gray-400 hover:text-gray-800 dark:hover:text-gray-100"><Check className="h-3 w-3" /></button>
-                      <button onClick={() => copyKey(t.key)} className="text-gray-400 text-gray-900 dark:text-white"><Copy className="h-3 w-3" /></button>
-                    </div>
-                  </td>
-                  <td className="px-3 py-2">
-                    <div className="flex gap-1">
-                      <button onClick={() => setEditing({ name: t.name, key: t.key, isNew: false, origin: t.name })} title="改名" className="text-gray-400 text-gray-900 dark:text-white"><Pencil className="h-3.5 w-3.5" /></button>
-                      {!t.is_master && (
+        {master ? (
+          <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <span className="inline-flex items-center gap-1 rounded bg-gray-900 px-1.5 py-0.5 font-mono text-xs text-white"><Crown className="h-3 w-3" />#{master.no}</span>
+            <span className="font-medium">{master.name}</span>
+            <span className="flex items-center gap-1 font-mono text-xs">
+              <span>{showKeys.has(master.no) ? master.key : masked(master.key)}</span>
+              <button onClick={() => toggleKey(master)} title="显示/隐藏" className="text-gray-400 hover:text-gray-800 dark:hover:text-gray-100">{showKeys.has(master.no) ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}</button>
+              <button onClick={() => copyKey(master.key)} title="复制" className="text-gray-400 hover:text-gray-800 dark:hover:text-gray-100"><Copy className="h-3.5 w-3.5" /></button>
+            </span>
+            <button onClick={() => setEditing({ name: master.name, key: master.key, isNew: false, origin: master.name })} title="改名" className="text-gray-400 hover:text-gray-800 dark:hover:text-gray-100"><Pencil className="h-3.5 w-3.5" /></button>
+          </div>
+        ) : (
+          <div className="px-4 py-6 text-center text-xs text-gray-400">主密钥缺失（网关鉴权可能中断，请检查配置）</div>
+        )}
+      </div>
+
+      {/* 分享密钥（#2+，分给好友/设备） */}
+      <div className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-gray-700">
+          <h3 className="flex items-center gap-2 text-sm font-semibold"><Key className="h-4 w-4 text-gray-900 dark:text-white" />分享密钥</h3>
+          <span className="text-xs text-gray-400">分给好友/设备（#2+）· {shares.length} 个</span>
+        </div>
+        {shares.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead><tr className="border-b border-gray-200 dark:border-gray-700">
+                <th className="w-14 px-3 py-2 font-medium text-gray-500">编号</th>
+                <th className="px-3 py-2 font-medium text-gray-500">密钥名</th>
+                <th className="px-3 py-2 font-medium text-gray-500">密钥</th>
+                <th className="w-24 px-3 py-2"></th>
+              </tr></thead>
+              <tbody>
+                {shares.map(t => (
+                  <tr key={t.no} className="border-b border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-700/50">
+                    <td className="px-3 py-2">
+                      <span className="inline-flex items-center rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">#{t.no}</span>
+                    </td>
+                    <td className="px-3 py-2 font-medium">{t.name}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-1 font-mono text-xs">
+                        <span>{showKeys.has(t.no) ? t.key : masked(t.key)}</span>
+                        <button onClick={() => toggleKey(t)} title="显示/隐藏" className="text-gray-400 hover:text-gray-800 dark:hover:text-gray-100">{showKeys.has(t.no) ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}</button>
+                        <button onClick={() => copyKey(t.key)} title="复制" className="text-gray-400 hover:text-gray-800 dark:hover:text-gray-100"><Copy className="h-3.5 w-3.5" /></button>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex gap-1">
+                        <button onClick={() => setEditing({ name: t.name, key: t.key, isNew: false, origin: t.name })} title="改名" className="text-gray-400 hover:text-gray-800 dark:hover:text-gray-100"><Pencil className="h-3.5 w-3.5" /></button>
                         <button onClick={() => removeToken(t)} title="删除" className="text-gray-400 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {tokens.length === 0 && (
-                <tr><td colSpan={4} className="px-4 py-8 text-center text-gray-400">还没有密钥——点右上「创建主密钥」</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="px-4 py-6 text-center text-xs text-gray-400">还没有分享密钥——点右上「新增分享密钥」分给好友/设备</div>
+        )}
       </div>
 
       {/* 编辑弹窗（新建分享密钥 / 改名） */}
@@ -164,7 +167,7 @@ export default function Tokens() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setEditing(null)}>
           <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800" onClick={e => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-semibold"><Key className="h-4 w-4" />{editing.isNew ? '分享给好友' : '改名'}</h3>
+              <h3 className="flex items-center gap-2 text-sm font-semibold"><Key className="h-4 w-4" />{editing.isNew ? '新增分享密钥' : '改名'}</h3>
               <button onClick={() => setEditing(null)} className="text-gray-400 hover:text-gray-800 dark:text-gray-100">✕</button>
             </div>
             <div className="space-y-3">
