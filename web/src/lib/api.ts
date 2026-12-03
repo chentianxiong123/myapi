@@ -1,4 +1,4 @@
-import type { StatsSummary, ProviderStat, RequestLog, TrendPoint, DailyPoint, RuntimeSetting, SystemStatus, StorageStatus, ErrorDistribution, LatencyHistogram } from './types'
+import type { StatsSummary, ProviderStat, RequestLog, TrendPoint, DailyPoint, RuntimeSetting, SystemStatus, StorageStatus, ErrorDistribution, LatencyHistogram, UpdateCheck } from './types'
 
 const BASE = ''
 
@@ -28,6 +28,8 @@ export const api = {
   setSetting: (key: string, value: string) => postJSON<{ ok: boolean; error?: string }>('/api/settings', { key, value }),
   // 恢复默认设置：清空运行时配置 → 全部回落到默认值
   resetSettings: () => postJSON<{ ok: boolean; cleared?: number; error?: string }>('/api/settings/reset', {}),
+  // 检测升级（可关闭；地址空=不检测）
+  checkUpdate: () => fetchJSON<UpdateCheck>('/api/update/check'),
   getSystemStatus: () => fetchJSON<SystemStatus>('/api/system/status'),
   getStorageStatus: () => fetchJSON<{ ok: boolean; data?: StorageStatus; error?: string }>('/api/storage/status'),
   getErrors: (hours = 24) => fetchJSON<ErrorDistribution>(`/stats/errors?hours=${hours}`),

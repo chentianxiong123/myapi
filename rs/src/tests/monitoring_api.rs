@@ -140,3 +140,21 @@ async fn settings_reset_restores_defaults() {
         assert_eq!(it["value"], it["default"], "key {} 未回落默认", it["key"]);
     }
 }
+
+#[tokio::test]
+async fn update_check_default_unconfigured_and_disable() {
+    let (router, _d) = test_router().await;
+    // 默认：无地址 → configured:false（不查远端）
+    let (s, j) = http_get(router.clone(), "/api/update/check").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(j["ok"], true);
+    assert_eq!(j["enabled"], true);
+    assert_eq!(j["configured"], false);
+    assert!(j["current"].as_str().unwrap().len() > 0);
+
+    // 关掉开关 → enabled:false（手动检查也不查）
+    let (_, j) = http_post(router.clone(), "/api/settings", json!({"key": "update_check_enabled", "value": "false"})).await;
+    assert_eq!(j["ok"], true, "disable: {:?}", j["error"]);
+    let (_, j) = http_get(router, "/api/update/check").await;
+    assert_eq!(j["enabled"], false);
+}

@@ -458,6 +458,7 @@ pub fn build_router(state: S) -> Router {
         .route("/api/probe", post(post_probe))
         .route("/api/probe/cache", get(get_probe_cache).post(post_probe_cache))
         .route("/api/panel/config", get(|| async { axum::Json(api::get_panel_config()) }).post(post_panel_config))
+        .route("/api/update/check", get(get_update_check))
         .route("/api/version", get(|| async { let v = api::get_version(); axum::Json(serde_json::json!({"ok": true, (crate::adapters::DEFAULT_PROVIDER_ID): v.get(crate::adapters::DEFAULT_PROVIDER_ID).cloned().unwrap_or_default(), "agent_sync": v.get("agent_sync").cloned().unwrap_or_default(), "adapters": v.get("adapters").cloned().unwrap_or_default()})) }))
         .route("/api/nodes/config", post(post_nodes_config))
         .route("/api/nodes/diff", post(post_nodes_diff))

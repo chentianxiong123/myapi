@@ -252,6 +252,73 @@ pub(crate) async fn get_me(State(s): State<S>, headers: axum::http::HeaderMap) -
     axum::Json(json!({"ok": true, "enabled": true, "authenticated": authed})).into_response()
 }
 
+/// 版本号比较（semver 简化：逐段数字）。a > b 返回 Greater。
+fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+    let a = a.trim_start_matches('v').trim();
+    let b = b.trim_start_matches('v').trim();
+    let pa: Vec<u64> = a.split('.').map(|x| x.parse().unwrap_or(0)).collect();
+    let pb: Vec<u64> = b.split('.').map(|x| x.parse().unwrap_or(0)).collect();
+    let n = pa.len().max(pb.len());
+    for i in 0..n {
+        let x = pa.get(i).copied().unwrap_or(0);
+        let y = pb.get(i).copied().unwrap_or(0);
+        if x != y { return x.cmp(&y); }
+    }
+    std::cmp::Ordering::Equal
+}
+
+/// GET /api/update/check：检测升级（可关闭）。
+/// 开关关掉→enabled:false；地址空→configured:false（不查）；否则查远端 JSON，取 version/tag_name 对比。
+pub(crate) async fn get_update_check(State(s): State<S>) -> axum::response::Response {
+    let enabled = crate::runtime_settings::get_or(
+        &s.root,
+        crate::runtime_settings::KEY_UPDATE_CHECK_ENABLED,
+        crate::runtime_settings::DEFAULT_UPDATE_CHECK_ENABLED,
+    ) == "true";
+    let current = env!("CARGO_PKG_VERSION");
+    if !enabled {
+        return axum::Json(json!({"ok": true, "enabled": false, "current": current})).into_response();
+    }
+    let url = crate::runtime_settings::get_or(
+        &s.root,
+        crate::runtime_settings::KEY_UPDATE_CHECK_URL,
+        crate::runtime_settings::DEFAULT_UPDATE_CHECK_URL,
+    );
+    if url.trim().is_empty() {
+        return axum::Json(json!({"ok": true, "enabled": true, "configured": false, "current": current})).into_response();
+    }
+    // 查远端（8s 超时）
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+    {
+        Ok(c) => c,
+        Err(e) => return axum::Json(json!({"ok": false, "error": format!("HTTP 客户端失败: {e}")})).into_response(),
+    };
+    match client.get(url.trim()).send().await {
+        Ok(r) if r.status().is_success() => {
+            let v: Value = r.json().await.unwrap_or(json!({}));
+            let latest = v.get("tag_name").and_then(|x| x.as_str())
+                .or_else(|| v.get("version").and_then(|x| x.as_str()))
+                .unwrap_or("")
+                .trim_start_matches('v')
+                .to_string();
+            let update_url = v.get("html_url").and_then(|x| x.as_str())
+                .or_else(|| v.get("url").and_then(|x| x.as_str()))
+                .unwrap_or("")
+                .to_string();
+            let has_update = !latest.is_empty()
+                && compare_versions(&latest, current) == std::cmp::Ordering::Greater;
+            axum::Json(json!({
+                "ok": true, "enabled": true, "configured": true,
+                "current": current, "latest": latest, "has_update": has_update, "update_url": update_url,
+            })).into_response()
+        }
+        Ok(r) => axum::Json(json!({"ok": false, "error": format!("更新检测失败: HTTP {}", r.status())})).into_response(),
+        Err(e) => axum::Json(json!({"ok": false, "error": format!("更新检测失败: {e}")})).into_response(),
+    }
+}
+
 pub(crate) async fn get_settings(State(s): State<S>) -> axum::response::Response {
     let meta = crate::runtime_settings::metadata();
     let items: Vec<Value> = meta.into_iter().map(|(key, label, default, desc, ty)| {
@@ -731,4 +798,18 @@ pub(crate) async fn test_channel_handler(
     }
     let result = gateway::test_channel(&s.root, provider, channel_id).await;
     axum::Json(result).into_response()
+}
+#[cfg(test)]
+mod compare_version_tests {
+    use super::compare_versions;
+    use std::cmp::Ordering;
+
+    #[test]
+    fn orders_versions() {
+        assert_eq!(compare_versions("1.4.0", "1.3.9"), Ordering::Greater);
+        assert_eq!(compare_versions("1.4.0", "1.4.0"), Ordering::Equal);
+        assert_eq!(compare_versions("1.4.0", "1.4.1"), Ordering::Less);
+        assert_eq!(compare_versions("v1.5.0", "1.4.9"), Ordering::Greater);
+        assert_eq!(compare_versions("2.0.0", "1.99.99"), Ordering::Greater);
+    }
 }

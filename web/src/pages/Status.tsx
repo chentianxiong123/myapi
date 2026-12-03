@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { toast } from '@/components/Toast'
-import type { SystemStatus, StorageStatus, ErrorDistribution, LatencyHistogram } from '@/lib/types'
+import type { SystemStatus, StorageStatus, ErrorDistribution, LatencyHistogram, UpdateCheck } from '@/lib/types'
 
 /** 系统监测页：全部真数据（失败显示空/错误，不造假） */
 export default function Status() {
@@ -18,6 +18,7 @@ export default function Status() {
   const [busy, setBusy] = useState(false)
   const [probing, setProbing] = useState(false)
   const [errMsg, setErrMsg] = useState('')
+  const [update, setUpdate] = useState<{ loading: boolean; result: UpdateCheck | null }>({ loading: false, result: null })
 
   async function load() {
     setBusy(true)
@@ -43,6 +44,16 @@ export default function Status() {
   }
 
   useEffect(() => { load() }, [hours])
+
+  async function checkUpdate() {
+    setUpdate(prev => ({ ...prev, loading: true }))
+    try {
+      const res = await api.checkUpdate()
+      setUpdate({ loading: false, result: res })
+    } catch {
+      setUpdate({ loading: false, result: { ok: false, error: '检测失败' } })
+    }
+  }
 
   async function probeUpstream() {
     setProbing(true)
@@ -124,6 +135,36 @@ export default function Status() {
             <Kv k="单次上限" v={String(sys.rollup.max_rows)} />
           </div>
         ) : <Empty />}
+      </Card>
+
+      {/* 关于与升级 */}
+      <Card title="关于与升级" icon={Download}
+        action={<button onClick={checkUpdate} disabled={update.loading}
+          className="flex items-center gap-1 rounded-lg bg-gray-900 px-3 py-1.5 text-xs text-white bg-gray-900 disabled:opacity-50">
+          {update.loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+          检查更新
+        </button>}>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+            <Kv k="版本" v={update.result?.current || '—'} />
+            <Kv k="服务" v="myapi 网关（cpa-sync）" />
+          </div>
+          {update.result && (
+            <div className="rounded-lg border border-gray-200 px-3 py-2 text-xs dark:border-gray-700">
+              {update.result.ok === false
+                ? <span className="text-red-500">{update.result.error}</span>
+                : update.result.enabled === false
+                  ? <span className="text-gray-400">已关闭检查更新（配置页可开启）</span>
+                  : update.result.configured === false
+                    ? <span className="text-gray-400">未配置检测地址：配置页「更新检测地址」填 GitHub Releases API 或返回 version 的 JSON</span>
+                    : update.result.has_update
+                      ? <span className="text-teal-600">发现新版本 <b>{update.result.latest}</b>（当前 {update.result.current}）
+                        {update.result.update_url && <a className="ml-2 underline" href={update.result.update_url} target="_blank" rel="noreferrer">查看</a>}
+                      </span>
+                      : <span className="text-green-600">已是最新版本（{update.result.current}）</span>}
+            </div>
+          )}
+        </div>
       </Card>
 
       {/* 上游健康（手动探测，不自动打真实上游） */}

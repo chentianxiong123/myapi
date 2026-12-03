@@ -206,6 +206,17 @@ export interface RuntimeSetting {
   type?: string
 }
 
+export interface UpdateCheck {
+  ok: boolean
+  enabled?: boolean
+  configured?: boolean
+  current?: string
+  latest?: string
+  has_update?: boolean
+  update_url?: string
+  error?: string
+}
+
 export interface TrendPoint {
   time: string
   requests: number
