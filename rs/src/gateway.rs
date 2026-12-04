@@ -36,6 +36,7 @@ mod forward;
 mod headers;
 mod model_probe;
 mod nginx;
+mod rectifier;
 mod routing;
 mod runtime_persist;
 mod sniff;

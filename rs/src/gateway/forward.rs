@@ -348,6 +348,28 @@ pub(crate) async fn forward_one(
     app_type: Option<&str>,
     downstream_headers: Option<&axum::http::HeaderMap>,
 ) -> Result<axum::response::Response, ForwardError> {
+    forward_one_inner(root, config, health, selected, requested_model, payload, upstream_path, dkey, policy, session_id, app_type, downstream_headers, 0).await
+}
+
+/// 整流重试上限（防死循环）；开关默认开。
+const RECTIFY_MAX_RETRIES: usize = 2;
+
+#[allow(clippy::too_many_arguments)]
+async fn forward_one_inner(
+    root: &std::path::Path,
+    config: &GatewayConfig,
+    health: &HealthMap,
+    selected: &SelectedChannel,
+    requested_model: &str,
+    payload: &serde_json::Value,
+    upstream_path: &str,
+    dkey: Option<&str>,
+    policy: &RetryConfig,
+    session_id: Option<&str>,
+    app_type: Option<&str>,
+    downstream_headers: Option<&axum::http::HeaderMap>,
+    rectify_depth: usize,
+) -> Result<axum::response::Response, ForwardError> {
     // 把请求里的模型名换成上游真实名
     let mut upstream_payload = payload.clone();
     if let Some(obj) = upstream_payload.as_object_mut() {
@@ -455,6 +477,27 @@ pub(crate) async fn forward_one(
         // 失败路径：读 body 分类（move resp 后不再需要回传）
         let retry_after = parse_retry_after(&resp);
         let body_bytes = resp.bytes().await.unwrap_or_default().to_vec();
+        // ===== 请求侧整流器（学 cc-switch）：4xx 参数不兼容 → 改请求同通道重试，对下游无感 =====
+        if (400..=499).contains(&code)
+            && rectify_depth < RECTIFY_MAX_RETRIES
+            && crate::runtime_settings::get_or(
+                root,
+                crate::runtime_settings::KEY_RECTIFIER_ENABLED,
+                crate::runtime_settings::DEFAULT_RECTIFIER_ENABLED,
+            ) == "true"
+        {
+            if let Some(action) = super::rectifier::detect(code, &body_bytes) {
+                let mut rectified = payload.clone();
+                if super::rectifier::apply(&mut rectified, &action) {
+                    eprintln!("[rectify] status={} action={} depth={} 同通道重试", code, action.label(), rectify_depth + 1);
+                    return Box::pin(forward_one_inner(
+                        root, config, health, selected, requested_model, &rectified,
+                        upstream_path, dkey, policy, session_id, app_type, downstream_headers,
+                        rectify_depth + 1,
+                    )).await;
+                }
+            }
+        }
         // context 不足检测（任何 fatal 判断前）：模型窗口装不下 → 可换更大窗口通道，豁免 max_retries
         if !policy.context_keywords.is_empty() {
             if let Some(kw) = hit_disable_keyword(&body_bytes, &policy.context_keywords) {
