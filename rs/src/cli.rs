@@ -183,6 +183,34 @@ pub async fn models(cfg_path: &str) -> Value {
     json!({"ok": true, "models_total": total, "kept": list.len(), "models": list})
 }
 
+/// 查 OpenRouter 模型目录（接入新模型时自动补能力配置）。
+/// 返回能力 JSON + 可直接粘进 gateway.yaml 的 YAML 片段。
+pub async fn model_info(query: &str) -> Value {
+    if query.trim().is_empty() {
+        return json!({"ok": false, "error": "用法：myapi model-info <model>"});
+    }
+    match crate::core::model_catalog::lookup(query).await {
+        Ok(r) => {
+            let c = &r.caps;
+            // 可直接粘进 gateway.yaml 的通道模型片段
+            let mut yaml = String::new();
+            yaml.push_str(&format!("- name: {}\n", c.id));
+            yaml.push_str(&format!(
+                "  capabilities: [{}]\n",
+                c.gateway_capabilities().join(", ")
+            ));
+            if c.context_window > 0 {
+                yaml.push_str(&format!("  context_window: {}\n", c.context_window));
+            }
+            if c.max_output > 0 {
+                yaml.push_str(&format!("  # 最大输出 {} tokens\n", c.max_output));
+            }
+            json!({"ok": true, "caps": c, "source": r.source, "yaml_snippet": yaml})
+        }
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
 /// 对应 myapi probe：探测选中 host 上的 agent 安装情况
 pub fn probe(cfg_path: &str, hosts_csv: &str) -> Value {
     crate::core::probe::probe(cfg_path, hosts_csv)

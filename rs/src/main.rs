@@ -13,6 +13,7 @@ pub mod core {
     pub mod config;
     pub mod gateway_client;
     pub mod ir;
+    pub mod model_catalog;
     pub mod probe;
     pub mod remote;
 }
@@ -74,6 +75,7 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
             | "doctor"
             | "sync"
             | "probe"
+            | "model-info"
             | "import-ccswitch"
             | "status"
             | "settings"
@@ -293,6 +295,16 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
         crate::cli::doctor(&cfg).await
     } else if cmd == "probe" {
         crate::cli::probe(&cfg, &hosts_csv)
+    } else if cmd == "model-info" {
+        // 查 OpenRouter 模型目录：接入新模型时自动补 capabilities/上下文/输出上限
+        // 用法：myapi model-info <model>
+        let model = args
+            .iter()
+            .skip_while(|a| *a != "model-info")
+            .nth(1)
+            .cloned()
+            .unwrap_or_default();
+        crate::cli::model_info(&model).await
     } else if cmd == "import-ccswitch" {
         // 一次性导入 cc-switch 的 provider 资产 → gateway.yaml
         // 用法：myapi import-ccswitch --db <cc-switch.db路径> [--config gateway.yaml路径]
@@ -435,6 +447,7 @@ pub fn build_router(state: S) -> Router {
         .route("/api/models", get(|| async { axum::Json(api::get_models().await) }))
         .route("/api/probe", post(post_probe))
         .route("/api/probe/cache", get(get_probe_cache).post(post_probe_cache))
+        .route("/api/model-info", get(get_model_info))
         .route("/api/panel/config", get(|| async { axum::Json(api::get_panel_config()) }).post(post_panel_config))
         .route("/api/update/check", get(get_update_check))
         .route("/api/version", get(|| async { let v = api::get_version(); axum::Json(serde_json::json!({"ok": true, (crate::adapters::DEFAULT_PROVIDER_ID): v.get(crate::adapters::DEFAULT_PROVIDER_ID).cloned().unwrap_or_default(), "agent_sync": v.get("agent_sync").cloned().unwrap_or_default(), "adapters": v.get("adapters").cloned().unwrap_or_default()})) }))

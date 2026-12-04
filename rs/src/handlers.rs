@@ -523,6 +523,21 @@ pub(crate) async fn post_probe(Json(p): Json<Value>) -> axum::Json<Value> {
 
 pub(crate) async fn get_probe_cache() -> axum::Json<Value> { axum::Json(api::get_probe_cache()) }
 
+/// GET /api/model-info?q=<model>
+/// 查 OpenRouter 模型目录（接入新模型时自动补 capabilities/上下文/输出上限）。
+/// 只给 prefix 不给 q 时返回搜索结果（面板下拉用）。
+pub(crate) async fn get_model_info(Query(q): Query<std::collections::HashMap<String, String>>) -> axum::Json<Value> {
+    let query = q.get("q").cloned().unwrap_or_default();
+    if query.trim().is_empty() {
+        let prefix = q.get("prefix").cloned().unwrap_or_default();
+        return match crate::core::model_catalog::search(&prefix).await {
+            Ok(list) => axum::Json(json!({"ok": true, "matches": list})),
+            Err(e) => axum::Json(json!({"ok": false, "error": e})),
+        };
+    }
+    axum::Json(crate::cli::model_info(&query).await)
+}
+
 pub(crate) async fn post_probe_cache(Json(p): Json<Value>) -> axum::Json<Value> { axum::Json(api::set_probe_cache(&p)) }
 
 pub(crate) async fn post_run(Json(p): Json<Value>) -> axum::Json<Value> {

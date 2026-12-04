@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Plus, Trash2, ChevronDown, ChevronRight, Key, Layers, Globe, Zap, RefreshCw, Route, ArrowLeftRight } from 'lucide-react'
+import { Plus, Trash2, ChevronDown, ChevronRight, Key, Layers, Globe, Zap, RefreshCw, Route, ArrowLeftRight, Search } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import StatusBar from '@/components/StatusBar'
 import InfoTooltip from '@/components/InfoTooltip'
-import { postJSON } from '@/lib/api'
+import { postJSON, fetchJSON } from '@/lib/api'
 import type { Provider, ModelProtocol, ProxyPool, Channel } from '@/lib/types'
 import { MODEL_PROTOCOLS, PROXY_STRATEGIES, MODEL_KINDS } from '@/lib/types'
 
@@ -244,6 +244,30 @@ export default function Providers() {
     m[field] = value
     ps[pidx].channels[cidx].models[midx] = m
     setProviders(ps)
+  }
+
+  /** 查 OpenRouter 模型目录，自动填能力 + 上下文窗口；查不到就提醒手填 */
+  async function lookupModelInfo(pidx: number, cidx: number, midx: number) {
+    const m = providers[pidx].channels[cidx].models[midx]
+    const name = (m.name || '').trim()
+    if (!name) { toast('先填上游真实模型名'); return }
+    try {
+      const res = await fetchJSON<{ ok: boolean; error?: string; caps?: { gateway_capabilities?: string[]; context_window?: number; max_output?: number; name?: string } }>(
+        `/api/model-info?q=${encodeURIComponent(name)}`)
+      if (!res.ok) {
+        // 目录里没有这个模型 → 明确提醒手填（不猜、不乱填）
+        toast(`目录里没有 ${name}：请手动勾能力、填上下文窗口`)
+        return
+      }
+      const caps = res.caps || {}
+      const gatewayCaps = caps.gateway_capabilities || []
+      updateChannelModel(pidx, cidx, midx, 'capabilities', gatewayCaps)
+      if (caps.context_window) updateChannelModel(pidx, cidx, midx, 'context_window', caps.context_window)
+      const extra = caps.max_output ? `，最大输出 ${caps.max_output}` : ''
+      toast(`已按目录填 ${name}：能力 [${gatewayCaps.join(',') || '无'}]，上下文 ${caps.context_window || '?'}${extra}`)
+    } catch (e: any) {
+      toast(`查目录失败：${e?.message || '网络错误'}（请手动填）`)
+    }
   }
 
   // 测试密钥连通性（以密钥池里某条 key 为粒度）
@@ -644,12 +668,21 @@ export default function Providers() {
                                 {ch.models.map((m, midx) => (
                                   <tr key={midx}>
                                     <td className="py-1 pr-2">
-                                      <input
-                                        value={m.name}
-                                        onChange={e => updateChannelModel(idx, cidx, midx, 'name', e.target.value)}
-                                        placeholder="real-model-name"
-                                        className="w-full rounded border border-gray-300 px-2 py-1 font-mono dark:border-gray-600 dark:bg-gray-700"
-                                      />
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          value={m.name}
+                                          onChange={e => updateChannelModel(idx, cidx, midx, 'name', e.target.value)}
+                                          placeholder="real-model-name"
+                                          className="w-full rounded border border-gray-300 px-2 py-1 font-mono dark:border-gray-600 dark:bg-gray-700"
+                                        />
+                                        <button
+                                          onClick={() => lookupModelInfo(idx, cidx, midx)}
+                                          title="查模型目录（OpenRouter）自动填能力与上下文"
+                                          className="shrink-0 rounded border border-gray-300 p-1 text-gray-500 hover:bg-gray-50 hover:text-gray-800 dark:border-gray-600 dark:hover:bg-gray-700"
+                                        >
+                                          <Search className="h-3 w-3" />
+                                        </button>
+                                      </div>
                                     </td>
                                     <td className="py-1 pr-2">
                                       <input
