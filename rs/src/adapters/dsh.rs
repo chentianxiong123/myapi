@@ -1,5 +1,5 @@
 //! dsh 适配器（对照 adapters/dsh.py）
-//! 同步 CPA 配置到 ~/.dsh/profiles/web/cordis.patch.yml 的 llm-pi-ai.providers.myapi
+//! 同步网关 配置到 ~/.dsh/profiles/web/cordis.patch.yml 的 llm-pi-ai.providers.myapi
 use crate::core::ir::{ModelIR, ProviderIR};
 use crate::core::remote::RemoteIO;
 use crate::adapters::{Adapter, AdapterInstance, Rendered, base_diff, DEFAULT_PROVIDER_ID};
@@ -116,7 +116,9 @@ impl DshAdapter {
             mm.insert(YV::String("id".into()), YV::String(t.to_string()));
             mm.insert(YV::String("contextWindow".into()), YV::from(ctx));
             mm.insert(YV::String("maxTokens".into()), YV::from(maxt));
-            mm.insert(YV::String("input".into()), YV::Sequence(vec![YV::String("text".into())]));
+            // input 按链能力声明（vision → text+image）；网关内部再按请求硬过滤到具体候选
+            let modes = crate::adapters::input_modes_for(&crate::adapters::chain_capabilities_of(ir, &t));
+            mm.insert(YV::String("input".into()), YV::Sequence(modes.into_iter().map(YV::String).collect()));
             models.push(YV::Mapping(mm));
         }
         c.insert(YV::String("models".into()), YV::Sequence(models));

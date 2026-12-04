@@ -41,7 +41,7 @@ pub fn default_config_path() -> PathBuf {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct CPASettings {
+pub struct GatewaySettings {
     #[serde(default = "def_base_url")]
     pub base_url: String,
     #[serde(default = "def_api_key")]
@@ -54,19 +54,17 @@ pub struct CPASettings {
     pub max_tokens: u32,
     #[serde(default = "def_auto")]
     pub auto_compact_token_limit: u64,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub model_overrides: HashMap<String, YValue>,
-    #[serde(default = "def_input_modes")]
-    pub default_input_modes: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub image_models: Vec<String>,
     /// 要同步给客户端的命名链名（model_routes 的键）。声明后适配器只注入这些链名，
-    /// 不再注入 auto/pro/flash 档位或上游真实模型名；为空则回退注入上游模型 id。
+    /// 不再注入上游真实模型名；为空则什么都不下发（网关没链 = 不下发）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model_routes: Vec<String>,
     /// response 协议链的链名（protocol=response 的链）；同步时单独成 provider，与 chat 不混用。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model_routes_response: Vec<String>,
+    /// 每条链的对外能力（网关候选能力并集）：链名 → capabilities（如 vision/thinking）。
+    /// 每次同步自动从网关拉取，不落盘（serde skip）：避免配置文件里存一份会过期的副本。
+    #[serde(skip)]
+    pub chain_capabilities: HashMap<String, Vec<String>>,
 }
 fn def_base_url() -> String { "http://YOUR_MYAPI_IP:18345/v1".into() }
 fn def_api_key() -> String { "YOUR_MYAPI_API_KEY".into() }
@@ -74,7 +72,6 @@ fn def_provider_id() -> String { crate::adapters::DEFAULT_PROVIDER_ID.into() }
 fn def_ctx() -> u64 { 512000 }
 fn def_max() -> u32 { 16384 }
 fn def_auto() -> u64 { 300000 }
-fn def_input_modes() -> Vec<String> { vec!["text".into()] }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostDef {
@@ -105,7 +102,7 @@ pub struct AdapterInstance {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncConfig {
     #[serde(default)]
-    pub myapi: CPASettings,
+    pub myapi: GatewaySettings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub targets: Vec<String>,
     #[serde(default = "def_strategy")]
@@ -135,7 +132,7 @@ impl SyncConfig {
         let raw: HashMap<String, YValue> = serde_yaml::from_str(&text).unwrap_or_default();
 
         let cpa_raw = raw.get(crate::adapters::DEFAULT_PROVIDER_ID).cloned().unwrap_or(YValue::Mapping(Default::default()));
-        let myapi: CPASettings = serde_yaml::from_value(cpa_raw).unwrap_or_default();
+        let myapi: GatewaySettings = serde_yaml::from_value(cpa_raw).unwrap_or_default();
 
         let hosts: HashMap<String, HostDef> = raw
             .get("hosts")
@@ -169,36 +166,10 @@ impl SyncConfig {
     }
 }
 
-/// 对应 resolve_input_modes()
-pub fn resolve_input_modes(mid: &str, ov: &YValue, cfg: &SyncConfig) -> Vec<String> {
-    if let Some(input) = ov.get("input") {
-        if let Some(list) = input.as_sequence() {
-            let modes: Vec<String> = list.iter()
-                .filter_map(|v| v.as_str().map(String::from))
-                .collect();
-            if !modes.is_empty() { return modes; }
-        }
-    }
-    let mut base: Vec<String> = cfg.myapi.default_input_modes.clone();
-    if !base.contains(&"image".into()) &&
-       cfg.myapi.image_models.iter().any(|p| wildcard_match(mid, p)) {
-        base.push("image".into());
-    }
-    base
-}
-
-/// 简单通配符匹配（image_models 等用）。
-pub fn wildcard_match(s: &str, pat: &str) -> bool {
-    glob::Pattern::new(pat)
-        .map(|p| p.matches(s))
-        .unwrap_or(false)
-}
-
 /// 对应 build_provider_ir()
-pub fn build_provider_ir(cfg: &SyncConfig, cpa_models: Vec<ModelIR>) -> ProviderIR {
-    // 不再过滤模型：include/exclude 已删除；模型列表仅供适配器取 contextWindow/maxTokens，
-    // 真正下发的名单由 meta.model_routes（链名）决定。
-    let final_models = cpa_models;
+pub fn build_provider_ir(cfg: &SyncConfig, upstream_models: Vec<ModelIR>) -> ProviderIR {
+    // 模型列表不再参与下发（include/exclude 已删）；真正下发的名单由 meta.model_routes（链名）决定。
+    let final_models = upstream_models;
     let mut meta = HashMap::new();
     meta.insert("context_window".into(), Value::from(cfg.myapi.context_window));
     meta.insert("max_tokens".into(), Value::from(cfg.myapi.max_tokens));
@@ -209,6 +180,9 @@ pub fn build_provider_ir(cfg: &SyncConfig, cpa_models: Vec<ModelIR>) -> Provider
     }
     if !cfg.myapi.model_routes_response.is_empty() {
         meta.insert("model_routes_response".into(), serde_json::to_value(&cfg.myapi.model_routes_response).unwrap_or_default());
+    }
+    if !cfg.myapi.chain_capabilities.is_empty() {
+        meta.insert("chain_capabilities".into(), serde_json::to_value(&cfg.myapi.chain_capabilities).unwrap_or_default());
     }
     ProviderIR {
         provider_id: cfg.myapi.provider_id.clone(),

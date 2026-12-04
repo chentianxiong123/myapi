@@ -1,5 +1,5 @@
 //! hermes 适配器（对照 adapters/hermes.py）
-//! 同步 CPA 配置到 ~/.hermes/config.yaml（model 段 + providers.myapi）
+//! 同步网关 配置到 ~/.hermes/config.yaml（model 段 + providers.myapi）
 use crate::core::ir::{ModelIR, ProviderIR};
 use crate::core::remote::RemoteIO;
 use crate::adapters::{Adapter, AdapterInstance, Rendered, base_diff, DEFAULT_PROVIDER_ID};

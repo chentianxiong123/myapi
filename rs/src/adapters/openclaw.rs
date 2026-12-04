@@ -1,5 +1,5 @@
 //! openclaw 适配器（对照 adapters/openclaw.py）
-//! 同步 CPA provider 配置到 ~/.openclaw/openclaw.json 的 models.providers.myapi
+//! 同步网关 provider 配置到 ~/.openclaw/openclaw.json 的 models.providers.myapi
 use crate::core::ir::{ModelIR, ProviderIR};
 use crate::core::remote::RemoteIO;
 use crate::adapters::{Adapter, AdapterInstance, Rendered, base_diff, DEFAULT_PROVIDER_ID};

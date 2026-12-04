@@ -1,5 +1,5 @@
 //! crush 适配器（对照 adapters/crush.py）
-//! 同步 CPA 到 crushrc 的 marker 段（provider add / model add）
+//! 同步网关 到 crushrc 的 marker 段（provider add / model add）
 //!
 //! 注意：本 adapter 与 pi/openclaw/dsh 完全同构——path/host 由 AdapterInstance 声明，
 //! RemoteIO 自动决定本机文件还是 ssh/scp 远程。crush 只定义了自己的"渲染方言"

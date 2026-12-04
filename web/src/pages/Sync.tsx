@@ -32,18 +32,13 @@ interface AgentGlobalConfig {
   context_window: number
   max_tokens: number
   reasoning: boolean
-  default_input_modes: string[]
-  image_models: string[]
 }
-
 // 单点覆盖（每个 Adapter 可选，不填=用全局）
 interface AdapterOverride {
   enabled: boolean
   context_window?: number
   max_tokens?: number
   reasoning?: boolean
-  default_input_modes?: string[]
-  image_models?: string[]
   // 工具专属
   auto_compact_token_limit?: number   // Codex 专属
 }
@@ -52,8 +47,6 @@ const DEFAULT_AGENT_CONFIG: AgentGlobalConfig = {
   context_window: 256000,
   max_tokens: 16384,
   reasoning: false,
-  default_input_modes: ['text'],
-  image_models: [],
 }
 
 function defaultOverride(): AdapterOverride {
@@ -119,8 +112,6 @@ function mapConfig(config: any): {
     context_window: Number(m.context_window ?? DEFAULT_AGENT_CONFIG.context_window),
     max_tokens: Number(m.max_tokens ?? DEFAULT_AGENT_CONFIG.max_tokens),
     reasoning: Boolean(m.reasoning ?? DEFAULT_AGENT_CONFIG.reasoning),
-    default_input_modes: Array.isArray(m.default_input_modes) ? m.default_input_modes.map(String) : [...DEFAULT_AGENT_CONFIG.default_input_modes],
-    image_models: Array.isArray(m.image_models) ? m.image_models.map(String) : [],
   }
   return { hosts, instances, agentConfig }
 }
@@ -213,17 +204,26 @@ export default function Sync() {
   }
 
   async function checkDiff() {
-    setBusy(true); addLog('检查 diff...')
+    setBusy(true); addLog('检查差异：对比各下游当前配置 vs 目标配置...')
     try {
-      const res = await fetch('/api/sync/diff', { method: 'POST' })
+      const res = await fetch('/api/sync/check', { method: 'POST' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data?.ok === false) {
-        addLog(`⚠ diff 失败：${data?.error || res.status + ' ' + res.statusText}`)
+        addLog(`⚠ 检查失败：${data?.error || res.status + ' ' + res.statusText}`)
       } else {
-        addLog('✓ diff 检查完成（后端返回 ok）')
+        const diffs = (data?.diffs || []) as { agent?: string; instance?: string; lines?: string[] }[]
+        if (!diffs.length) {
+          addLog('✓ 所有下游已是最新，无需更新')
+        } else {
+          addLog(`✓ ${data?.changed_agents ?? diffs.length} 个下游需更新：`)
+          for (const d of diffs) {
+            addLog(`  · ${d.agent}/${d.instance}：${(d.lines || []).length} 处差异`)
+            for (const l of (d.lines || []).slice(0, 5)) addLog(`      ${l}`)
+          }
+        }
       }
     } catch (e: any) {
-      addLog(`⚠ diff 请求失败：${e?.message || e}`)
+      addLog(`⚠ 检查请求失败：${e?.message || e}`)
     } finally { setBusy(false) }
   }
 
@@ -403,12 +403,7 @@ export default function Sync() {
               className="w-full rounded border border-gray-300 px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-700">
               <option value="false">否</option><option value="true">是</option>
             </select></div>
-          <div><label className="mb-1 block text-xs text-gray-500">默认输入模式（逗号分隔）</label>
-            <input value={agentConfig.default_input_modes.join(', ')} onChange={e => updateAgentConfig('default_input_modes', e.target.value.split(',').map(s => s.trim()).filter(Boolean))} placeholder="text"
-              className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
-          <div><label className="mb-1 block text-xs text-gray-500">识图模型通配（逗号分隔）</label>
-            <input value={agentConfig.image_models.join(', ')} onChange={e => updateAgentConfig('image_models', e.target.value.split(',').map(s => s.trim()).filter(Boolean))} placeholder="* 或 sensenova-*"
-              className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
+          {/* 输入能力不再在这里配：识图/思考等由网关链的候选能力并集决定（自动下发） */}
 
         </div>
       </div>
@@ -488,11 +483,6 @@ export default function Sync() {
                                   <option value="">用全局</option>
                                   <option value="false">否</option><option value="true">是</option>
                                 </select></div>
-                              <div><label className="mb-1 block text-xs text-gray-500">输入模式（覆盖）</label>
-                                <input placeholder={`全局 ${agentConfig.default_input_modes.join('/')}`}
-                                  value={(overrides[adapter]?.default_input_modes || []).join(', ')}
-                                  onChange={e => setOverrideIf(adapter, 'default_input_modes', e.target.value.split(',').map(s => s.trim()).filter(Boolean))}
-                                  className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
                               {adapter === 'codex' && (
                                 <div><label className="mb-1 block text-xs text-gray-500">自动压缩阈值（Codex 专属）</label>
                                   <input type="number" placeholder="如 200000"

@@ -78,23 +78,18 @@ pub fn set_probe_cache(payload: &Value) -> Value {
     }
 }
 
-/// 对应 get_models()：CPA 模型 + 覆盖
+/// 对应 get_models()：网关模型列表（模型能力已由链能力接管，不再有 per-model 覆盖）
 pub async fn get_models() -> Value {
     let cfg = match crate::core::config::SyncConfig::load(None) {
         Ok(c) => c, Err(e) => return json!({"ok": false, "error": e, "models": [], (crate::adapters::DEFAULT_PROVIDER_ID): {}}),
     };
-    let cli = crate::core::cpa_client::CPAClient::new(&cfg.myapi.base_url, &cfg.myapi.api_key, 8);
+    let cli = crate::core::gateway_client::GatewayClient::new(&cfg.myapi.base_url, &cfg.myapi.api_key, 8);
     let models = match cli.list_models().await {
         Ok(m) => m, Err(e) => return json!({"ok": false, "error": e.to_string(), "models": [], (crate::adapters::DEFAULT_PROVIDER_ID): {}}),
     };
     let myapi = json!({"context_window": cfg.myapi.context_window, "max_tokens": cfg.myapi.max_tokens,
-                     "auto_compact_token_limit": cfg.myapi.auto_compact_token_limit,
-                     "default_input_modes": cfg.myapi.default_input_modes, "image_models": cfg.myapi.image_models});
-    let mut list = Vec::new();
-    for m in models {
-        let ov = cfg.myapi.model_overrides.get(&m.id).cloned().unwrap_or(serde_yaml::Value::Null);
-        list.push(json!({"id": m.id, "override": ov}));
-    }
+                     "auto_compact_token_limit": cfg.myapi.auto_compact_token_limit});
+    let list: Vec<Value> = models.iter().map(|m| json!({"id": m.id})).collect();
     json!({"ok": true, (crate::adapters::DEFAULT_PROVIDER_ID): myapi, "models": list})
 }
 

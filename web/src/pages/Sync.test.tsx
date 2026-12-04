@@ -19,7 +19,7 @@ const mockConfig = {
 function stubFetch(overrides: Record<string, unknown> = {}) {
   const routes: Record<string, unknown> = {
     '/api/sync/config': { ok: true, config: mockConfig },
-    '/api/sync/diff': { ok: true },
+    '/api/sync/check': { ok: true, changed_agents: 0, diffs: [] },
     '/api/apply': { ok: true, result: { applied: ['devbox'] } },
     ...overrides,
   }
@@ -143,14 +143,14 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     expect(await screen.findByText(/1 台主机 · 1 个实例/)).toBeInTheDocument()
   })
 
-  it('交互：检查 Diff 调用 /api/sync/diff 并写真实返回日志', async () => {
+  it('交互：检查差异调用 /api/sync/check 并写真实返回日志', async () => {
     stubFetch()
     render(<Sync />)
     await screen.findByText(/1 台主机 · 1 个实例/)
     fireEvent.click(screen.getByRole('button', { name: /检查 Diff/ }))
-    expect(await screen.findByText(/✓ diff 检查完成/)).toBeInTheDocument()
+    expect(await screen.findByText(/✓ 所有下游已是最新/)).toBeInTheDocument()
     expect((globalThis.fetch as any).mock.calls.some((c: any[]) =>
-      String(c[0]).startsWith('/api/sync/diff'))).toBe(true)
+      String(c[0]).startsWith('/api/sync/check'))).toBe(true)
   })
 
   it('全部同步真实 POST /api/apply，展示后端返回，不再伪造"已同步 N 个实例"', async () => {
@@ -261,12 +261,8 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     fireEvent.change(screen.getByDisplayValue('128000'), { target: { value: '999999' } })
     fireEvent.change(screen.getByDisplayValue('8192'), { target: { value: '4096' } })
     fireEvent.change(selectWithOption('否'), { target: { value: 'false' } })
-    fireEvent.change(screen.getByPlaceholderText('text'), { target: { value: 'text, audio' } })
-    fireEvent.change(screen.getByPlaceholderText('* 或 sensenova-*'), { target: { value: 'gpt-*' } })
     expect(screen.getByDisplayValue('999999')).toBeInTheDocument()
     expect(screen.getByDisplayValue('4096')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('text, audio')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('gpt-*')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '重置' }))
     expect(screen.getByDisplayValue('256000')).toBeInTheDocument()
@@ -313,12 +309,8 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     fireEvent.change(screen.getByPlaceholderText('全局 8192'), { target: { value: '4096' } })
     const reasoningOverride = selectWithOption('用全局')
     fireEvent.change(reasoningOverride, { target: { value: 'true' } })
-    fireEvent.change(screen.getByPlaceholderText('全局 text'), {
-      target: { value: 'text, audio' },
-    })
     expect(screen.getByDisplayValue('200000')).toBeInTheDocument()
     expect(screen.getByDisplayValue('4096')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('text, audio')).toBeInTheDocument()
 
     fireEvent.change(screen.getByPlaceholderText('全局 128000'), { target: { value: '' } })
     fireEvent.change(reasoningOverride, { target: { value: '' } })
@@ -375,20 +367,20 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
   it('日志：页面清空按钮与 StatusBar 清空回调，Diff 失败写真实错误日志', async () => {
     await renderSync()
     fireEvent.click(screen.getByRole('button', { name: /检查 Diff/ }))
-    expect(await screen.findByText(/✓ diff 检查完成/)).toBeInTheDocument()
+    expect(await screen.findByText(/✓ 所有下游已是最新/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '清空' }))
     expect(screen.getByText('— 选择上方功能执行')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /检查 Diff/ }))
-    await screen.findByText(/✓ diff 检查完成/)
+    await screen.findByText(/✓ 所有下游已是最新/)
     fireEvent.click(screen.getByRole('button', { name: '清空日志' }))
     expect(screen.getByText('— 选择上方功能执行')).toBeInTheDocument()
 
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-      if (String(input).includes('/api/sync/diff')) throw new Error('no backend')
+      if (String(input).includes('/api/sync/check')) throw new Error('no backend')
       return { ok: true, json: async () => ({}) }
     }))
     fireEvent.click(screen.getByRole('button', { name: /检查 Diff/ }))
-    expect(await screen.findByText(/⚠ diff 请求失败：no backend/)).toBeInTheDocument()
+    expect(await screen.findByText(/⚠ 检查请求失败：no backend/)).toBeInTheDocument()
   })
 })

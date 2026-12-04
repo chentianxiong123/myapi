@@ -1,9 +1,10 @@
 //! 同步核心逻辑（对照 myapi CLI 的 check / apply）
 use crate::adapters::{self, Adapter, Rendered};
 use crate::core::config::{build_provider_ir, SyncConfig};
-use crate::core::cpa_client::CPAClient;
+use crate::core::gateway_client::GatewayClient;
 use crate::core::ir::ProviderIR;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 fn config_path(explicit: String) -> Option<String> {
@@ -35,19 +36,21 @@ pub fn pick_agents(cfg: &SyncConfig, explicit: &[String]) -> Vec<String> {
 
 /// 连网关拉命名链 + 构建目标 IR（不再拉 /v1/models——没链就不下发）
 async fn pull_target(cfg: &SyncConfig) -> Result<(ProviderIR, usize), String> {
-    let client = CPAClient::new(&cfg.myapi.base_url, &cfg.myapi.api_key, 10);
+    let client = GatewayClient::new(&cfg.myapi.base_url, &cfg.myapi.api_key, 10);
     // 从网关自动拉命名链名，按协议分流（chat / response），覆盖手写配置。
     // 网关加链 → 下游 apply 自动跟上；网关不可达 → 报错（不静默当成无链）。
     let mut effective = cfg.clone();
     let auto_routes = client.list_model_routes().await.map_err(|e| e.to_string())?;
     if !auto_routes.is_empty() {
-        let (chat, response) = split_routes_by_protocol(&auto_routes);
+        let (chat, response, caps) = split_routes_by_protocol(&auto_routes);
         effective.myapi.model_routes = chat;
         effective.myapi.model_routes_response = response;
+        effective.myapi.chain_capabilities = caps;
     } else {
         // 网关可达但没配链 → 明确清空，什么都不下发
         effective.myapi.model_routes.clear();
         effective.myapi.model_routes_response.clear();
+        effective.myapi.chain_capabilities.clear();
     }
     let total = effective.myapi.model_routes.len() + effective.myapi.model_routes_response.len();
     // 构建 IR：models 留空（没有上游模型下发，注入只看 meta 里的链名）
@@ -55,11 +58,18 @@ async fn pull_target(cfg: &SyncConfig) -> Result<(ProviderIR, usize), String> {
     Ok((ir, total))
 }
 
-/// 把网关拉到的 [(链名, protocol)] 分成 chat / response 两组（纯函数，便于测试）。
-pub(crate) fn split_routes_by_protocol(routes: &[(String, String)]) -> (Vec<String>, Vec<String>) {
-    let chat = routes.iter().filter(|(_, p)| p == "chat").map(|(n, _)| n.clone()).collect();
-    let response = routes.iter().filter(|(_, p)| p == "response").map(|(n, _)| n.clone()).collect();
-    (chat, response)
+/// 把网关拉到的 [(链名, protocol, capabilities)] 分成 chat / response 两组，
+/// 并把每条链的能力记进 meta（供适配器声明“支持识图/思考”），纯函数便于测试。
+pub(crate) fn split_routes_by_protocol(
+    routes: &[(String, String, Vec<String>)],
+) -> (Vec<String>, Vec<String>, HashMap<String, Vec<String>>) {
+    let chat = routes.iter().filter(|(_, p, _)| p == "chat").map(|(n, _, _)| n.clone()).collect();
+    let response = routes.iter().filter(|(_, p, _)| p == "response").map(|(n, _, _)| n.clone()).collect();
+    let caps: HashMap<String, Vec<String>> = routes
+        .iter()
+        .map(|(n, _, c)| (n.clone(), c.clone()))
+        .collect();
+    (chat, response, caps)
 }
 
 /// 对应 myapi check
@@ -75,7 +85,7 @@ pub async fn check_hosts(cfg_path: &str, only_hosts: &[String]) -> Value {
     };
     let (target, total) = match pull_target(&cfg).await {
         Ok(v) => v,
-        Err(e) => return json!({"ok": false, "error": format!("连 CPA 失败: {}", e)}),
+        Err(e) => return json!({"ok": false, "error": format!("连网关失败: {}", e)}),
     };
     let mut diffs = Vec::new();
     let mut agents = 0usize;
@@ -114,7 +124,7 @@ pub async fn apply_hosts(cfg_path: &str, dry_run: bool, sync_only: &[String], on
     };
     let (target, total) = match pull_target(&cfg).await {
         Ok(v) => v,
-        Err(e) => return json!({"ok": false, "error": format!("连 CPA 失败: {}", e)}),
+        Err(e) => return json!({"ok": false, "error": format!("连网关失败: {}", e)}),
     };
     let mut results = Vec::new();
     let mut ok = 0usize;
@@ -161,7 +171,7 @@ pub async fn models(cfg_path: &str) -> Value {
     };
     let (target, total) = match pull_target(&cfg).await {
         Ok(v) => v,
-        Err(e) => return json!({"ok": false, "error": format!("连 CPA 失败: {}", e)}),
+        Err(e) => return json!({"ok": false, "error": format!("连网关失败: {}", e)}),
     };
     let list: Vec<Value> = target.models.iter().map(|m| json!({
         "id": m.id,
@@ -228,11 +238,11 @@ pub async fn doctor(cfg_path: &str) -> Value {
     };
     let mut checks: Vec<Value> = Vec::new();
 
-    // 1) CPA 连接检查
+    // 1) 网关连接检查
     let (target, total) = match pull_target(&cfg).await {
         Ok(v) => v,
         Err(e) => {
-            checks.push(json!({"kind": "conn", "ok": false, "line": format!("✗ 连 CPA 失败: {}", e)}));
+            checks.push(json!({"kind": "conn", "ok": false, "line": format!("✗ 连网关失败: {}", e)}));
             return json!({"ok": false, "checks": checks});
         }
     };
@@ -285,22 +295,25 @@ mod protocol_split_tests {
     #[test]
     fn split_routes_by_protocol_groups_chat_and_response() {
         let routes = vec![
-            ("flash".to_string(), "chat".to_string()),
-            ("pro".to_string(), "chat".to_string()),
-            ("gpt".to_string(), "response".to_string()),
+            ("flash".to_string(), "chat".to_string(), vec!["vision".to_string()]),
+            ("pro".to_string(), "chat".to_string(), vec![]),
+            ("gpt".to_string(), "response".to_string(), vec![]),
         ];
-        let (chat, response) = split_routes_by_protocol(&routes);
+        let (chat, response, caps) = split_routes_by_protocol(&routes);
         assert_eq!(chat, vec!["flash", "pro"]);
         assert_eq!(response, vec!["gpt"]);
         // 不混用：response 链不会进 chat 组
         assert!(!chat.contains(&"gpt".to_string()));
+        // 能力按链名记下来（下游据此声明识图等）
+        assert_eq!(caps.get("flash").map(|v| v.as_slice()), Some(&["vision".to_string()][..]));
+        assert!(caps.get("pro").map(|v| v.is_empty()).unwrap_or(false));
     }
 
     #[test]
     fn split_routes_defaults_unknown_protocol_to_chat() {
         // 网关旧配置无 protocol 字段时 list_model_routes 返回 "chat"，这里确保不会误分到 response
-        let routes = vec![("legacy".to_string(), "chat".to_string())];
-        let (chat, response) = split_routes_by_protocol(&routes);
+        let routes = vec![("legacy".to_string(), "chat".to_string(), vec![])];
+        let (chat, response, _) = split_routes_by_protocol(&routes);
         assert_eq!(chat, vec!["legacy"]);
         assert!(response.is_empty());
     }

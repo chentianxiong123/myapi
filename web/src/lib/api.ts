@@ -37,5 +37,4 @@ export const api = {
   getUpstreamHealth: () => fetchJSON<unknown>('/v1/health/upstream'),
   reload: () => postJSON<{ ok: boolean; yaml: boolean; settings: boolean; logs: boolean; msg: string }>('/api/reload', {}),
   exportConfig: () => fetchJSON<unknown>('/api/config/export'),
-  callNode: (payload: unknown) => postJSON<unknown>('/api/nodes/call', payload),
 }

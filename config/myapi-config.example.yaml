@@ -34,25 +34,13 @@ myapi:
   # 与 context_window 一起由中央配置统一控制，改这里即全改（codex 专属）
   auto_compact_token_limit: 200000
 
-  # ---- 识图能力匹配（omp / pi / opencode / omp 等写 input 字段的 adapter 生效）----
-  # 全局默认 input 模式：无 model_overrides 且未命中 image_models 时的兜底。
-  # 可选值：["text"]（纯文本）/ ["text", "image"]（默认识图）
-  default_input_modes: ["text"]
-  # 识图模型匹配：模型名通配符（fnmatch），命中则 input 加 "image"（叠加到 default_input_modes）。
-  # ["*"] = 全部模型识图；["sensenova-*", "gemini-*"] = 仅这些前缀。
-  # 想排除单个模型：在 model_overrides 里显式写 input: ["text"]（优先级最高）。
-  # 注意：声明 image 只代表 agent 允许发图，不代表上游模型一定支持视觉，请按需收窄。
-  image_models: ["*"]
+  # ---- 识图/思考等能力：不在这里配 ----
+  # 能力由网关链决定：链的能力 = 网关通道里候选模型能力的并集，
+  # 同步时自动拉取并按链名下发给客户端（input: [text, image] 等）。
 
-  # 每个模型的覆盖字段（可选）：contextWindow / maxTokens / input / reasoning
-  # 模型级覆盖优先于全局 context_window。
-  model_overrides:
-    sensenova-6.8-flash-lite:
-      input: ["text", "image"]
-
-# 模型同步策略:
+  # 模型同步策略:
 #   merge   = 只增不删：补上白名单里缺的，但保留下游已有的额外模型
-#   replace = 全盘对齐：下游严格等于 CPA 扫出的模型（白名单没有的会被删除）
+#   replace = 全盘对齐：下游严格等于网关链（链名即模型名）
 # 注意：base_url / api_key 始终精确覆盖，不受此策略影响。
 # 当前固定 replace：每次同步都重新对齐 CPA 模型，不留旧模型。
 strategy: replace

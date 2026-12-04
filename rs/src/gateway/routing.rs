@@ -67,6 +67,51 @@ pub struct ModelRouteTarget {
     pub priority: i32,
 }
 
+/// 链的能力集 = 候选模型能力的**并集**。
+/// 理由：下游只看到“链名即模型名”，链内候选能力不同（如 agnes 支持 vision、sensenova 不支持）；
+/// 链对外声明为并集，网关转发时按请求实际需要硬过滤（ordered_candidates 的 required 过滤），
+/// 保证请求落到有能力的候选上——这就是“链是契约、网关全责”。
+pub fn chain_capabilities(config: &GatewayConfig, route: &ModelRouteConfig) -> Vec<String> {
+    let mut caps: Vec<String> = Vec::new();
+    for node in &route.candidates {
+        for provider in &config.providers {
+            if provider.disabled { continue; }
+            for channel in &provider.channels {
+                for m in &channel.models {
+                    let external = m.alias.as_deref().unwrap_or(&m.name);
+                    if external == &node.model || m.name == node.model {
+                        for c in &m.capabilities {
+                            if !caps.contains(c) { caps.push(c.clone()); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    caps
+}
+
+/// 链的上下文窗口 = 候选里的最大值（链对外能承诺的最大值）。
+/// 最大输出不在这里：网关的输出上限是运行时设置（output_token_limits，按上游模型名），
+/// 不是通道模型的静态字段。
+pub fn chain_context_window(config: &GatewayConfig, route: &ModelRouteConfig) -> u64 {
+    let mut ctx = 0u64;
+    for node in &route.candidates {
+        for provider in &config.providers {
+            if provider.disabled { continue; }
+            for channel in &provider.channels {
+                for m in &channel.models {
+                    let external = m.alias.as_deref().unwrap_or(&m.name);
+                    if external == &node.model || m.name == node.model {
+                        ctx = ctx.max(m.context_window.unwrap_or(0).max(0) as u64);
+                    }
+                }
+            }
+        }
+    }
+    ctx
+}
+
 /// 找到请求模型对应的命名链。键名本身始终可作为 public model，public_models 是额外别名。
 pub fn model_route_for<'a>(
     config: &'a GatewayConfig,

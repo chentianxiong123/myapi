@@ -112,21 +112,9 @@ describe('lib/api（请求封装）', () => {
     })
   })
 
-  it('callNode：POST 透传任意 payload', async () => {
-    const payload = { node: 'n1', args: [1, 2] }
-    fetchMock.mockResolvedValue(okResponse({ ok: true }))
-    await api.callNode(payload)
-    expect(fetchMock).toHaveBeenCalledWith('/api/nodes/call', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-  })
-
   it('api 方法错误向上抛出（经 postJSON 的失败路径）', async () => {
     fetchMock.mockResolvedValue(failResponse())
     await expect(api.setSetting('k', 'v')).rejects.toThrow('500 Internal Server Error')
     await expect(api.reload()).rejects.toThrow('500 Internal Server Error')
-    await expect(api.callNode({})).rejects.toThrow('500 Internal Server Error')
   })
 })

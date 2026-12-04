@@ -11,7 +11,7 @@ mod protocol;
 mod protocol_stream;
 pub mod core {
     pub mod config;
-    pub mod cpa_client;
+    pub mod gateway_client;
     pub mod ir;
     pub mod probe;
     pub mod remote;
@@ -331,28 +331,7 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
     true
 }
 
-/// 构建应用 Router（main 和集成测试共用；集成测试用 oneshot 真打端点）
-macro_rules! node_handler {
-    ($name:ident, $f:expr) => {
-        async fn $name(Json(p): Json<Value>) -> axum::Json<Value> {
-            axum::Json($f(&p).await)
-        }
-    };
-}
-node_handler!(post_nodes_config, api::node_config);
-node_handler!(post_nodes_diff, api::node_diff);
-node_handler!(post_nodes_sync, api::node_sync);
-node_handler!(post_nodes_call, api::node_call);
-node_handler!(post_nodes_refresh, api::node_refresh);
-node_handler!(post_nodes_credentials, api::node_credentials);
-node_handler!(post_nodes_plugins, api::node_plugins);
-node_handler!(post_nodes_logs, api::node_logs);
-node_handler!(post_nodes_oauth, api::node_oauth);
-node_handler!(post_nodes_cred_delete, api::node_cred_delete);
-node_handler!(post_nodes_plugin_delete, api::node_plugin_delete);
-node_handler!(post_nodes_log_clear, api::node_log_clear);
-node_handler!(post_nodes_log_toggle, api::node_log_toggle);
-
+// 构建应用 Router（main 和集成测试共用；集成测试用 oneshot 真打端点）
 macro_rules! gateway_section_handler {
     ($get:ident, $post:ident, $section:literal) => {
         async fn $get(State(s): State<S>) -> axum::Json<Value> {
@@ -450,29 +429,15 @@ pub fn build_router(state: S) -> Router {
         .route("/api/deploy/nginx-conf", get(get_nginx_conf))
         .route("/api/deploy/sync-db", post(sync_db_handler))
         .route("/api/sync/config", get(get_sync_config))
-        .route("/api/sync/diff", post(post_sync_diff))
+        .route("/api/sync/check", post(post_sync_check))
         .route("/api/apply", post(post_apply))
         .route("/api/adapters", get(|| async { axum::Json(serde_json::json!({"ok": true, "names": api::get_adapters_info().get("names").cloned().unwrap_or_default(), "hosts": api::get_adapters_info().get("hosts").cloned().unwrap_or_default(), "adapter_instances": api::get_adapters_info().get("adapter_instances").cloned().unwrap_or_default(), "targets": api::get_adapters_info().get("targets").cloned().unwrap_or_default(), "strategies": api::get_adapters_info().get("strategies").cloned().unwrap_or_default()})) }))
         .route("/api/models", get(|| async { axum::Json(api::get_models().await) }))
-        .route("/api/nodes", get(|| async { axum::Json(api::get_nodes().await) }))
         .route("/api/probe", post(post_probe))
         .route("/api/probe/cache", get(get_probe_cache).post(post_probe_cache))
         .route("/api/panel/config", get(|| async { axum::Json(api::get_panel_config()) }).post(post_panel_config))
         .route("/api/update/check", get(get_update_check))
         .route("/api/version", get(|| async { let v = api::get_version(); axum::Json(serde_json::json!({"ok": true, (crate::adapters::DEFAULT_PROVIDER_ID): v.get(crate::adapters::DEFAULT_PROVIDER_ID).cloned().unwrap_or_default(), "agent_sync": v.get("agent_sync").cloned().unwrap_or_default(), "adapters": v.get("adapters").cloned().unwrap_or_default()})) }))
-        .route("/api/nodes/config", post(post_nodes_config))
-        .route("/api/nodes/diff", post(post_nodes_diff))
-        .route("/api/nodes/sync", post(post_nodes_sync))
-        .route("/api/nodes/call", post(post_nodes_call))
-        .route("/api/nodes/refresh", post(post_nodes_refresh))
-        .route("/api/nodes/credentials", post(post_nodes_credentials))
-        .route("/api/nodes/plugins", post(post_nodes_plugins))
-        .route("/api/nodes/logs", post(post_nodes_logs))
-        .route("/api/nodes/oauth", post(post_nodes_oauth))
-        .route("/api/nodes/cred-delete", post(post_nodes_cred_delete))
-        .route("/api/nodes/plugin-delete", post(post_nodes_plugin_delete))
-        .route("/api/nodes/log-clear", post(post_nodes_log_clear))
-        .route("/api/nodes/log-toggle", post(post_nodes_log_toggle))
         .route("/api/run", post(post_run))
         .route("/api/scripts", post(post_scripts))
         // ---- 网关面（/v1，OpenAI 兼容）：转发上游 ----

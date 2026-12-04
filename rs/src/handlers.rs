@@ -79,9 +79,10 @@ pub(crate) async fn get_sync_config(State(s): State<S>) -> axum::Json<Value> {
     axum::Json(serde_json::json!({"ok": true, "config": api::read_yaml_json(&path)}))
 }
 
-/// ---- 同步：POST /api/sync/diff（多节点 providers 对比，调 api::node_diff）----
-pub(crate) async fn post_sync_diff(Json(payload): Json<Value>) -> axum::Json<Value> {
-    axum::Json(api::node_diff(&payload).await)
+/// ---- 同步：POST /api/sync/check（各下游当前配置 vs 目标配置的差异）----
+/// 之前这里调的是 CPA 节点对比（已删）；现在查的是真实的“哪些 agent 需要更新”。
+pub(crate) async fn post_sync_check() -> axum::Json<Value> {
+    axum::Json(crate::cli::check_hosts("", &[]).await)
 }
 
 /// POST /api/apply：显式触发批量下发（改完配置一键下发所有 agent，学 LiteLLM 手动 apply）
@@ -170,7 +171,22 @@ pub(crate) async fn post_config(State(s): State<S>, Json(payload): Json<Value>) 
 pub(crate) async fn get_model_routes(State(s): State<S>) -> axum::response::Response {
     let doc = api::read_yaml_json(&s.root.join("config").join("gateway.yaml"));
     let raw = doc.get("model_routes").cloned().unwrap_or_else(|| json!({}));
-    axum::Json(json!({"ok": true, "model_routes": raw})).into_response()
+    // 额外补上每条链的“对外能力”（候选能力并集）与上下文/输出上限：
+    // 下游只看到链，能力声明要按链给出，网关内部再按请求硬过滤到具体候选。
+    let config = gateway::load_config(&s.root);
+    let mut routes = raw.clone();
+    if let Some(obj) = routes.as_object_mut() {
+        for (name, cfg) in obj.iter_mut() {
+            let Some(route) = config.model_routes.iter().find(|(n, _)| *n == name).map(|(_, r)| r) else { continue; };
+            let caps = gateway::chain_capabilities(&config, route);
+            let ctx = gateway::chain_context_window(&config, route);
+            if let Some(m) = cfg.as_object_mut() {
+                m.insert("capabilities".into(), json!(caps));
+                if ctx > 0 { m.insert("context_window".into(), json!(ctx)); }
+            }
+        }
+    }
+    axum::Json(json!({"ok": true, "model_routes": routes})).into_response()
 }
 
 pub(crate) async fn post_model_routes(State(s): State<S>, Json(payload): Json<Value>) -> axum::response::Response {

@@ -1,5 +1,5 @@
 //! opencode 适配器（对照 adapters/opencode.py）
-//! 同步 CPA provider 配置到 opencode.json 的 provider.myapi
+//! 同步网关 provider 配置到 opencode.json 的 provider.myapi
 //! 通用分发：path 由 AdapterInstance 指定，缺省展开到 opencode 标准配置位置；
 //! host 非空则经 RemoteIO 走 ssh/scp 远程读写（对照 core/remote.py）。
 use crate::core::ir::{ModelIR, ProviderIR};

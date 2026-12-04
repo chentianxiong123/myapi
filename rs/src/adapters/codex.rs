@@ -1,5 +1,5 @@
 //! codex 适配器（对照 adapters/codex.py）
-//! 同步 CPA 到 cc-switch.db（app_type='codex'），每模型一条 provider
+//! 同步网关 到 cc-switch.db（app_type='codex'），每模型一条 provider
 //! settings_config = auth + config(TOML) + modelCatalog
 use crate::core::ir::ModelIR;
 use crate::core::ir::ProviderIR;

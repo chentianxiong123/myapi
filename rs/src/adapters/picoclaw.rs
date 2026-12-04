@@ -1,5 +1,5 @@
 //! picoclaw 适配器（对照 adapters/picoclaw.py）
-//! 同步 CPA 模型到 ~/.picoclaw/config.json 的 model_list
+//! 同步网关 模型到 ~/.picoclaw/config.json 的 model_list
 use crate::core::ir::{ModelIR, ProviderIR};
 use crate::core::remote::RemoteIO;
 use crate::adapters::{Adapter, AdapterInstance, Rendered, base_diff, DEFAULT_PROVIDER_ID};

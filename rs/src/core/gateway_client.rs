@@ -1,29 +1,29 @@
-//! CPA 客户端（对应 core/cpa_client.py）：拉 /v1/models
+//! 网关客户端：拉 /v1/models、/api/model-routes
 use super::ir::ModelIR;
 use serde_json::Value;
 use std::collections::HashMap;
 
 #[derive(Debug, thiserror::Error)]
-pub enum CPAError {
+pub enum GatewayError {
     #[error("{0}")]
     Msg(String),
 }
 
-/// OpenAI 兼容的 CPA 网关客户端
-pub struct CPAClient {
+/// OpenAI 兼容的网关客户端
+pub struct GatewayClient {
     base_url: String,
     api_key: String,
     timeout: u64,
     client: reqwest::Client,
 }
 
-impl CPAClient {
+impl GatewayClient {
     pub fn new(base_url: &str, api_key: &str, timeout: u64) -> Self {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(timeout))
             .build()
             .unwrap_or_default();
-        CPAClient {
+        GatewayClient {
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key: api_key.into(),
             timeout,
@@ -39,7 +39,7 @@ impl CPAClient {
         }
     }
 
-    async fn get(&self, path: &str) -> Result<serde_json::Value, CPAError> {
+    async fn get(&self, path: &str) -> Result<serde_json::Value, GatewayError> {
         let url = self.endpoint(path);
         let resp = self.client
             .get(&url)
@@ -47,18 +47,18 @@ impl CPAClient {
             .header("Accept", "application/json")
             .send()
             .await
-            .map_err(|e| CPAError::Msg(format!("GET {} 失败: {}", url, e)))?;
+            .map_err(|e| GatewayError::Msg(format!("GET {} 失败: {}", url, e)))?;
         let code = resp.status().as_u16();
         let ok = resp.status().is_success();
-        let body = resp.text().await.map_err(|e| CPAError::Msg(e.to_string()))?;
+        let body = resp.text().await.map_err(|e| GatewayError::Msg(e.to_string()))?;
         if !ok {
-            return Err(CPAError::Msg(format!("GET {} 失败: HTTP {} {}", url, code, &body[..body.len().min(300)])));
+            return Err(GatewayError::Msg(format!("GET {} 失败: HTTP {} {}", url, code, &body[..body.len().min(300)])));
         }
-        serde_json::from_str(&body).map_err(|e| CPAError::Msg(format!("GET {} 返回非 JSON: {} ({})", url, e, &body[..body.len().min(200)])))
+        serde_json::from_str(&body).map_err(|e| GatewayError::Msg(format!("GET {} 返回非 JSON: {} ({})", url, e, &body[..body.len().min(200)])))
     }
 
-    /// 拉取 CPA 实际暴露的模型列表（/v1/models）
-    pub async fn list_models(&self) -> Result<Vec<ModelIR>, CPAError> {
+    /// 拉取网关实际暴露的模型列表（/v1/models）
+    pub async fn list_models(&self) -> Result<Vec<ModelIR>, GatewayError> {
         let payload = self.get("/models").await?;
         let data = payload.get("data").and_then(|v| v.as_array()).cloned().unwrap_or_default();
         let mut models = Vec::new();
@@ -75,25 +75,29 @@ impl CPAClient {
         Ok(models)
     }
 
-    /// 拉取网关的命名链名 + 协议归属（面板 API /api/model-routes）。
+    /// 拉取网关的命名链 + 协议 + 对外能力（面板 API /api/model-routes）。
     /// 现代化同步：不再手写链名，网关加链后下游 apply 自动跟上；
-    /// 返回 [(链名, protocol)]，protocol 为 chat/response（默认 chat），供适配器分流到两个 provider。
-    /// 失败时返回空列表（回退到手写配置/上游模型，不阻断同步）。
-    pub async fn list_model_routes(&self) -> Result<Vec<(String, String)>, CPAError> {
+    /// 返回 [(链名, protocol, capabilities)]，capabilities 是链内候选能力并集，
+    /// 供下游声明“这个模型支持什么”（识图/思考等），避免写死。
+    /// 网关不可达 → Err；可达但无链 → Ok(空)。
+    pub async fn list_model_routes(&self) -> Result<Vec<(String, String, Vec<String>)>, GatewayError> {
         let root = self.base_url.strip_suffix("/v1").unwrap_or(&self.base_url);
         let url = format!("{}/api/model-routes", root.trim_end_matches('/'));
         let resp = self.client.get(&url).header("Accept", "application/json").send().await
-            .map_err(|e| CPAError::Msg(format!("GET {} 失败: {}", url, e)))?;
+            .map_err(|e| GatewayError::Msg(format!("GET {} 失败: {}", url, e)))?;
         if !resp.status().is_success() {
-            return Err(CPAError::Msg(format!("GET {} 失败: HTTP {}", url, resp.status().as_u16())));
+            return Err(GatewayError::Msg(format!("GET {} 失败: HTTP {}", url, resp.status().as_u16())));
         }
-        let body = resp.text().await.map_err(|e| CPAError::Msg(e.to_string()))?;
-        let payload: Value = serde_json::from_str(&body).map_err(|e| CPAError::Msg(format!("返回非 JSON: {}", e)))?;
+        let body = resp.text().await.map_err(|e| GatewayError::Msg(e.to_string()))?;
+        let payload: Value = serde_json::from_str(&body).map_err(|e| GatewayError::Msg(format!("返回非 JSON: {}", e)))?;
         let Some(routes) = payload.get("model_routes").and_then(|v| v.as_object()) else { return Ok(Vec::new()); };
         let mut out = Vec::new();
         for (name, cfg) in routes {
             let protocol = cfg.get("protocol").and_then(|v| v.as_str()).unwrap_or("chat").to_string();
-            out.push((name.clone(), protocol));
+            let caps = cfg.get("capabilities").and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            out.push((name.clone(), protocol, caps));
         }
         Ok(out)
     }

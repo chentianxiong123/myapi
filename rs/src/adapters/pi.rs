@@ -1,5 +1,5 @@
 //! pi 适配器（对照 adapters/pi.py）
-//! 同步 CPA provider 配置到 models.json（含历史 UUID 供应商标识迁移）
+//! 同步网关 provider 配置到 models.json（含历史 UUID 供应商标识迁移）
 use crate::core::ir::{ModelIR, ProviderIR};
 use crate::core::remote::RemoteIO;
 use crate::adapters::{Adapter, AdapterInstance, Rendered, base_diff, DEFAULT_PROVIDER_ID};

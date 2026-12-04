@@ -34,6 +34,23 @@ impl Rendered {
     }
 }
 
+/// 某条链的对外能力（网关候选能力并集）；没记录则空。
+pub fn chain_capabilities_of(ir: &ProviderIR, name: &str) -> Vec<String> {
+    ir.meta.get("chain_capabilities")
+        .and_then(|v| v.get(name))
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .unwrap_or_default()
+}
+
+/// 按链能力生成下游的 input 声明：vision → [text, image]；其余 → [text]。
+pub fn input_modes_for(caps: &[String]) -> Vec<String> {
+    if caps.iter().any(|c| c == "vision" || c == "image") {
+        vec!["text".into(), "image".into()]
+    } else {
+        vec!["text".into()]
+    }
+}
 /// 链名对应模型的 contextWindow / maxTokens：models 不再下发，统一从 meta 读配置值。
 pub fn chain_limits(ir: &ProviderIR) -> (u64, u32) {
     let ctx = ir.meta.get("context_window").and_then(|v| v.as_u64()).unwrap_or(200000);
@@ -130,6 +147,23 @@ mod tests {
         assert_eq!(model_names_for_inject(&ir), vec!["flash", "pro"]);
         assert_eq!(response_names_for_inject(&ir), vec!["gpt"]);
         assert!(!response_names_for_inject(&ir).iter().any(|n| n == "flash"));
+    }
+
+    #[test]
+    fn chain_capabilities_drive_input_modes() {
+        // 链能力（网关候选能力并集）决定下游 input 声明：vision → text+image
+        use crate::core::ir::ProviderIR;
+        let mut ir = ProviderIR::default();
+        ir.meta.insert("model_routes".into(), json!(["flash"]));
+        assert_eq!(chain_capabilities_of(&ir, "flash"), Vec::<String>::new(), "没记录能力 = 无");
+        assert_eq!(input_modes_for(&chain_capabilities_of(&ir, "flash")), vec!["text"]);
+        ir.meta.insert("chain_capabilities".into(), json!({"flash": ["vision", "thinking"]}));
+        assert_eq!(chain_capabilities_of(&ir, "flash"), vec!["vision", "thinking"]);
+        assert_eq!(
+            input_modes_for(&chain_capabilities_of(&ir, "flash")),
+            vec!["text", "image"],
+            "vision 链要向客户端声明识图，否则客户端不会发图"
+        );
     }
 
     #[test]

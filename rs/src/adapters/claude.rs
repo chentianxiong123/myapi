@@ -1,5 +1,5 @@
 //! claude 适配器（对照 adapters/claude.py）
-//! 同步 CPA 到 cc-switch.db（app_type='claude'），每个模型一条 provider
+//! 同步网关 到 cc-switch.db（app_type='claude'），每个模型一条 provider
 use crate::core::ir::ProviderIR;
 use crate::core::remote::RemoteIO;
 use crate::adapters::ccswitch;
