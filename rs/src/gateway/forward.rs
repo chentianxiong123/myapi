@@ -3,6 +3,45 @@
 //! forward（从 gateway.rs 精确拆分）
 use super::*;
 
+/// 记录一条失败请求（fatal/整流失败等错误路径都要记，方便排障）。
+/// 失败请求没有 usage，token 字段留空；error 写错误原因 + 响应体前 200 字节。
+/// 同步函数（内部 spawn 异步写，不阻塞调用方）——async 与同步闭包都能调。
+#[allow(clippy::too_many_arguments)]
+fn log_failed_request(
+    root: &std::path::Path,
+    selected: &SelectedChannel,
+    requested_model: &str,
+    app_type: Option<&str>,
+    session_id: Option<&str>,
+    is_stream: bool,
+    dkey: Option<&str>,
+    status: u16,
+    ttft_ms: u64,
+    latency_ms: u64,
+    error: String,
+) {
+    let root = root.to_path_buf();
+    let entry = crate::gateway_logs::LogEntry {
+        model: selected.upstream_model.clone(),
+        request_model: Some(requested_model.to_string()),
+        app_type: app_type.map(|s| s.to_string()),
+        session_id: session_id.map(|s| s.to_string()),
+        is_stream,
+        provider: selected.provider.name.clone(),
+        channel: selected.channel.name.clone(),
+        status,
+        latency_ms,
+        ttft_ms,
+        input_tokens: None,
+        output_tokens: None,
+        cache_read_tokens: None,
+        cache_creation_tokens: None,
+        downstream_key: dkey.map(|s| s.to_string()),
+        error: Some(error),
+    };
+    tokio::spawn(async move { crate::gateway_logs::log_request(root, entry).await });
+}
+
 pub async fn forward_generic(
     root: &std::path::Path,
     health: &HealthMap,
@@ -403,6 +442,8 @@ async fn forward_one_inner(
     let base = selected.provider.base_url.trim_end_matches('/');
     let (url, send_payload) = if is_anthropic {
         let anth = crate::protocol::chat_to_anthropic_request(&upstream_payload).map_err(|e| {
+            log_failed_request(root, selected, requested_model, app_type, session_id, is_stream, dkey,
+                0, 0, 0, format!("chat→anthropic 转换失败: {}", e));
             ForwardError::Retryable {
                 status: None,
                 retry_after: None,
@@ -422,10 +463,14 @@ async fn forward_one_inner(
             config.timeout_cfg().non_streaming,
         ))
         .build()
-        .map_err(|e| ForwardError::Retryable {
-            status: None,
-            retry_after: None,
-            msg: format!("client 构造失败: {}", e),
+        .map_err(|e| {
+            log_failed_request(root, selected, requested_model, app_type, session_id, is_stream, dkey,
+                0, 0, 0, format!("client 构造失败: {}", e));
+            ForwardError::Retryable {
+                status: None,
+                retry_after: None,
+                msg: format!("client 构造失败: {}", e),
+            }
         })?;
     // 上游请求头管道（headers.rs）：认证 + 标准头 + 供应商固定改写头 + 透传特殊层。
     let mut req = crate::gateway::headers::apply_auth(
@@ -448,6 +493,8 @@ async fn forward_one_inner(
     let resp = match req.json(&send_payload).send().await {
         Ok(r) => r,
         Err(e) => {
+            log_failed_request(root, selected, requested_model, app_type, session_id, is_stream, dkey,
+                0, 0, 0, format!("上游请求失败: {}", e));
             record_outcome(health, &selected.channel.id, false, 0, cb, false, false).await;
             record_model_sample(
                 health,
@@ -546,12 +593,20 @@ async fn forward_one_inner(
             .await;
         }
         if status.is_server_error() && policy.is_fatal(code) {
+            log_failed_request(root, selected, requested_model, app_type, session_id, is_stream, dkey,
+                code, ttft, start.elapsed().as_millis() as u64,
+                format!("上游错误（配置为致命）{}: {}", code, String::from_utf8_lossy(&body_bytes[..body_bytes.len().min(200)])),
+            );
             return Err(ForwardError::Fatal {
                 status: Some(code),
                 msg: format!("上游错误（配置为致命）{}", code),
             });
         }
         if status.is_client_error() && policy.is_fatal(code) {
+            log_failed_request(root, selected, requested_model, app_type, session_id, is_stream, dkey,
+                code, ttft, start.elapsed().as_millis() as u64,
+                format!("上游客户端错误 {}: {}", code, String::from_utf8_lossy(&body_bytes[..body_bytes.len().min(200)])),
+            );
             return Err(ForwardError::Fatal {
                 status: Some(code),
                 msg: format!("上游客户端错误 {}", code),
@@ -622,6 +677,10 @@ async fn forward_one_inner(
                 msg: format!("上游服务端错误 {}", status.as_u16()),
             });
         }
+        log_failed_request(root, selected, requested_model, app_type, session_id, is_stream, dkey,
+            code, ttft, start.elapsed().as_millis() as u64,
+            format!("上游错误 {}: {}", code, String::from_utf8_lossy(&body_bytes[..body_bytes.len().min(200)])),
+        );
         return Err(ForwardError::Fatal {
             status: Some(code),
             msg: format!("上游错误 {}", code),
