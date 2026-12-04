@@ -155,7 +155,7 @@ export default function Status() {
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
             <Kv k="版本" v={update.result?.current || '—'} />
-            <Kv k="服务" v="myapi 网关（cpa-sync）" />
+            <Kv k="服务" v="myapi 网关" />
           </div>
           {update.result && (
             <div className="rounded-lg border border-gray-200 px-3 py-2 text-xs dark:border-gray-700">

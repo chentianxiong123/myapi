@@ -439,7 +439,6 @@ pub fn build_router(state: S) -> Router {
         .route("/api/update/check", get(get_update_check))
         .route("/api/version", get(|| async { let v = api::get_version(); axum::Json(serde_json::json!({"ok": true, (crate::adapters::DEFAULT_PROVIDER_ID): v.get(crate::adapters::DEFAULT_PROVIDER_ID).cloned().unwrap_or_default(), "agent_sync": v.get("agent_sync").cloned().unwrap_or_default(), "adapters": v.get("adapters").cloned().unwrap_or_default()})) }))
         .route("/api/run", post(post_run))
-        .route("/api/scripts", post(post_scripts))
         // ---- 网关面（/v1，OpenAI 兼容）：转发上游 ----
         .route("/v1/models", get(gateway_models))
         .route("/v1/chat/completions", post(gateway_chat))

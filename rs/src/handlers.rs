@@ -514,12 +514,6 @@ pub(crate) async fn delete_token(State(s): State<S>, Json(p): Json<Value>) -> ax
     }
 }
 
-pub(crate) async fn post_scripts(Json(p): Json<Value>) -> axum::Json<Value> {
-    let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    let params = p.get("params").cloned().unwrap_or(Value::Null);
-    axum::Json(api::run_script(name, &params).await)
-}
-
 pub(crate) async fn post_panel_config(Json(p): Json<Value>) -> axum::Json<Value> { axum::Json(api::set_panel_config(&p)) }
 
 pub(crate) async fn post_probe(Json(p): Json<Value>) -> axum::Json<Value> {
