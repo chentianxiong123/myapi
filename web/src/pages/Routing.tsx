@@ -420,11 +420,19 @@ export default function Routing() {
                       className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-sm dark:border-gray-600 dark:bg-gray-700"
                     />
                   </div>
-                  <div className="col-span-2">
+                  <div>
                     <label className="mb-1 block text-xs text-gray-500">恢复成功阈值（次）</label>
                     <input
                       type="number" value={config.circuit_breaker.recovery_success_threshold}
                       onChange={e => updateNested('circuit_breaker', 'recovery_success_threshold', parseInt(e.target.value) || 3)}
+                      className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-sm dark:border-gray-600 dark:bg-gray-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-gray-500">TTFT 窗口（次）</label>
+                    <input
+                      type="number" min="1" value={config.circuit_breaker.ttft_window_size}
+                      onChange={e => updateNested('circuit_breaker', 'ttft_window_size', Math.max(1, parseInt(e.target.value) || 10))}
                       className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-sm dark:border-gray-600 dark:bg-gray-700"
                     />
                   </div>

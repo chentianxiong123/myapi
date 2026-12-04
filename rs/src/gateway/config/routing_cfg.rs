@@ -126,9 +126,14 @@ pub struct CircuitBreakerConfig {
     /// 恢复等待秒数（open→half_open，建议 30-120）
     #[serde(default = "def_recovery_timeout")]
     pub recovery_timeout_seconds: u64,
-    /// 恢复成功阈值（half_open 下连续成功几次→closed）
+    /// 保留理由：half_open 下连续成功几次恢复（三态机闭环）。
     #[serde(default = "def_recovery_success")]
     pub recovery_success_threshold: u32,
+    /// TTFT 滑动窗口大小（条数，学 LiteLLM lowest_latency=10）。
+    /// 保留理由：latency-based 策略用最近 N 次首字延迟的均值选通道，N 在此可配；
+    /// 取代早期的 latency_window_seconds（按秒、从未实现，已删）。
+    #[serde(default = "def_ttft_window")]
+    pub ttft_window_size: usize,
 }
 
 pub(crate) fn def_failure_threshold() -> u32 { 5 }
@@ -140,6 +145,7 @@ pub(crate) fn def_min_requests() -> u64 { 5 }
 pub(crate) fn def_recovery_timeout() -> u64 { 30 }
 
 pub(crate) fn def_recovery_success() -> u32 { 3 }
+pub(crate) fn def_ttft_window() -> usize { 10 }
 
 impl Default for CircuitBreakerConfig {
     fn default() -> Self {
@@ -149,6 +155,7 @@ impl Default for CircuitBreakerConfig {
             min_requests: def_min_requests(),
             recovery_timeout_seconds: def_recovery_timeout(),
             recovery_success_threshold: def_recovery_success(),
+            ttft_window_size: def_ttft_window(),
         }
     }
 }
@@ -208,9 +215,7 @@ pub struct RoutingConfig {
     /// 保留理由：前端保存路径在 routing 段下；读时优先，回退顶层 timeout（兼容）。
     #[serde(default)]
     pub timeout: Option<TimeoutConfig>,
-    /// ⚠️ 待清理：全代码库仅此字段定义，注释自承“仅存档”，不参与任何逻辑。
-    #[serde(default)]
-    pub latency_window_seconds: Option<u64>,
+    /// ⚠️ 已删除 latency_window_seconds（按秒、从未实现）；TTFT 窗口现由 circuit_breaker.ttft_window_size 配置。
     /// 保留理由：全熔断兜底策略（keep-all/fail）在 routing.rs:691/904 真实生效。
     #[serde(default)]
     pub when_all_unhealthy: Option<String>,
@@ -219,7 +224,7 @@ pub struct RoutingConfig {
 impl Default for RoutingConfig {
     fn default() -> Self {
         Self { strategy: RoutingStrategy::default(),
-            circuit_breaker: None, sticky: None, timeout: None, latency_window_seconds: None, when_all_unhealthy: None }
+            circuit_breaker: None, sticky: None, timeout: None, when_all_unhealthy: None }
     }
 }
 

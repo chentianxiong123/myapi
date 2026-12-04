@@ -11,6 +11,7 @@ pub(super) fn cb() -> CircuitBreakerConfig {
         min_requests: 5,
         recovery_timeout_seconds: 30,
         recovery_success_threshold: 3,
+        ttft_window_size: 10,
     }
 }
 

@@ -150,7 +150,7 @@ async fn keyword_double_record_outcome_opens() {
     // 精确复刻 keyword 分支：先正常记一次失败（force_open=false），
     // 再 keyword 命中记第二次（force_open=true）→ 应 Open
     let h: HealthMap = Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new()));
-    let c = gateway::CircuitBreakerConfig { failure_threshold: 5, error_rate_threshold: 50, min_requests: 5, recovery_timeout_seconds: 30, recovery_success_threshold: 3 };
+    let c = gateway::CircuitBreakerConfig { failure_threshold: 5, error_rate_threshold: 50, min_requests: 5, recovery_timeout_seconds: 30, recovery_success_threshold: 3, ttft_window_size: 10 };
     // 第一次：正常失败（非流式分支开头 record_outcome）
     record_outcome(&h, "ch-main", false, 10, &c, false, false).await;
     // 第二次：keyword 命中强制 open

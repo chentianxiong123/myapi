@@ -420,6 +420,7 @@ export interface RoutingConfig {
     min_requests: number               // 错误率有意义的最小请求数
     recovery_timeout_seconds: number   // open→half_open 恢复等待（建议 30-120）
     recovery_success_threshold: number // half_open→closed 恢复成功阈值
+    ttft_window_size: number            // TTFT 滑动窗口（条数，默认 10；替代已删的按秒字段）
   }
   timeout: {
     streaming_first_byte: number       // 流式首字超时（秒）
@@ -456,6 +457,7 @@ export const DEFAULT_ROUTING_CONFIG: RoutingConfig = {
     min_requests: 5,
     recovery_timeout_seconds: 30,
     recovery_success_threshold: 3,
+    ttft_window_size: 10,
   },
   timeout: { streaming_first_byte: 30, streaming_idle: 60, non_streaming: 120 },
   when_all_unhealthy: 'keep-all',

@@ -45,7 +45,7 @@ async fn latency_window_capped_at_10() {
     }
     let m = h.read().await;
     let hc = m.get("ch1").unwrap();
-    assert_eq!(hc.ttft_window.len(), LATENCY_WINDOW_SIZE, "窗口应封顶 10");
+    assert_eq!(hc.ttft_window.len(), cb().ttft_window_size, "窗口应封顶于可配值（默认 10）");
     // 最近 10 个是 i=10..19 → ttft 100..190
     assert_eq!(hc.ttft_window.first(), Some(&100), "窗口应是最 recent 的 10 个");
 }

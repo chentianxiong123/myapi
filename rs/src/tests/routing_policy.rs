@@ -286,7 +286,7 @@ async fn unknown_model_name_returns_404_and_only_routes_are_served() {
 async fn record_outcome_force_open_bypasses_threshold() {
     // force_open=true 一次即 open，无需攒够 failure_threshold
     let h: HealthMap = Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new()));
-    let c = gateway::CircuitBreakerConfig { failure_threshold: 5, error_rate_threshold: 50, min_requests: 5, recovery_timeout_seconds: 30, recovery_success_threshold: 3 };
+    let c = gateway::CircuitBreakerConfig { failure_threshold: 5, error_rate_threshold: 50, min_requests: 5, recovery_timeout_seconds: 30, recovery_success_threshold: 3, ttft_window_size: 10 };
     // 单次失败 + force_open → 立即 Open
     record_outcome(&h, "chX", false, 0, &c, false, true).await;
     let map = h.read().await;
@@ -298,7 +298,7 @@ async fn record_outcome_force_open_bypasses_threshold() {
 async fn record_outcome_normal_failure_below_threshold_stays_closed() {
     // 对照：普通失败（force_open=false）单次不熔断（低于阈值）
     let h: HealthMap = Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new()));
-    let c = gateway::CircuitBreakerConfig { failure_threshold: 5, error_rate_threshold: 50, min_requests: 5, recovery_timeout_seconds: 30, recovery_success_threshold: 3 };
+    let c = gateway::CircuitBreakerConfig { failure_threshold: 5, error_rate_threshold: 50, min_requests: 5, recovery_timeout_seconds: 30, recovery_success_threshold: 3, ttft_window_size: 10 };
     record_outcome(&h, "chY", false, 0, &c, false, false).await;
     let map = h.read().await;
     let st = map.get("chY").unwrap().state.clone();

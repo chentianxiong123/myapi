@@ -205,7 +205,10 @@ pub async fn record_outcome(
         h.consecutive_failures = 0;
         // TTFT 滑动窗口采样（学 LiteLLM lowest_latency：存最近 N 次 TTFT 取平均）
         h.ttft_window.push(ttft_ms);
-        if h.ttft_window.len() > LATENCY_WINDOW_SIZE {
+        // 保留理由：窗口大小来自 circuit_breaker.ttft_window_size（可配，默认 10），
+        // 取代硬编码 LATENCY_WINDOW_SIZE；防止用户配置 Phantom 字段。
+        let window = cb.ttft_window_size.max(1);
+        while h.ttft_window.len() > window {
             h.ttft_window.remove(0);
         }
         match h.state {
