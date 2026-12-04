@@ -9,7 +9,6 @@ vi.mock('@/components/Toast', () => ({ toast: toastMock, default: () => null }))
 /** 一个完整的路由配置（字段与 RoutingConfig 一致，避免 undefined 崩溃） */
 const routingConfig = {
   strategy: 'weight',
-  latency_window_seconds: 99,
   sticky: { enabled: false, granularity: 'api-key', ttl_seconds: 600 },
   circuit_breaker: {
     failure_threshold: 7, error_rate_threshold: 60, min_requests: 9,

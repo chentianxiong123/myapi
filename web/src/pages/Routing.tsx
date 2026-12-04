@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  Save, Shuffle, Clock, ShieldAlert, Timer, ListOrdered, Zap, RotateCcw,
+  Save, Shuffle, ShieldAlert, Timer, ListOrdered, Zap, RotateCcw,
   Activity, ChevronDown, Settings2,
 } from 'lucide-react'
 import { toast } from '@/components/Toast'
@@ -349,14 +349,6 @@ export default function Routing() {
                   >
                     {ROUTING_STRATEGIES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
                   </select>
-                  <div>
-                    <label className="mb-1 flex items-center gap-1 text-xs text-gray-500"><Clock className="h-3 w-3" />延迟窗口（秒）</label>
-                    <input
-                      type="number" value={config.latency_window_seconds}
-                      onChange={e => update('latency_window_seconds', parseInt(e.target.value) || 60)}
-                      className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-sm dark:border-gray-600 dark:bg-gray-700"
-                    />
-                  </div>
                 </div>
               </div>
 

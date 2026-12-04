@@ -409,7 +409,6 @@ export type WhenAllUnhealthy = 'keep-all' | 'fail'
 // 路由策略配置（后端读取，前端可配）
 export interface RoutingConfig {
   strategy: RoutingStrategy
-  latency_window_seconds: number       // TTFT 滑动窗口（后端当前按最近 10 个样本统计，秒值暂仅存档）
   sticky: {
     enabled: boolean
     granularity: StickyGranularity     // 黏性粒度：session/api-key/continuity（后端已生效）
@@ -450,7 +449,6 @@ export const WHEN_ALL_UNHEALTHY_OPTIONS: Array<{ id: WhenAllUnhealthy; label: st
 
 export const DEFAULT_ROUTING_CONFIG: RoutingConfig = {
   strategy: 'latency-based',
-  latency_window_seconds: 60,
   sticky: { enabled: true, granularity: 'session', ttl_seconds: 300 },
   circuit_breaker: {
     failure_threshold: 5,
