@@ -65,10 +65,6 @@ pub fn model_health_view(
 pub struct ModelRouteTarget {
     pub model: String,
     pub priority: i32,
-    /// 节点声明的每 1M 输入 token 成本（成本评分用）。
-    pub cost_per_1m_input: Option<f64>,
-    /// 节点声明的每 1M 输出 token 成本。
-    pub cost_per_1m_output: Option<f64>,
 }
 
 /// 找到请求模型对应的命名链。键名本身始终可作为 public model，public_models 是额外别名。
@@ -211,8 +207,6 @@ fn health_score_for_model(
     model: &str,
     health: &HealthMap,
     scoring: &ModelRouteScoring,
-    cost_input: Option<f64>,
-    cost_output: Option<f64>,
 ) -> Option<f64> {
     let map = health.try_read().ok()?;
     let mut samples = Vec::new();
@@ -273,25 +267,6 @@ fn health_score_for_model(
             score += speed_reward * scoring.output_speed_weight;
         }
     }
-    // 成本：用节点声明的单价估算每次成本，低成本奖励；只有全部样本有 token 时才有意义。
-    if scoring.cost_weight > 0.0 {
-        let per_request_cost = samples
-            .iter()
-            .filter(|s| s.success)
-            .filter_map(|s| {
-                let out = s.output_tokens? as f64;
-                Some(
-                    cost_input.unwrap_or(0.0) * out / 1_000_000.0
-                        + cost_output.unwrap_or(0.0) * out / 1_000_000.0,
-                )
-            })
-            .sum::<f64>();
-        if per_request_cost > 0.0 {
-            // 成本越省分越高：对成本取负对数刻度，控制在 0..20 分内。
-            let cost_penalty = (per_request_cost.log10().max(-6.0) + 6.0) * 5.0; // -6→0 分，0→30 分
-            score += (20.0 - cost_penalty.min(20.0)) * scoring.cost_weight;
-        }
-    }
     Some(score)
 }
 
@@ -346,8 +321,6 @@ pub async fn model_route_targets(
         .map(|node| ModelRouteTarget {
             model: node.model.clone(),
             priority: node.priority,
-            cost_per_1m_input: node.cost_per_1m_input,
-            cost_per_1m_output: node.cost_per_1m_output,
         })
         .collect();
     if targets.is_empty() {
@@ -368,13 +341,12 @@ pub async fn model_route_targets(
                 }
                 let original = targets[i..end].to_vec();
                 let fingerprint = format!(
-                    "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+                    "{}:{}:{}:{}:{}:{}:{}:{}",
                     route.scoring.min_samples,
                     route.scoring.window,
                     route.scoring.hysteresis,
                     route.scoring.ttft_weight,
                     route.scoring.output_speed_weight,
-                    route.scoring.cost_weight,
                     route.scoring.degeneration_penalty,
                     priority,
                     original
@@ -382,15 +354,6 @@ pub async fn model_route_targets(
                         .map(|t| t.model.as_str())
                         .collect::<Vec<_>>()
                         .join("|"),
-                    original
-                        .iter()
-                        .map(|t| format!(
-                            "{}:{}",
-                            t.cost_per_1m_input.unwrap_or(-1.0),
-                            t.cost_per_1m_output.unwrap_or(-1.0)
-                        ))
-                        .collect::<Vec<_>>()
-                        .join("|")
                 );
                 let cache_key = format!("{route_name}:{priority}");
                 let now = now_secs();
@@ -427,8 +390,6 @@ pub async fn model_route_targets(
                                 &target.model,
                                 health,
                                 &route.scoring,
-                                target.cost_per_1m_input,
-                                target.cost_per_1m_output,
                             ),
                         )
                     })
@@ -507,8 +468,6 @@ pub async fn model_route_targets(
                                         &t.model,
                                         health,
                                         &route.scoring,
-                                        t.cost_per_1m_input,
-                                        t.cost_per_1m_output,
                                     ),
                                 )
                             })
@@ -523,8 +482,6 @@ pub async fn model_route_targets(
                     &targets[0].model,
                     health,
                     &route.scoring,
-                    targets[0].cost_per_1m_input,
-                    targets[0].cost_per_1m_output,
                 );
                 if let (Some((idx, _model, next_score)), Some(top_score)) =
                     (next_group_best, top_score)

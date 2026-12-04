@@ -1,5 +1,7 @@
 # 命名模型链使用说明
 
+> 项目定位：本系统仅考虑免费模型，不考虑计费/成本核算；评分维度不含成本权重。
+
 ## 目标
 
 命名链是面向用户的模型路由入口：客户端发送链名（例如 `coding`），网关按链配置选择模型节点；每个节点仍通过已有 Provider / Channel 路由到具体上游。**下游只能通过命名链使用模型**：非链名请求（含直接发上游模型名）一律返回 404，不再有显式模型、`auto/pro/flash` 或 `model_fallback` 旁路。
@@ -13,12 +15,9 @@ model_routes:
     strategy: fallback              # fallback | round_robin | scored_failover
     priority_mode: strict           # scored_failover 时：strict（不越级）| bounded（次一档显著占优可顶替）
     max_attempts: 0                 # 0=整条可用模型链；否则最多进入多少个模型节点
-    sticky_requests: 1               # round_robin 每个节点连续使用次数
     candidates:                      # fallback 的数组顺序即人工链顺序
       - model: deepseek-v4-pro
         priority: 100
-        cost_per_1m_input: 0.5       # 可选：每 1M 输入 token 成本（cost_weight>0 时参与评分）
-        cost_per_1m_output: 1.5      # 可选：每 1M 输出 token 成本
       - model: qwen-coder
         priority: 90
       - model: kimi-coder
@@ -33,7 +32,6 @@ model_routes:
       hysteresis: 0.1
       ttft_weight: 1.0               # 首字延迟权重
       output_speed_weight: 0.0       # 输出速度权重（>0 启用，token/s 归一化奖励）
-      cost_weight: 0.0               # 成本权重（>0 启用，需在节点填 cost_per_1m_*）
       degeneration_penalty: 20.0     # reasoning 退化惩罚
       promotion_hysteresis: 5.0      # bounded 模式下跨档提升的最小分差
     probe:                            # 主动质量探测（默认关闭）
@@ -48,8 +46,7 @@ model_routes:
 ## 执行语义
 
 - `fallback`：严格照 candidates 顺序逐模型尝试；每个模型内部使用现有通道 failover 和通道熔断。
-- `round_robin`：跨请求轮换首选模型；失败仍按轮换后的剩余链路继续尝试。状态持久化到 SQLite，重启后保留。
-- `scored_failover`：priority 数值较大的节点优先；分数只在相同 priority 内重排（`priority_mode=strict`）。设 `priority_mode=bounded` 时，次一档模型在超过 `promotion_hysteresis` 分时允许顶替最前。每个模型至少达到 `min_samples` 才参与比较，窗口内的近期成功率、首响应延迟、输出速度（`output_speed_weight>0`）、成本（`cost_weight>0` 且节点填了 `cost_per_1m_*`）和 reasoning 退化共同计分。缺样本时保留人工配置顺序。
+- `scored_failover`：priority 数值较大的节点优先；分数只在相同 priority 内重排（`priority_mode=strict`）。设 `priority_mode=bounded` 时，次一档模型在超过 `promotion_hysteresis` 分时允许顶替最前。每个模型至少达到 `min_samples` 才参与比较，窗口内的近期成功率、首响应延迟、输出速度（`output_speed_weight>0`）和 reasoning 退化共同计分。缺样本时保留人工配置顺序。
 
 运行分数不会写回配置，也不能证明模型回答质量；它只衡量当前实例观察到的运行可用性。能力与上下文是硬约束，不以健康分代替。每节点通道尝试数受全局 `retry.max_retries` 控制；链节点数受 `max_attempts` 控制。reasoning 退化仍遵守同上游模型禁止重试。
 
@@ -57,7 +54,7 @@ model_routes:
 
 ## Web 与 API
 
-Routing 页面可新建链、编辑 alias/策略/priority/成本、调整节点顺序、设置能力/上下文要求、评分权重、优先级模式和主动探测，并查看近期样本、成功率、延迟、退化计数与路由决策。
+Routing 页面可新建链、编辑 alias/策略/priority、调整节点顺序、设置能力/上下文要求、评分权重、优先级模式和主动探测，并查看近期样本、成功率、延迟、退化计数与路由决策。
 
 - `GET /api/model-routes` / `POST /api/model-routes`：读取/保存链配置。POST 会校验，非法配置返回 `400`，不会覆盖已保存配置。
 - `GET /api/model-routes/status`：返回模型健康视图和最近路由决策。

@@ -28,13 +28,13 @@ mod list_models_tests {
         cfg.model_routes.insert("coding".into(), ModelRouteConfig {
             strategy: ModelRouteStrategy::Fallback,
             public_models: vec!["coder".into()],
-            candidates: vec![ModelRouteNode { model: "deepseek-coder".into(), priority: 100, cost_per_1m_input: None, cost_per_1m_output: None }],
+            candidates: vec![ModelRouteNode { model: "deepseek-coder".into(), priority: 100 }],
             ..Default::default()
         });
         cfg.model_routes.insert("vision".into(), ModelRouteConfig {
             strategy: ModelRouteStrategy::Fallback,
             public_models: vec![],
-            candidates: vec![ModelRouteNode { model: "gpt-4o".into(), priority: 100, cost_per_1m_input: None, cost_per_1m_output: None }],
+            candidates: vec![ModelRouteNode { model: "gpt-4o".into(), priority: 100 }],
             ..Default::default()
         });
         let ids: Vec<String> = list_models(&cfg).iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
@@ -50,7 +50,7 @@ mod list_models_tests {
             cfg.model_routes.insert(name.into(), ModelRouteConfig {
                 strategy: ModelRouteStrategy::Fallback,
                 public_models: vec![],
-                candidates: vec![ModelRouteNode { model: format!("model-{name}"), priority: 100, cost_per_1m_input: None, cost_per_1m_output: None }],
+                candidates: vec![ModelRouteNode { model: format!("model-{name}"), priority: 100 }],
                 ..Default::default()
             });
         }

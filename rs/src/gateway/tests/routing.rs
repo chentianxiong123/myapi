@@ -20,14 +20,10 @@ async fn model_routes_preserve_fallback_order_and_legacy_round_robin_alias() {
             ModelRouteNode {
                 model: models[0].into(),
                 priority: 10,
-                cost_per_1m_input: None,
-                cost_per_1m_output: None,
             },
             ModelRouteNode {
                 model: models[1].into(),
                 priority: 10,
-                cost_per_1m_input: None,
-                cost_per_1m_output: None,
             },
         ],
         ..Default::default()
@@ -92,14 +88,10 @@ async fn scored_route_reorders_only_within_priority_and_after_min_samples() {
                 ModelRouteNode {
                     model: "score-test-a".into(),
                     priority: 100,
-                    cost_per_1m_input: None,
-                    cost_per_1m_output: None,
                 },
                 ModelRouteNode {
                     model: "score-test-b".into(),
                     priority: 100,
-                    cost_per_1m_input: None,
-                    cost_per_1m_output: None,
                 },
             ],
             ..Default::default()
@@ -167,14 +159,10 @@ async fn bounded_priority_mode_promotes_next_tier_when_significantly_better() {
             ModelRouteNode {
                 model: "top".into(),
                 priority: 100,
-                cost_per_1m_input: None,
-                cost_per_1m_output: None,
             },
             ModelRouteNode {
                 model: "second".into(),
                 priority: 90,
-                cost_per_1m_input: None,
-                cost_per_1m_output: None,
             },
         ],
         ..Default::default()
@@ -203,8 +191,8 @@ async fn bounded_priority_mode_promotes_next_tier_when_significantly_better() {
 }
 
 #[tokio::test]
-async fn scored_failover_prefers_output_speed_and_penalizes_cost() {
-    // 输出速度/成本权重生效：快而便宜 > 慢而贵，但都不越过人工 priority 边界。
+async fn scored_failover_prefers_output_speed() {
+    // 输出速度权重生效：快模型 > 慢模型；不越过人工 priority 边界。本系统不考虑成本。
     let mut cfg = two_chan_cfg(RoutingStrategy::LatencyBased);
     cfg.providers[0].channels[0].models[0].name = "fast-cheap".into();
     cfg.providers[0].channels[0].models[0].alias = None;
@@ -220,21 +208,16 @@ async fn scored_failover_prefers_output_speed_and_penalizes_cost() {
                 reorder_interval_seconds: 60,
                 hysteresis: 0.0,
                 output_speed_weight: 1.0,
-                cost_weight: 1.0,
                 ..Default::default()
             },
             candidates: vec![
                 ModelRouteNode {
                     model: "fast-cheap".into(),
                     priority: 100,
-                    cost_per_1m_input: Some(0.5),
-                    cost_per_1m_output: Some(1.5),
                 },
                 ModelRouteNode {
                     model: "slow-expensive".into(),
                     priority: 100,
-                    cost_per_1m_input: Some(5.0),
-                    cost_per_1m_output: Some(15.0),
                 },
             ],
             ..Default::default()
@@ -245,7 +228,7 @@ async fn scored_failover_prefers_output_speed_and_penalizes_cost() {
     for _ in 0..2 {
         // fast-cheap：200 tok / (1000-200)ms = 250 tok/s
         record_model_sample(&health, "ch1", "fast-cheap", true, 200, Some(200), 1000).await;
-        // slow-expensive：100 tok / (4000-1000)ms = 33 tok/s，成本高
+        // slow-expensive：100 tok / (4000-1000)ms = 33 tok/s
         record_model_sample(
             &health,
             "ch2",
@@ -262,7 +245,7 @@ async fn scored_failover_prefers_output_speed_and_penalizes_cost() {
         .unwrap();
     assert_eq!(
         ranked[0].model, "fast-cheap",
-        "输出速度与成本都占优的模型应排在前面"
+        "输出速度占优的模型应排在前面"
     );
 }
 
@@ -305,14 +288,10 @@ async fn route_requires_declared_window_and_filters_unknown_window() {
                 ModelRouteNode {
                     model: "declared-big".into(),
                     priority: 100,
-                    cost_per_1m_input: None,
-                    cost_per_1m_output: None,
                 },
                 ModelRouteNode {
                     model: "unknown-window".into(),
                     priority: 90,
-                    cost_per_1m_input: None,
-                    cost_per_1m_output: None,
                 },
             ],
             ..Default::default()

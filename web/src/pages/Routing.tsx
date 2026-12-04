@@ -18,9 +18,9 @@ interface ModelRouteProfile {
   priority_mode?: 'strict' | 'bounded'
   max_attempts: number
   sticky_requests: number
-  candidates: Array<{ model: string; priority: number; cost_per_1m_input?: number | null; cost_per_1m_output?: number | null }>
+  candidates: Array<{ model: string; priority: number }>
   requirements: { capabilities: string[]; min_context_window: number }
-  scoring: { min_samples: number; window: number; reorder_interval_seconds: number; hysteresis: number; ttft_weight?: number; output_speed_weight?: number; cost_weight?: number; degeneration_penalty?: number; promotion_hysteresis?: number }
+  scoring: { min_samples: number; window: number; reorder_interval_seconds: number; hysteresis: number; ttft_weight?: number; output_speed_weight?: number; degeneration_penalty?: number; promotion_hysteresis?: number }
   probe?: { enabled?: boolean; interval_seconds?: number; max_tokens?: number; timeout_seconds?: number }
 }
 interface ModelRouteHealth { model: string; priority: number; samples: number; success_rate: number | null; avg_ttft_ms: number | null; degeneration_count: number; score: number | null; minimum_samples: number }
@@ -223,8 +223,7 @@ export default function Routing() {
                     <div className="flex gap-1"><button title="上移" onClick={() => moveCandidate(name, index, -1)} className="rounded border px-2 py-1 text-xs">↑</button><button title="下移" onClick={() => moveCandidate(name, index, 1)} className="rounded border px-2 py-1 text-xs">↓</button></div>
                     <input value={candidate.model} onChange={e => updateCandidate(name, index, { model: e.target.value })} className="min-w-0 rounded border border-gray-300 px-2 py-1.5 font-mono text-sm dark:border-gray-600 dark:bg-gray-700" placeholder="上游模型名或对外 alias" />
                     <label className="text-[10px] text-gray-500">优先级<input type="number" value={candidate.priority} onChange={e => updateCandidate(name, index, { priority: Number(e.target.value) || 0 })} className="mt-0.5 w-full rounded border px-1.5 py-1 text-sm dark:border-gray-600 dark:bg-gray-700" /></label>
-                    <label className="text-[10px] text-gray-500">成本 in/1M<input type="number" step="0.01" value={candidate.cost_per_1m_input ?? ''} onChange={e => updateCandidate(name, index, { cost_per_1m_input: e.target.value === '' ? null : Number(e.target.value) })} className="mt-0.5 w-full rounded border px-1.5 py-1 text-sm dark:border-gray-600 dark:bg-gray-700" placeholder="成本权重>0时" /></label>
-                    <label className="text-[10px] text-gray-500">成本 out/1M<input type="number" step="0.01" value={candidate.cost_per_1m_output ?? ''} onChange={e => updateCandidate(name, index, { cost_per_1m_output: e.target.value === '' ? null : Number(e.target.value) })} className="mt-0.5 w-full rounded border px-1.5 py-1 text-sm dark:border-gray-600 dark:bg-gray-700" placeholder="成本权重>0时" /></label>
+
                     <button onClick={() => updateProfile(name, { candidates: profile.candidates.filter((_, i) => i !== index) })} className="rounded border border-red-200 px-2 py-1 text-xs text-red-600">移除</button>
                     <div className="col-span-4 flex flex-wrap gap-x-4 gap-y-1 pl-1 text-[10px] text-gray-500">
                       {metric?.samples ? <><span>成功率 {metric.success_rate ?? '—'}%</span><span>平均首字 {metric.avg_ttft_ms ?? '—'} ms</span><span>退化 {metric.degeneration_count}</span><span>{metric.score == null ? `样本不足 ${metric.samples}/${metric.minimum_samples}` : `分数 ${metric.score.toFixed(2)}`}</span></> : <span>暂无运行样本（冷启动时维持手动顺序）</span>}
@@ -238,7 +237,7 @@ export default function Routing() {
                 <div className="flex flex-wrap gap-3">
                   <label>首字权重 <input type="number" step="0.1" min="0" value={profile.scoring?.ttft_weight ?? 1.0} onChange={e => updateProfile(name, { scoring: { ...profile.scoring, ttft_weight: Number(e.target.value) || 0 } })} className="ml-1 w-16 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>
                   <label>输出速度权重 <input type="number" step="0.1" min="0" value={profile.scoring?.output_speed_weight ?? 0} onChange={e => updateProfile(name, { scoring: { ...profile.scoring, output_speed_weight: Number(e.target.value) || 0 } })} className="ml-1 w-16 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>
-                  <label>成本权重 <input type="number" step="0.1" min="0" value={profile.scoring?.cost_weight ?? 0} onChange={e => updateProfile(name, { scoring: { ...profile.scoring, cost_weight: Number(e.target.value) || 0 } })} className="ml-1 w-16 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>
+
                   <label>退化惩罚 <input type="number" step="1" min="0" value={profile.scoring?.degeneration_penalty ?? 20} onChange={e => updateProfile(name, { scoring: { ...profile.scoring, degeneration_penalty: Number(e.target.value) || 0 } })} className="ml-1 w-16 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>
                   <label>跨级阈值 <input type="number" step="1" min="0" value={profile.scoring?.promotion_hysteresis ?? 5} onChange={e => updateProfile(name, { scoring: { ...profile.scoring, promotion_hysteresis: Number(e.target.value) || 0 } })} className="ml-1 w-16 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>
                   <label>探测周期(s) <input type="number" min="10" value={profile.probe?.interval_seconds ?? 300} onChange={e => updateProfile(name, { probe: { ...(profile.probe || {}), interval_seconds: Math.max(10, Number(e.target.value) || 300) } })} className="ml-1 w-16 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>

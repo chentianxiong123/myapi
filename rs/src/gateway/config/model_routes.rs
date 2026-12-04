@@ -61,14 +61,9 @@ impl Default for ModelRouteConfig {
 #[serde(deny_unknown_fields)]
 pub struct ModelRouteNode {
     pub model: String,
+    /// 保留理由：人工优先级基线，scored_failover 的动态分数只在同优先级内重排。
     #[serde(default)]
     pub priority: i32,
-    /// 每 1M 输入 token 成本（美元/人民币），设了才参与成本评分；成本权重>0 时建议填。
-    #[serde(default)]
-    pub cost_per_1m_input: Option<f64>,
-    /// 每 1M 输出 token 成本。
-    #[serde(default)]
-    pub cost_per_1m_output: Option<f64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -106,8 +101,6 @@ pub struct ModelRouteScoring {
     pub ttft_weight: f64,
     /// 输出速度权重（默认 0 = 不启用；>0 时按 token/s 归一化奖励）。
     pub output_speed_weight: f64,
-    /// 成本权重（默认 0 = 不启用；>0 时按每次成本归一化惩罚）。
-    pub cost_weight: f64,
     /// reasoning 退化惩罚（默认 20）。
     pub degeneration_penalty: f64,
     /// Bounded 跨优先级时，次一档模型必须超过当前档最佳多少分才顶上去（默认 5）。
@@ -122,7 +115,6 @@ impl Default for ModelRouteScoring {
             hysteresis: 0.1,
             ttft_weight: 1.0,
             output_speed_weight: 0.0,
-            cost_weight: 0.0,
             degeneration_penalty: 20.0,
             promotion_hysteresis: 5.0,
         }
@@ -149,8 +141,6 @@ pub fn validate_model_routes(
             || !(0.0..=10.0).contains(&route.scoring.ttft_weight)
             || !route.scoring.output_speed_weight.is_finite()
             || !(0.0..=10.0).contains(&route.scoring.output_speed_weight)
-            || !route.scoring.cost_weight.is_finite()
-            || !(0.0..=10.0).contains(&route.scoring.cost_weight)
             || !route.scoring.degeneration_penalty.is_finite()
             || !(0.0..=100.0).contains(&route.scoring.degeneration_penalty)
             || !route.scoring.promotion_hysteresis.is_finite()

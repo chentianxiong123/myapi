@@ -110,7 +110,6 @@ export interface StatsSummary {
   total_cache_read_tokens: number      // 缓存读取
   real_total_tokens: number            // input + output + cache_creation + cache_read
   cache_hit_rate: number               // cache_read / (input + cache_creation + cache_read)
-  // 成本
   // 延迟
   avg_ttft_ms: number                  // 首字时间
   avg_latency_ms: number               // 总延迟
@@ -155,7 +154,6 @@ export interface RequestLog {
   cache_creation_tokens: number        // 缓存写入
   cache_hit_rate: number               // 缓存命中率
   real_total_tokens: number            // 真实总 tokens
-  // 成本
   // 延迟/速度
   ttft_ms: number                      // 首字时间（毫秒）
   latency_ms: number                   // 总延迟（毫秒）
