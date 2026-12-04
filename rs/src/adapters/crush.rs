@@ -168,11 +168,14 @@ mod tests {
         CrushAdapter::new(&AdapterInstance::default())
     }
     fn ir(base_url: &str, ids: &[&str]) -> ProviderIR {
+        let mut meta = std::collections::HashMap::new();
+        meta.insert("model_routes".into(), serde_json::to_value(ids).unwrap());
         ProviderIR {
             provider_id: MYAPI_ID.into(),
             base_url: base_url.into(),
             api_key: "sk-crush".into(),
             models: ids.iter().map(|id| ModelIR { id: id.to_string(), ..Default::default() }).collect(),
+            meta,
             ..Default::default()
         }
     }

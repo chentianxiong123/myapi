@@ -125,11 +125,14 @@ mod tests {
         ClaudeAdapter::new(&AdapterInstance::default())
     }
     fn ir(base_url: &str, model: &str) -> ProviderIR {
+        let mut meta = std::collections::HashMap::new();
+        meta.insert("model_routes".into(), serde_json::json!([model]));
         ProviderIR {
             provider_id: "myapi".into(),
             base_url: base_url.into(),
             api_key: "sk-ant".into(),
             models: vec![ModelIR { id: model.into(), ..Default::default() }],
+            meta,
             ..Default::default()
         }
     }

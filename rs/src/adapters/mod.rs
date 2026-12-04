@@ -34,14 +34,13 @@ impl Rendered {
     }
 }
 
-/// 非 codex 适配器要注入的链名：只取 chat 链（response 协议只接 codex，绝不混用）。
-/// 声明了 model_routes → 只用 chat 链名；否则回退到上游模型 id（保持兼容）。
+/// 适配器要注入的链名：只取 chat 链（response 协议只接 codex，绝不混用）。
+/// 没配链 → 返回空（什么都不下发）；不再回退上游模型 id——网关立意是“下游只认链”。
 pub fn model_names_for_inject(ir: &ProviderIR) -> Vec<String> {
     if let Some(Value::Array(routes)) = ir.meta.get("model_routes") {
-        let names: Vec<String> = routes.iter().filter_map(|v| v.as_str().map(String::from)).collect();
-        if !names.is_empty() { return names; }
+        return routes.iter().filter_map(|v| v.as_str().map(String::from)).collect();
     }
-    ir.models.iter().map(|m| m.id.clone()).collect()
+    Vec::new()
 }
 
 /// codex 专用：只取 response 链名（protocol=response）；无 response 链时返回空（不回退 chat）。
@@ -104,12 +103,12 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn injected_names_prefer_chain_names_over_upstream_models() {
-        // 现代化下发链名：声明 model_routes → 只注入链名；否则回退上游模型 id。
+    fn injected_names_are_chains_only_no_upstream_fallback() {
+        // 没链 → 什么都不下发；有链 → 只下发链名，绝不发上游模型 id。
         use crate::core::ir::ModelIR;
         let mut ir = ProviderIR::default();
         ir.models = vec![ModelIR { id: "agnes-3.0-flash".into(), ..Default::default() }];
-        assert_eq!(model_names_for_inject(&ir), vec!["agnes-3.0-flash"]);
+        assert!(model_names_for_inject(&ir).is_empty(), "没链时必须空，不回退上游模型");
         ir.meta.insert("model_routes".into(), json!(["flash"]));
         assert_eq!(model_names_for_inject(&ir), vec!["flash"], "有链名时只下发链名，不暴露上游模型");
     }
