@@ -44,6 +44,15 @@ pub fn model_names_for_inject(ir: &ProviderIR) -> Vec<String> {
     ir.models.iter().map(|m| m.id.clone()).collect()
 }
 
+/// 适配器要注入的 response 协议链名（protocol=response）：与 chat 链分开，不混用。
+pub fn response_names_for_inject(ir: &ProviderIR) -> Vec<String> {
+    if let Some(Value::Array(routes)) = ir.meta.get("model_routes_response") {
+        let names: Vec<String> = routes.iter().filter_map(|v| v.as_str().map(String::from)).collect();
+        if !names.is_empty() { return names; }
+    }
+    Vec::new()
+}
+
 /// 对应 config.AdapterInstance：{name, host, path, platform}
 #[derive(Debug, Clone, Default)]
 pub struct AdapterInstance {
@@ -103,6 +112,18 @@ mod tests {
         assert_eq!(model_names_for_inject(&ir), vec!["agnes-3.0-flash"]);
         ir.meta.insert("model_routes".into(), json!(["flash"]));
         assert_eq!(model_names_for_inject(&ir), vec!["flash"], "有链名时只下发链名，不暴露上游模型");
+    }
+
+    #[test]
+    fn response_names_are_separate_from_chat_chains() {
+        // response 协议链单独分组，不与 chat 链混用（防格式打架）
+        use crate::core::ir::ProviderIR;
+        let mut ir = ProviderIR::default();
+        ir.meta.insert("model_routes".into(), json!(["flash", "pro"]));
+        ir.meta.insert("model_routes_response".into(), json!(["gpt"]));
+        assert_eq!(model_names_for_inject(&ir), vec!["flash", "pro"]);
+        assert_eq!(response_names_for_inject(&ir), vec!["gpt"]);
+        assert!(!response_names_for_inject(&ir).iter().any(|n| n == "flash"));
     }
 
     #[test]

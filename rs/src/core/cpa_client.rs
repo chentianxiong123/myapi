@@ -75,10 +75,11 @@ impl CPAClient {
         Ok(models)
     }
 
-    /// 拉取网关的命名链名（面板 API /api/model-routes）。
-    /// 现代化同步：不再手写链名，网关加链后下游 apply 自动跟上。
-    /// 返回链名键（如 ["flash"]）；失败时返回空列表（回退到手写配置/上游模型，不阻断同步）。
-    pub async fn list_model_routes(&self) -> Vec<String> {
+    /// 拉取网关的命名链名 + 协议归属（面板 API /api/model-routes）。
+    /// 现代化同步：不再手写链名，网关加链后下游 apply 自动跟上；
+    /// 返回 [(链名, protocol)]，protocol 为 chat/response（默认 chat），供适配器分流到两个 provider。
+    /// 失败时返回空列表（回退到手写配置/上游模型，不阻断同步）。
+    pub async fn list_model_routes(&self) -> Vec<(String, String)> {
         let root = self.base_url.strip_suffix("/v1").unwrap_or(&self.base_url);
         let url = format!("{}/api/model-routes", root.trim_end_matches('/'));
         let Ok(resp) = self.client.get(&url).header("Accept", "application/json").send().await else {
@@ -87,9 +88,13 @@ impl CPAClient {
         if !resp.status().is_success() { return Vec::new(); }
         let Ok(body) = resp.text().await else { return Vec::new(); };
         let Ok(payload) = serde_json::from_str::<Value>(&body) else { return Vec::new(); };
-        payload.get("model_routes").and_then(|v| v.as_object())
-            .map(|m| m.keys().cloned().collect())
-            .unwrap_or_default()
+        let Some(routes) = payload.get("model_routes").and_then(|v| v.as_object()) else { return Vec::new(); };
+        let mut out = Vec::new();
+        for (name, cfg) in routes {
+            let protocol = cfg.get("protocol").and_then(|v| v.as_str()).unwrap_or("chat").to_string();
+            out.push((name.clone(), protocol));
+        }
+        out
     }
 
     /// 健康检查

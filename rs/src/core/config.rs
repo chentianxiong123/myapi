@@ -68,6 +68,9 @@ pub struct CPASettings {
     /// 不再注入 auto/pro/flash 档位或上游真实模型名；为空则回退注入上游模型 id。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model_routes: Vec<String>,
+    /// response 协议链的链名（protocol=response 的链）；同步时单独成 provider，与 chat 不混用。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_routes_response: Vec<String>,
 }
 fn def_base_url() -> String { "http://YOUR_MYAPI_IP:18345/v1".into() }
 fn def_api_key() -> String { "YOUR_MYAPI_API_KEY".into() }
@@ -241,6 +244,9 @@ pub fn build_provider_ir(cfg: &SyncConfig, cpa_models: Vec<ModelIR>) -> Provider
     // 声明了命名链 → 适配器只注入链名（不再注入 auto/pro/flash 档位或上游模型）。
     if !cfg.myapi.model_routes.is_empty() {
         meta.insert("model_routes".into(), serde_json::to_value(&cfg.myapi.model_routes).unwrap_or_default());
+    }
+    if !cfg.myapi.model_routes_response.is_empty() {
+        meta.insert("model_routes_response".into(), serde_json::to_value(&cfg.myapi.model_routes_response).unwrap_or_default());
     }
     ProviderIR {
         provider_id: cfg.myapi.provider_id.clone(),

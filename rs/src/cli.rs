@@ -39,15 +39,24 @@ async fn pull_target(cfg: &SyncConfig) -> Result<(ProviderIR, usize), String> {
     let models = client.list_models().await.map_err(|e| e.to_string())?;
     let total = models.len();
     let kept = filter_models(models, &cfg.myapi.include_models, &cfg.myapi.exclude_models);
-    // 现代化：从网关自动拉命名链名，覆盖手写配置（网关加链 → 下游 apply 自动跟上）。
-    // 拉取失败返回空列表 → 回退手写 model_routes / 上游模型 id，不阻断同步。
+    // 现代化：从网关自动拉命名链名，按协议分流（chat / response），覆盖手写配置。
+    // 网关加链 → 下游 apply 自动跟上；拉取失败回退手写 model_routes / 上游模型，不阻断同步。
     let mut effective = cfg.clone();
     let auto_routes = client.list_model_routes().await;
     if !auto_routes.is_empty() {
-        effective.myapi.model_routes = auto_routes;
+        let (chat, response) = split_routes_by_protocol(&auto_routes);
+        effective.myapi.model_routes = chat;
+        effective.myapi.model_routes_response = response;
     }
     let ir = build_provider_ir(&effective, kept);
     Ok((ir, total))
+}
+
+/// 把网关拉到的 [(链名, protocol)] 分成 chat / response 两组（纯函数，便于测试）。
+pub(crate) fn split_routes_by_protocol(routes: &[(String, String)]) -> (Vec<String>, Vec<String>) {
+    let chat = routes.iter().filter(|(_, p)| p == "chat").map(|(n, _)| n.clone()).collect();
+    let response = routes.iter().filter(|(_, p)| p == "response").map(|(n, _)| n.clone()).collect();
+    (chat, response)
 }
 
 /// 对应 myapi check
@@ -263,4 +272,32 @@ pub async fn doctor(cfg_path: &str) -> Value {
     }
     let bad = checks.iter().filter(|c| c.get("ok").and_then(|v| v.as_bool()) == Some(false)).count();
     json!({"ok": true, "checks": checks, "summary": format!("共 {} 项检查，{} 项需注意", checks.len(), bad)})
+}
+
+#[cfg(test)]
+mod protocol_split_tests {
+    use super::*;
+
+    #[test]
+    fn split_routes_by_protocol_groups_chat_and_response() {
+        let routes = vec![
+            ("flash".to_string(), "chat".to_string()),
+            ("pro".to_string(), "chat".to_string()),
+            ("gpt".to_string(), "response".to_string()),
+        ];
+        let (chat, response) = split_routes_by_protocol(&routes);
+        assert_eq!(chat, vec!["flash", "pro"]);
+        assert_eq!(response, vec!["gpt"]);
+        // 不混用：response 链不会进 chat 组
+        assert!(!chat.contains(&"gpt".to_string()));
+    }
+
+    #[test]
+    fn split_routes_defaults_unknown_protocol_to_chat() {
+        // 网关旧配置无 protocol 字段时 list_model_routes 返回 "chat"，这里确保不会误分到 response
+        let routes = vec![("legacy".to_string(), "chat".to_string())];
+        let (chat, response) = split_routes_by_protocol(&routes);
+        assert_eq!(chat, vec!["legacy"]);
+        assert!(response.is_empty());
+    }
 }

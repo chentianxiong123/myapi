@@ -19,6 +19,7 @@ interface ModelRouteProfile {
   max_attempts: number
   sticky_requests: number
   candidates: Array<{ model: string; priority: number }>
+  protocol?: 'chat' | 'response'
   requirements: { capabilities: string[]; min_context_window: number }
   scoring: { min_samples: number; window: number; reorder_interval_seconds: number; hysteresis: number; ttft_weight?: number; output_speed_weight?: number; degeneration_penalty?: number; promotion_hysteresis?: number }
   probe?: { enabled?: boolean; interval_seconds?: number; max_tokens?: number; timeout_seconds?: number }
@@ -194,6 +195,11 @@ export default function Routing() {
                 <button onClick={() => setModelRoutes(current => { const next = { ...current }; delete next[name]; return next })} className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50 dark:border-red-900">删除链路</button>
               </div>
               <div className="grid gap-3 md:grid-cols-3">
+                <label className="text-xs text-gray-500">协议出口
+                  <select value={profile.protocol ?? 'chat'} onChange={e => updateProfile(name, { protocol: e.target.value as 'chat' | 'response' })} className="mt-1 w-full rounded border border-gray-300 px-2 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100">
+                    <option value="chat">chat（/v1/chat/completions）</option><option value="response">response（/v1/responses）</option>
+                  </select>
+                </label>
                 <label className="text-xs text-gray-500">客户端别名（逗号分隔）
                   <input value={profile.public_models.join(', ')} onChange={e => updateProfile(name, { public_models: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} className="mt-1 w-full rounded border border-gray-300 px-2 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100" placeholder={name} />
                 </label>

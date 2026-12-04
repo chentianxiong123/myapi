@@ -25,6 +25,11 @@ pub enum PriorityMode {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModelRouteConfig {
+    /// 协议归属：chat（默认，走 /v1/chat/completions）或 response（走 /v1/responses）。
+    /// 保留理由：同步工具按此字段把链名分流到 myapi-chat / myapi-response 两个 provider，
+    /// 防止 response 与 chat 模型混用一条链造成格式打架。网关自身转发仍统一走 forward_chat。
+    #[serde(default = "def_route_protocol")]
+    pub protocol: String,
     pub public_models: Vec<String>,
     pub strategy: ModelRouteStrategy,
     /// scored_failover 时是否允许跨优先级重排（默认 Strict 不越级）。
@@ -45,6 +50,7 @@ pub struct ModelRouteConfig {
 impl Default for ModelRouteConfig {
     fn default() -> Self {
         Self {
+            protocol: def_route_protocol(),
             public_models: vec![],
             strategy: ModelRouteStrategy::Fallback,
             priority_mode: PriorityMode::Strict,
@@ -121,6 +127,8 @@ impl Default for ModelRouteScoring {
     }
 }
 
+fn def_route_protocol() -> String { "chat".into() }
+
 pub fn validate_model_routes(
     routes: &std::collections::BTreeMap<String, ModelRouteConfig>,
 ) -> Result<(), String> {
@@ -128,6 +136,9 @@ pub fn validate_model_routes(
     for (name, route) in routes {
         if name.trim().is_empty() || route.candidates.is_empty() {
             return Err("链路名称和模型节点不能为空".into());
+        }
+        if !matches!(route.protocol.as_str(), "chat" | "response") {
+            return Err(format!("链路 {} 的 protocol 必须是 chat 或 response", name));
         }
         if route.max_attempts > 100
             || route.scoring.window == 0
