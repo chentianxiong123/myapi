@@ -7,6 +7,7 @@ pub enum ModelRouteStrategy {
     #[default]
     Fallback,
     #[serde(alias = "round-robin")]
+    /// ⚠️ 已冻结（FROZEN）：兼容旧配置用，不建议新配置；打断缓存命中，禁止新增特性。
     RoundRobin,
     #[serde(alias = "scored")]
     ScoredFailover,

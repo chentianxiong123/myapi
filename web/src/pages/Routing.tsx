@@ -199,7 +199,7 @@ export default function Routing() {
                 </label>
                 <label className="text-xs text-gray-500">执行策略
                   <select value={profile.strategy} onChange={e => updateProfile(name, { strategy: e.target.value as ModelRouteProfile['strategy'] })} className="mt-1 w-full rounded border border-gray-300 px-2 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100">
-                    <option value="fallback">固定顺序（fallback）</option><option value="round_robin">轮流使用（round-robin）</option><option value="scored_failover">健康优先（同优先级评分）</option>
+                    <option value="fallback">固定顺序（fallback）</option><option value="round_robin">轮流使用（不建议·打断缓存命中）</option><option value="scored_failover">健康优先（同优先级评分，推荐）</option>
                   </select>
                 </label>
                 {profile.strategy === 'scored_failover' && <label className="text-xs text-gray-500">优先级模式
@@ -212,7 +212,7 @@ export default function Routing() {
                 </label>
               </div>
               <div className="my-3 flex flex-wrap items-center gap-3 text-xs text-gray-500">
-                <label>每模型连续使用次数 <input type="number" min="1" value={profile.sticky_requests} onChange={e => updateProfile(name, { sticky_requests: Math.max(1, Number(e.target.value) || 1) })} className="ml-1 w-16 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>
+                {profile.strategy === 'round_robin' && <label className="text-amber-600 dark:text-amber-400">每模型连续使用次数 <input type="number" min="1" value={profile.sticky_requests} onChange={e => updateProfile(name, { sticky_requests: Math.max(1, Number(e.target.value) || 1) })} className="ml-1 w-16 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /> <span className="ml-1">⚠️ 轮换会打断上游缓存命中，不建议开启</span></label>}
                 <label>最低上下文 token <input type="number" min="0" value={profile.requirements?.min_context_window || 0} onChange={e => updateProfile(name, { requirements: { ...profile.requirements, min_context_window: Number(e.target.value) || 0 } })} className="ml-1 w-24 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>
                 <label>硬能力 <input value={(profile.requirements?.capabilities || []).join(', ')} onChange={e => updateProfile(name, { requirements: { ...profile.requirements, capabilities: e.target.value.split(',').map(x => x.trim()).filter(Boolean) } })} placeholder="vision, thinking" className="ml-1 w-40 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>
               </div>

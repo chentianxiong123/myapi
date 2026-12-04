@@ -380,6 +380,10 @@ pub async fn model_route_targets(
     match route.strategy {
         ModelRouteStrategy::Fallback => {}
         ModelRouteStrategy::RoundRobin => {
+            // ⚠️ FROZEN / DEPRECATED（2026-12-04）：轮换会主动把请求挪到另一模型/通道，
+            // 打断上游 prompt cache 命中（与黏性路由/渠道亲和直接冲突），且与 scored_failover
+            // 同为“决定链内谁先”的重复机制。代码保留兼容旧配置，但不再维护、不再扩展。
+            // 新配置请用 fallback 或 scored_failover；此分支禁止新增特性。
             let fingerprint = targets
                 .iter()
                 .map(|t| format!("{}:{}", t.model, t.priority))
