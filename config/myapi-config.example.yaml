@@ -20,8 +20,8 @@ myapi:
 
   # 要下发的命名链名 = 模型名。留空时自动从网关 /api/model-routes 拉取；
   # 网关加链后下游 apply 自动跟上，无需手改这里。链按 protocol 分流：
-  #   chat（默认）→ myapi provider（openai-completions）
-  #   response     → myapi-response provider（openai-responses），不混用。
+  #   chat（默认）→ 所有客户端（dsh/pi/opencode/dsh 等）
+  #   response     → 仅 codex（gpt 这类模型不在其他客户端用）
 
   # 模型：留空 = 动态扫 CPA 的 /v1/models，扫出什么就配什么（用户期望）
   # 若只想配部分模型，才在这里列白名单（支持带前缀 sensenova/deepseek-v4-flash）

@@ -133,26 +133,6 @@ impl DshAdapter {
         }
         let prov = cfg.get_mut(&YV::String("providers".into())).unwrap().as_mapping_mut().unwrap();
         prov.insert(YV::String(DEFAULT_PROVIDER_ID.into()), myapi);
-        // response 出口：协议 openai-responses，只放 protocol=response 的链
-        let resp_names = crate::adapters::response_names_for_inject(ir);
-        if !resp_names.is_empty() {
-                let mut rp = Mapping::new();
-                rp.insert(YV::String("baseURL".into()), YV::String(ir.base_url.clone()));
-                rp.insert(YV::String("api".into()), YV::String("openai-responses".into()));
-                rp.insert(YV::String("displayName".into()), YV::String("myapi-response".into()));
-                rp.insert(YV::String("apiKeyEnv".into()), YV::String("DSH_MYAPI_RESPONSE_API_KEY".into()));
-                let mut rmodels: Vec<YV> = Vec::new();
-                for t in resp_names {
-                    let mut mm = Mapping::new();
-                    mm.insert(YV::String("id".into()), YV::String(t));
-                    mm.insert(YV::String("contextWindow".into()), YV::from(ctx));
-                    mm.insert(YV::String("maxTokens".into()), YV::from(maxt));
-                    mm.insert(YV::String("input".into()), YV::Sequence(vec![YV::String("text".into())]));
-                    rmodels.push(YV::Mapping(mm));
-                }
-                rp.insert(YV::String("models".into()), YV::Sequence(rmodels));
-                prov.insert(YV::String("myapi-response".into()), YV::Mapping(rp));
-        }
         *entry = YV::Mapping(entry_m);
         YV::Sequence(entries)
     }

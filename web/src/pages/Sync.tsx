@@ -299,7 +299,7 @@ export default function Sync() {
         {gatewayChains.chat.length ? gatewayChains.chat.map(name => (
           <span key={name} className="rounded bg-teal-50 px-2 py-0.5 font-mono text-xs text-teal-700 dark:bg-teal-900/30 dark:text-teal-300">{name}</span>
         )) : <span className="text-xs text-gray-400">无</span>}
-        <span className="ml-2 text-xs text-gray-400">response → myapi-response：</span>
+        <span className="ml-2 text-xs text-gray-400">response（仅 codex）：</span>
         {gatewayChains.response.length ? gatewayChains.response.map(name => (
           <span key={name} className="rounded bg-blue-50 px-2 py-0.5 font-mono text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">{name}</span>
         )) : <span className="text-xs text-gray-400">无</span>}

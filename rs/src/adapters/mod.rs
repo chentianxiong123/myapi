@@ -34,8 +34,8 @@ impl Rendered {
     }
 }
 
-/// 适配器要注入给客户端的模型名列表：声明了 model_routes → 只用链名（不再暴露上游模型或档位）；
-/// 否则回退到上游模型 id（保持同步工具可用）。
+/// 非 codex 适配器要注入的链名：只取 chat 链（response 协议只接 codex，绝不混用）。
+/// 声明了 model_routes → 只用 chat 链名；否则回退到上游模型 id（保持兼容）。
 pub fn model_names_for_inject(ir: &ProviderIR) -> Vec<String> {
     if let Some(Value::Array(routes)) = ir.meta.get("model_routes") {
         let names: Vec<String> = routes.iter().filter_map(|v| v.as_str().map(String::from)).collect();
@@ -44,7 +44,7 @@ pub fn model_names_for_inject(ir: &ProviderIR) -> Vec<String> {
     ir.models.iter().map(|m| m.id.clone()).collect()
 }
 
-/// 适配器要注入的 response 协议链名（protocol=response）：与 chat 链分开，不混用。
+/// codex 专用：只取 response 链名（protocol=response）；无 response 链时返回空（不回退 chat）。
 pub fn response_names_for_inject(ir: &ProviderIR) -> Vec<String> {
     if let Some(Value::Array(routes)) = ir.meta.get("model_routes_response") {
         let names: Vec<String> = routes.iter().filter_map(|v| v.as_str().map(String::from)).collect();

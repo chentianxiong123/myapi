@@ -74,10 +74,11 @@ impl Adapter for CodexAdapter {
         let ctx_win = ir.meta.get("context_window").and_then(|v| v.as_u64()).unwrap_or(512000);
         let auto_compact = ir.meta.get("auto_compact_token_limit").and_then(|v| v.as_u64()).unwrap_or(200000);
         let mut providers: Vec<Value> = Vec::new();
-        // Codex 单模型入口：model 下发注入模型名（命名链名；无链时回退上游模型 id）→ 网关命名链路由
-        // Codex 只配一个默认 model：取注入清单（链名/上游模型）的第一个；catalog 列出全部注入名。
-        let inject_names = crate::adapters::model_names_for_inject(ir);
-        let default_model = inject_names.first().cloned().unwrap_or_else(|| String::new());
+        // 新设计：response 协议只接 codex，其他端点全接 chat。
+        // Codex 单模型入口：只取 protocol=response 的链；若网关没配 response 链则该客户端无模型（明确不混用）。
+        let inject_names = crate::adapters::response_names_for_inject(ir);
+        if inject_names.is_empty() { return Rendered::Text(String::new()); }
+        let default_model = inject_names.first().cloned().unwrap_or_default();
         let catalog_models: Vec<Value> = inject_names.iter().map(|m| json!({"model": m, "displayName": m})).collect();
         let config = format!(
             "model_provider = \"custom\"\nmodel = \"{}\"\nreview_model = \"{}\"\nmodel_context_window = {}\nmodel_auto_compact_token_limit = {}\n\n[model_providers]\n[model_providers.custom]\nname = \"custom\"\nwire_api = \"responses\"\nrequires_openai_auth = true\nbase_url = \"{}\"\n",
@@ -126,16 +127,23 @@ mod tests {
     use super::*;
     use crate::core::ir::ModelIR;
     use crate::adapters::{Adapter, AdapterInstance, Rendered};
+    use std::collections::HashMap;
 
     fn adapter() -> CodexAdapter {
         CodexAdapter::new(&AdapterInstance::default())
     }
     fn ir_with_models(ids: &[&str]) -> ProviderIR {
+        let mut meta = HashMap::new();
+        // codex 只接 response 链：测试 fixture 带上链名 meta（否则渲染空）
+        if !ids.is_empty() {
+            meta.insert("model_routes_response".into(), serde_json::to_value(ids).unwrap());
+        }
         ProviderIR {
             provider_id: "myapi".into(),
             base_url: "http://x/v1".into(),
             api_key: "sk-test".into(),
             models: ids.iter().map(|id| ModelIR { id: id.to_string(), ..Default::default() }).collect(),
+            meta,
             ..Default::default()
         }
     }
@@ -166,6 +174,23 @@ mod tests {
                 assert_eq!(key, Some("sk-test"));
             }
             _ => panic!("有模型应返 Json"),
+        }
+    }
+
+    #[test]
+    fn codex_ignores_chat_chains_and_only_takes_response() {
+        // 新设计：response 只接 codex，chat 链绝不进 codex（防混用打架）
+        let mut ir = ir_with_models(&["gpt-x"]);
+        ir.meta.insert("model_routes".into(), json!(["flash", "pro"]));
+        let out = adapter().render(&ir);
+        match out {
+            Rendered::Json(v) => {
+                let cfg = v.as_array().unwrap()[0]
+                    .pointer("/settings_config/config").and_then(|x| x.as_str()).unwrap();
+                assert!(cfg.contains("model = \"gpt-x\""), "codex 只用 response 链 gpt-x");
+                assert!(!cfg.contains("flash"), "chat 链 flash 不得进 codex");
+            }
+            _ => panic!(),
         }
     }
 
