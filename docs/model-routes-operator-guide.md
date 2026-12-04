@@ -12,7 +12,7 @@
 model_routes:
   coding:
     public_models: [coding]
-    strategy: fallback              # fallback | round_robin | scored_failover
+    strategy: fallback              # fallback | scored_failover（round_robin 已下线）
     priority_mode: strict           # scored_failover 时：strict（不越级）| bounded（次一档显著占优可顶替）
     max_attempts: 0                 # 0=整条可用模型链；否则最多进入多少个模型节点
     candidates:                      # fallback 的数组顺序即人工链顺序
