@@ -31,6 +31,7 @@ pub fn list_models(config: &GatewayConfig) -> Vec<serde_json::Value> {
 mod cache;
 mod circuit;
 mod config;
+mod debug_log;
 mod forward;
 mod headers;
 mod model_probe;

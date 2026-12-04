@@ -39,6 +39,21 @@ pub(crate) fn parse_usage_json(v: &serde_json::Value) -> (Option<i64>, Option<i6
     (input, output, cache_read, cache_creation)
 }
 
+/// 输出上限 clamp：把请求里的 max_tokens/max_completion_tokens 压到上游能力上限。
+/// 网关职责——下游可以无脑发大值（如 dsh 默认 128000），网关静默压到模型上限，不让上游 400。
+pub(crate) fn clamp_output_tokens(payload: &mut serde_json::Value, limit: Option<i64>) {
+    let Some(limit) = limit.filter(|l| *l > 0) else { return; };
+    if let Some(obj) = payload.as_object_mut() {
+        for k in ["max_tokens", "max_completion_tokens"] {
+            if let Some(v) = obj.get(k).and_then(|x| x.as_i64()) {
+                if v > limit {
+                    obj.insert(k.to_string(), serde_json::Value::Number(limit.into()));
+                }
+            }
+        }
+    }
+}
+
 /// 合并两个 usage 元组：逐字段取非 None（后者优先）。用于流式跨 chunk 累积——
 /// Anthropic 把 usage 拆两处（message_start 带 input，message_delta 带 output），
 /// 必须合并而非"取最后一个"，否则丢 input。
@@ -84,4 +99,32 @@ pub(crate) fn sse_scan_usage(buf: &[u8]) -> Option<(Option<i64>, Option<i64>, Op
         }
     }
     usage
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clamp_both_max_token_fields() {
+        let mut p = serde_json::json!({
+            "model": "flash",
+            "max_tokens": 77777,
+            "max_completion_tokens": 128000,
+        });
+        clamp_output_tokens(&mut p, Some(65536));
+        assert_eq!(p["max_tokens"], 65536);
+        assert_eq!(p["max_completion_tokens"], 65536);
+        assert_eq!(p["model"], "flash");
+    }
+
+    #[test]
+    fn clamp_leaves_smaller_values_and_none_limit() {
+        let mut p = serde_json::json!({"max_tokens": 32, "max_completion_tokens": 100});
+        clamp_output_tokens(&mut p, Some(65536));
+        assert_eq!(p["max_tokens"], 32);
+        assert_eq!(p["max_completion_tokens"], 100);
+        clamp_output_tokens(&mut p, None);
+        assert_eq!(p["max_completion_tokens"], 100);
+    }
 }

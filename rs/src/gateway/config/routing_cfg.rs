@@ -42,6 +42,10 @@ pub struct GatewayConfig {
     /// 输出循环看门狗（流式重复检测）。默认关。
     #[serde(default)]
     pub repetition: RepetitionConfig,
+    /// 模型输出 token 上限映射（上游真实模型名 → 上限）。
+    /// 转发前把请求的 max_tokens/max_completion_tokens 压到此值，下游可以无脑发大值。
+    #[serde(default)]
+    pub output_token_limits: std::collections::BTreeMap<String, i64>,
 }
 
 impl GatewayConfig {

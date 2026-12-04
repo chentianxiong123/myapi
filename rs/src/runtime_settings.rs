@@ -132,6 +132,10 @@ pub const DEFAULT_UPDATE_CHECK_URL: &str = "";
 pub const KEY_LOG_REQUESTS: &str = "log_requests";
 pub const DEFAULT_LOG_REQUESTS: &str = "true";
 
+/// 调试：记录完整请求体（默认关，排查完记得关掉）
+pub const KEY_DEBUG_REQUEST_BODY: &str = "debug_request_body";
+pub const DEFAULT_DEBUG_REQUEST_BODY: &str = "false";
+
 /// 进程状态卡显示系统资源（CPU/内存）
 pub const KEY_SHOW_SYS_RESOURCES: &str = "show_sys_resources";
 pub const DEFAULT_SHOW_SYS_RESOURCES: &str = "true";
@@ -154,6 +158,7 @@ pub fn metadata() -> Vec<(&'static str, &'static str, &'static str, &'static str
         (KEY_UPDATE_CHECK_URL, "更新检测地址", DEFAULT_UPDATE_CHECK_URL, "GitHub Releases API 或返回 {version,url} 的 JSON；空=不检测", "text"),
         (KEY_SHOW_SYS_RESOURCES, "显示系统资源(CPU/内存)", DEFAULT_SHOW_SYS_RESOURCES, "进程状态卡显示 CPU 占用/内存；关掉只看基本信息", "bool"),
         (KEY_PANEL_LISTEN, "面板监听地址", DEFAULT_PANEL_LISTEN, "127.0.0.1 仅本机 / 0.0.0.0 全网段 / 指定 IP（重启生效）", "text"),
+        (KEY_DEBUG_REQUEST_BODY, "调试：记录完整请求体", DEFAULT_DEBUG_REQUEST_BODY, "开后把每个请求的 headers(脱敏)+body 写到 config/requests-debug.log；排查完关掉", "bool"),
     ]
 }
 

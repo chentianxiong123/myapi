@@ -15,6 +15,7 @@ pub async fn forward_generic(
     app_type: Option<&str>,
     downstream_headers: Option<&axum::http::HeaderMap>,
 ) -> axum::response::Response {
+    super::debug_log::log_request(root, downstream_headers, &payload);
     let config = load_config(root);
     // 下游鉴权：校验 Bearer key（api_keys 配了才校验，空=内网不鉴权）。
     // 成功时返回设备名（多设备身份区分：Named→name，日志/统计按设备聚合）。
@@ -364,6 +365,12 @@ pub(crate) async fn forward_one(
             }
         }
     }
+    // 输出上限 clamp（网关职责）：下游发多大都接受，按上游模型能力压下来。
+    // dsh 默认 max_completion_tokens=128000，agnes/sensenova 上限 65536，不压就 400。
+    super::usage::clamp_output_tokens(
+        &mut upstream_payload,
+        config.output_token_limits.get(&selected.upstream_model).copied(),
+    );
     let is_stream = payload
         .get("stream")
         .and_then(|v| v.as_bool())
