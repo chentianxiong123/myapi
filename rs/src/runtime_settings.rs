@@ -134,6 +134,9 @@ pub const DEFAULT_UPDATE_CHECK_URL: &str = "";
 pub const KEY_REQUEST_LOG_MODE: &str = "request_log_mode";
 pub const DEFAULT_LOG_REQUESTS: &str = "true";
 pub const DEFAULT_REQUEST_LOG_MODE: &str = "all";
+/// 系统日志等级阈值：error < warn < info；低于阈值的系统事件不记 DB、不打 stderr。
+pub const KEY_SYSTEM_LOG_LEVEL: &str = "system_log_level";
+pub const DEFAULT_SYSTEM_LOG_LEVEL: &str = "info";
 
 /// 调试：记录完整请求体（默认关，排查完记得关掉）
 pub const KEY_DEBUG_REQUEST_BODY: &str = "debug_request_body";
@@ -160,6 +163,7 @@ pub fn metadata() -> Vec<(&'static str, &'static str, &'static str, &'static str
         (KEY_LOG_MAX_ROWS, "单次处理上限", DEFAULT_LOG_MAX_ROWS, "单次 rollup 最大行数，0=不限", "number"),
         (KEY_HEADER_PASSTHROUGH, "透传 Headers 默认规则", DEFAULT_HEADER_PASSTHROUGH, "供应商未配时用；*=全部非敏感，re:xxx=正则，空=不透传", "text"),
         (KEY_REQUEST_LOG_MODE, "请求日志(三态)", DEFAULT_REQUEST_LOG_MODE, "all=全记 / errors_only=只记错误 / off=不记；调试抓包是独立开关", "text"),
+        (KEY_SYSTEM_LOG_LEVEL, "系统日志等级", DEFAULT_SYSTEM_LOG_LEVEL, "error / warn / info（默认 info）；低于阈值的系统事件不记不打", "text"),
         (KEY_PANEL_PASSWORD, "面板登录密码", DEFAULT_PANEL_PASSWORD, "设置后访问面板需登录；留空=不启用", "password"),
         (KEY_UPDATE_CHECK_ENABLED, "检查更新", DEFAULT_UPDATE_CHECK_ENABLED, "关掉不检测新版本（手动检查也不查）", "bool"),
         (KEY_UPDATE_CHECK_URL, "更新检测地址", DEFAULT_UPDATE_CHECK_URL, "GitHub Releases API 或返回 {version,url} 的 JSON；空=不检测", "text"),

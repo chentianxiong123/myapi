@@ -645,6 +645,15 @@ pub(crate) async fn api_logs(State(s): State<S>, Query(q): Query<std::collection
     }
 }
 
+/// 系统日志（网关自身事件，与请求日志分开）。
+pub(crate) async fn api_system_logs(State(s): State<S>, Query(q): Query<std::collections::HashMap<String, String>>) -> axum::Json<Value> {
+    let limit = q.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(100);
+    match gateway_logs::query_system_logs(&s.root, limit) {
+        Ok(v) => axum::Json(serde_json::json!({"logs": v})),
+        Err(e) => axum::Json(serde_json::json!({"error": {"message": e, "type": "api_error"}})),
+    }
+}
+
 /// ---- 仪表盘聚合端点（前端 Dashboard 页真实数据源）----
 pub(crate) async fn stats_summary(State(s): State<S>) -> axum::Json<Value> {
     match gateway_logs::query_summary(&s.root) {

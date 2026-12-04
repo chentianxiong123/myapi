@@ -535,7 +535,9 @@ async fn forward_one_inner(
             if let Some(action) = super::rectifier::detect(code, &body_bytes) {
                 let mut rectified = payload.clone();
                 if super::rectifier::apply(&mut rectified, &action) {
-                    eprintln!("[rectify] status={} action={} depth={} 同通道重试", code, action.label(), rectify_depth + 1);
+                    crate::gateway_logs::sys_log("info", "rectify", &format!(
+                        "status={} action={} depth={} 同通道重试",
+                        code, action.label(), rectify_depth + 1));
                     return Box::pin(forward_one_inner(
                         root, config, health, selected, requested_model, &rectified,
                         upstream_path, dkey, policy, session_id, app_type, downstream_headers,
@@ -759,7 +761,7 @@ async fn forward_one_inner(
                 crate::protocol_stream::ProbeVerdict::Degenerate { reason, chars } => {
                     // 丢弃整个响应 → 触发 failover；外层记录退化模型并跳过它的所有通道。
                     let msg = format!("思维链退化（{}，{} 字符）", reason, chars);
-                    eprintln!("[myapi] {} → 触发换模型重试", msg);
+                    crate::gateway_logs::sys_log("info", "model-failover", &msg);
                     crate::gateway_logs::log_request(
                         root.to_path_buf(),
                         crate::gateway_logs::LogEntry {

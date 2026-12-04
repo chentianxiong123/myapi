@@ -91,7 +91,18 @@ fn ensure_ready(root: &std::path::Path) -> Result<(), String> {
         CREATE INDEX IF NOT EXISTS idx_request_logs_ts ON request_logs(ts);
         CREATE INDEX IF NOT EXISTS idx_request_logs_model ON request_logs(model);
         CREATE INDEX IF NOT EXISTS idx_request_logs_status ON request_logs(status);
-        CREATE INDEX IF NOT EXISTS idx_request_logs_downstream_key ON request_logs(downstream_key);",
+        CREATE INDEX IF NOT EXISTS idx_request_logs_downstream_key ON request_logs(downstream_key);
+
+        -- 系统日志：网关自身事件（启动/错误/整流/探测/rollup 等“调用之外的事”），按等级过滤。
+        CREATE TABLE IF NOT EXISTS system_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT NOT NULL,
+            level TEXT NOT NULL,
+            event TEXT NOT NULL,
+            message TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_system_logs_ts ON system_logs(ts);
+        CREATE INDEX IF NOT EXISTS idx_system_logs_level ON system_logs(level);",
     ).map_err(|e| e.to_string())?;
     // 迁移：旧库 request_logs 缺 request_model 列（老数据归一为 NULL）
     let _ = conn.execute("ALTER TABLE request_logs ADD COLUMN request_model TEXT", []);
@@ -205,6 +216,63 @@ pub async fn log_request(root: std::path::PathBuf, entry: LogEntry) {
         Ok(Err(e)) => eprintln!("[gateway-logs] 写入失败: {}", e),
         Err(e) => eprintln!("[gateway-logs] task join 失败: {}", e),
     }
+}
+
+/// 查询系统日志（最近 N 条，倒序）。
+pub fn query_system_logs(root: &std::path::Path, limit: usize) -> Result<Vec<serde_json::Value>, String> {
+    if ensure_ready(root).is_err() {
+        return Ok(Vec::new());
+    }
+    let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare("SELECT ts, level, event, message FROM system_logs ORDER BY id DESC LIMIT ?1")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([limit as i64], |r| {
+            Ok(serde_json::json!({
+                "ts": r.get::<_, String>(0)?,
+                "level": r.get::<_, String>(1)?,
+                "event": r.get::<_, String>(2)?,
+                "message": r.get::<_, String>(3)?,
+            }))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows.flatten() {
+        out.push(row);
+    }
+    Ok(out)
+}
+
+/// 记录一条系统事件（调用之外的事：启动/错误/整流/探测/rollup）。
+/// 同时写 system_logs 表（面板/SQLite 可查）和 stderr（等级 >= warn 才打，防杂音）。
+/// 等级由 runtime_settings::system_log_level 阈值控制：error < warn < info，低于阈值不记不打。
+/// 同步函数：任何上下文都能调（含非 tokio 的初始化路径）；DB 写入异步 spawn，不阻塞调用方。
+pub fn sys_log(level: &str, event: &str, message: &str) {
+    use crate::runtime_settings as rs;
+    let Some(root) = crate::gateway::runtime_root() else { return };
+    let threshold = rs::get_or(&root, rs::KEY_SYSTEM_LOG_LEVEL, rs::DEFAULT_SYSTEM_LOG_LEVEL);
+    let rank = |l: &str| match l { "error" => 0, "warn" => 1, "info" => 2, _ => 3 };
+    if rank(level) > rank(&threshold) {
+        return;
+    }
+    // stderr：warn/error 必打；info 也打（保持现有可观测性），debug 不打
+    if level != "debug" {
+        eprintln!("[{}] {}: {}", level, event, message);
+    }
+    let (level, event, message) = (level.to_string(), event.to_string(), message.to_string());
+    tokio::spawn(async move {
+        let _ = tokio::task::spawn_blocking(move || -> Result<(), String> {
+            ensure_ready(&root)?;
+            let conn = Connection::open(db_path(&root)).map_err(|e| e.to_string())?;
+            conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+            conn.execute(
+                "INSERT INTO system_logs (ts, level, event, message) VALUES (?1,?2,?3,?4)",
+                params![chrono_now_secs_iso(), level, event, message],
+            ).map_err(|e| e.to_string())?;
+            Ok(())
+        }).await;
+    });
 }
 
 /// 查询最近 N 条（/v1/logs 用）
@@ -822,7 +890,7 @@ pub async fn persist_model_sample(
         Ok(())
     }).await;
     if let Ok(Err(e)) = res {
-        eprintln!("[model-health] 写样本失败: {}", e);
+        sys_log("error", "model-health", &format!("写样本失败: {}", e));
     }
 }
 
@@ -895,7 +963,7 @@ pub async fn persist_scored_order(
         Ok(())
     }).await;
     if let Ok(Err(e)) = res {
-        eprintln!("[route-scored] 写失败: {}", e);
+        sys_log("error", "route-scored", &format!("写失败: {}", e));
     }
 }
 
@@ -957,7 +1025,7 @@ pub async fn persist_route_decision(
         Ok(())
     }).await;
     if let Ok(Err(e)) = res {
-        eprintln!("[route-decision] 写失败: {}", e);
+        sys_log("error", "route-decision", &format!("写失败: {}", e));
     }
 }
 

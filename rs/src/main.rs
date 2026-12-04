@@ -486,6 +486,7 @@ pub fn build_router(state: S) -> Router {
         .route("/v1/stats", get(gateway_stats))
         // ---- 仪表盘/日志页真实数据源 ----
         .route("/api/logs", get(api_logs))
+        .route("/api/system-logs", get(api_system_logs))
         .route("/stats/summary", get(stats_summary))
         .route("/stats/providers", get(stats_providers))
         .route("/stats/trend", get(stats_trend))
@@ -508,17 +509,14 @@ pub(crate) async fn main() {
     }
     let state = S::new(root());
     // 日志存储形态提示（file=裸盘持久 / memory=内存重启即失）
-    eprintln!(
-        "[gateway-logs] 存储形态: {:?}",
-        gateway_logs::LogStorage::from_env()
-    );
+    gateway_logs::sys_log("info", "startup", &format!("存储形态: {:?}", gateway_logs::LogStorage::from_env()));
     // 网关请求日志表（幂等）
     if let Err(e) = gateway_logs::init_table(&state.root) {
-        eprintln!("[gateway-logs] 建表失败: {}", e);
+        eprintln!("[gateway-logs] 建表失败: {}", e); // 启动早期 runtime_root 未设，直打 stderr
     }
     // 运行时配置表（幂等，DB 旋钮与 YAML 分离）
     if let Err(e) = runtime_settings::init_table(&state.root) {
-        eprintln!("[runtime-settings] 建表失败: {}", e);
+        eprintln!("[runtime-settings] 建表失败: {}", e); // 启动早期 runtime_root 未设，sys_log 无法入库，直打 stderr
     }
     // 首次启动无 gateway.yaml → 自动生成默认模板（不覆盖已有文件）
     gateway::ensure_default_gateway_yaml(&state.root);
@@ -537,9 +535,9 @@ pub(crate) async fn main() {
         // 混合方案：运行时参数 DB 优先（前端 Config 页可改），env 兜底
         let cfg = gateway_logs::RollupConfig::from_runtime(&state.root);
         match gateway_logs::rollup_and_prune(&state.root, &cfg) {
-            Ok(n) if n > 0 => println!("[gateway-logs] rollup 裁剪 {} 条超期明细", n),
+            Ok(n) if n > 0 => gateway_logs::sys_log("info", "rollup", &format!("启动裁剪 {} 条超期明细", n)),
             Ok(_) => {}
-            Err(e) => eprintln!("[gateway-logs] rollup 失败: {}", e),
+            Err(e) => gateway_logs::sys_log("error", "rollup", &format!("启动失败: {}", e)),
         }
         // 周期 rollup 后台任务（间隔 DB 可配，默认 3600s=1h，0=禁用）
         gateway_logs::spawn_periodic_rollup(state.root.clone(), cfg);
@@ -549,7 +547,7 @@ pub(crate) async fn main() {
     let listen = crate::runtime_settings::get_or(&state.root, crate::runtime_settings::KEY_PANEL_LISTEN, "127.0.0.1");
     let app = build_router(state);
     let addr = format!("{}:{}", listen, api::gateway_cfg().panel_port);
-    println!("myapi-rs → http://{addr}");
+    gateway_logs::sys_log("info", "startup", &format!("myapi-rs 已启动 → http://{}", addr));
     axum::serve(
         tokio::net::TcpListener::bind(&addr)
             .await

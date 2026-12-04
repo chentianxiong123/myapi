@@ -310,7 +310,7 @@ impl LogStorage {
 /// 任务内每 interval 秒调 rollup_and_prune，失败仅打日志不 panic。
 pub fn spawn_periodic_rollup(root: std::path::PathBuf, cfg: RollupConfig) {
     if cfg.interval_secs == 0 {
-        eprintln!("[gateway-logs] 周期 rollup 已禁用（interval=0）");
+        crate::gateway_logs::sys_log("info", "rollup", "周期 rollup 已禁用（interval=0）");
         return;
     }
     let interval = std::time::Duration::from_secs(cfg.interval_secs);
@@ -325,14 +325,14 @@ pub fn spawn_periodic_rollup(root: std::path::PathBuf, cfg: RollupConfig) {
             let cfg = cfg.clone();
             let res = tokio::task::spawn_blocking(move || rollup_and_prune(&root, &cfg)).await;
             match res {
-                Ok(Ok(n)) if n > 0 => eprintln!("[gateway-logs] 周期 rollup 裁剪 {} 条超期明细", n),
+                Ok(Ok(n)) if n > 0 => crate::gateway_logs::sys_log("info", "rollup", &format!("裁剪 {} 条超期明细", n)),
                 Ok(Ok(_)) => {}
-                Ok(Err(e)) => eprintln!("[gateway-logs] 周期 rollup 失败: {}", e),
-                Err(e) => eprintln!("[gateway-logs] 周期 rollup task join 失败: {}", e),
+                Ok(Err(e)) => crate::gateway_logs::sys_log("error", "rollup", &format!("失败: {}", e)),
+                Err(e) => crate::gateway_logs::sys_log("error", "rollup", &format!("task join 失败: {}", e)),
             }
         }
     });
-    eprintln!("[gateway-logs] 周期 rollup 已启动（间隔 {}s，保留 {}d）", interval_secs, retain_days);
+    crate::gateway_logs::sys_log("info", "rollup", &format!("已启动（间隔 {}s，保留 {}d）", interval_secs, retain_days));
 }
 
 #[cfg(test)]

@@ -244,11 +244,10 @@ impl ReasoningGuardTap {
                 if let Some(ev) = self.guard.feed(&text) {
                     if self.action == RepetitionAction::Flag {
                         if !self.flagged {
-                            eprintln!(
-                                "[myapi] reasoning degeneration detected: {} (chars={})",
-                                ev.reason.as_str(),
-                                ev.chars_seen
-                            );
+                            crate::gateway_logs::sys_log("warn", "degeneration", &format!(
+                                "reasoning degeneration detected: {} (chars={})",
+                                ev.reason.as_str(), ev.chars_seen
+                            ));
                             self.flagged = true;
                         }
                         break;
