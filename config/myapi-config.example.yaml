@@ -23,12 +23,8 @@ myapi:
   #   chat（默认）→ 所有客户端（dsh/pi/opencode/dsh 等）
   #   response     → 仅 codex（gpt 这类模型不在其他客户端用）
 
-  # 模型：留空 = 动态扫 CPA 的 /v1/models，扫出什么就配什么（用户期望）
-  # 若只想配部分模型，才在这里列白名单（支持带前缀 sensenova/deepseek-v4-flash）
-  include_models: []
-
-  # 排除清单（支持通配符，* 匹配任意字符）。默认空 = 全配。
-  exclude_models: []
+  # 模型：不在这里配。下发的模型 = 网关命名链（自动从 /api/model-routes 拉取），
+  # 链名即模型名；没链就不下发。
 
   # 全局上下文窗口（tokens）：所有下游统一
   context_window: 256000

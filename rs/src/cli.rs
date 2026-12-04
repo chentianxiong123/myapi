@@ -1,6 +1,6 @@
 //! 同步核心逻辑（对照 myapi CLI 的 check / apply）
 use crate::adapters::{self, Adapter, Rendered};
-use crate::core::config::{build_provider_ir, filter_models, SyncConfig};
+use crate::core::config::{build_provider_ir, SyncConfig};
 use crate::core::cpa_client::CPAClient;
 use crate::core::ir::ProviderIR;
 use serde_json::{json, Value};
@@ -33,22 +33,25 @@ pub fn pick_agents(cfg: &SyncConfig, explicit: &[String]) -> Vec<String> {
     adapters::available_names()
 }
 
-/// 连 CPA 拉模型 + 构建目标 IR（对照 _pull_models + build_provider_ir）
+/// 连网关拉命名链 + 构建目标 IR（不再拉 /v1/models——没链就不下发）
 async fn pull_target(cfg: &SyncConfig) -> Result<(ProviderIR, usize), String> {
     let client = CPAClient::new(&cfg.myapi.base_url, &cfg.myapi.api_key, 10);
-    let models = client.list_models().await.map_err(|e| e.to_string())?;
-    let total = models.len();
-    let kept = filter_models(models, &cfg.myapi.include_models, &cfg.myapi.exclude_models);
-    // 现代化：从网关自动拉命名链名，按协议分流（chat / response），覆盖手写配置。
-    // 网关加链 → 下游 apply 自动跟上；拉取失败回退手写 model_routes / 上游模型，不阻断同步。
+    // 从网关自动拉命名链名，按协议分流（chat / response），覆盖手写配置。
+    // 网关加链 → 下游 apply 自动跟上；网关不可达 → 报错（不静默当成无链）。
     let mut effective = cfg.clone();
-    let auto_routes = client.list_model_routes().await;
+    let auto_routes = client.list_model_routes().await.map_err(|e| e.to_string())?;
     if !auto_routes.is_empty() {
         let (chat, response) = split_routes_by_protocol(&auto_routes);
         effective.myapi.model_routes = chat;
         effective.myapi.model_routes_response = response;
+    } else {
+        // 网关可达但没配链 → 明确清空，什么都不下发
+        effective.myapi.model_routes.clear();
+        effective.myapi.model_routes_response.clear();
     }
-    let ir = build_provider_ir(&effective, kept);
+    let total = effective.myapi.model_routes.len() + effective.myapi.model_routes_response.len();
+    // 构建 IR：models 留空（没有上游模型下发，注入只看 meta 里的链名）
+    let ir = build_provider_ir(&effective, Vec::new());
     Ok((ir, total))
 }
 
@@ -236,14 +239,11 @@ pub async fn doctor(cfg_path: &str) -> Value {
     checks.push(json!({"kind": "conn", "ok": true,
         "line": format!("✓ {} 可达，暴露 {} 个模型", cfg.myapi.base_url, total)}));
 
-    // 2) 模型白名单校验
-    let avail: Vec<&str> = target.models.iter().map(|m| m.id.as_str()).collect();
-    for mid in &cfg.myapi.include_models {
-        let ok = avail.contains(&mid.as_str())
-            || avail.iter().any(|a| !a.contains('/') && mid.ends_with(&format!("/{}", a)));
-        checks.push(json!({"kind": "whitelist", "ok": ok, "model": mid,
-            "line": format!("{} {}", if ok { "✓" } else { "⚠" }, mid)}));
-    }
+    // 2) 网关链检查（include/exclude 已删，不再校验模型白名单；没链就不下发）
+    let chain_count = target.meta.get("model_routes").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0)
+        + target.meta.get("model_routes_response").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
+    checks.push(json!({"kind": "chains", "ok": chain_count > 0,
+        "line": format!("{} 网关链 {} 条", if chain_count > 0 { "✓" } else { "⚠" }, chain_count)}));
 
     // 3) adapter 健康（幽灵模型检测）
     for agent in pick_agents(&cfg, &[]) {
@@ -254,8 +254,12 @@ pub async fn doctor(cfg_path: &str) -> Value {
                 None => checks.push(json!({"kind": "adapter", "ok": true, "agent": agent,
                     "line": format!("  {}: 未配置", name)})),
                 Some(c) => {
+                    // 幽灵链检查：当前客户端配的模型名是否还在网关链里（链名即模型名）
+                    let chain_names: Vec<String> = target.meta.get("model_routes")
+                        .and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                        .unwrap_or_default();
                     let ghosts: Vec<&String> = c.models.iter()
-                        .filter(|m| !avail.contains(&m.id.as_str()))
+                        .filter(|m| !chain_names.contains(&m.id))
                         .map(|m| &m.id).collect();
                     let ghost_s = ghosts.iter().map(|s| s.as_str())
                         .collect::<Vec<_>>().join(", ");

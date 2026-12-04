@@ -9,7 +9,7 @@ import Sync from '@/pages/Sync'
 const mockConfig = {
   myapi: {
     context_window: 128000, max_tokens: 8192, reasoning: true,
-    default_input_modes: ['text'], image_models: [], include_models: [], exclude_models: [],
+    default_input_modes: ['text'], image_models: [],
   },
   hosts: { devbox: { ssh: 'tester@10.0.0.5:2222', platform: 'unix' } },
   adapter_instances: { omp: [{ name: 'main', host: 'devbox', path: '~/.omp/models.yml' }] },
@@ -263,14 +263,10 @@ describe('Sync 页（配置下发 / 主机 / Adapter 实例）', () => {
     fireEvent.change(selectWithOption('否'), { target: { value: 'false' } })
     fireEvent.change(screen.getByPlaceholderText('text'), { target: { value: 'text, audio' } })
     fireEvent.change(screen.getByPlaceholderText('* 或 sensenova-*'), { target: { value: 'gpt-*' } })
-    fireEvent.change(screen.getByPlaceholderText('留空 = 全部'), { target: { value: 'a, b' } })
-    fireEvent.change(screen.getByPlaceholderText('如 *.preview'), { target: { value: '*.preview' } })
     expect(screen.getByDisplayValue('999999')).toBeInTheDocument()
     expect(screen.getByDisplayValue('4096')).toBeInTheDocument()
     expect(screen.getByDisplayValue('text, audio')).toBeInTheDocument()
     expect(screen.getByDisplayValue('gpt-*')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('a, b')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('*.preview')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '重置' }))
     expect(screen.getByDisplayValue('256000')).toBeInTheDocument()

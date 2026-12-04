@@ -34,8 +34,6 @@ interface AgentGlobalConfig {
   reasoning: boolean
   default_input_modes: string[]
   image_models: string[]
-  include_models: string[]
-  exclude_models: string[]
 }
 
 // 单点覆盖（每个 Adapter 可选，不填=用全局）
@@ -56,8 +54,6 @@ const DEFAULT_AGENT_CONFIG: AgentGlobalConfig = {
   reasoning: false,
   default_input_modes: ['text'],
   image_models: [],
-  include_models: [],
-  exclude_models: [],
 }
 
 function defaultOverride(): AdapterOverride {
@@ -125,8 +121,6 @@ function mapConfig(config: any): {
     reasoning: Boolean(m.reasoning ?? DEFAULT_AGENT_CONFIG.reasoning),
     default_input_modes: Array.isArray(m.default_input_modes) ? m.default_input_modes.map(String) : [...DEFAULT_AGENT_CONFIG.default_input_modes],
     image_models: Array.isArray(m.image_models) ? m.image_models.map(String) : [],
-    include_models: Array.isArray(m.include_models) ? m.include_models.map(String) : [],
-    exclude_models: Array.isArray(m.exclude_models) ? m.exclude_models.map(String) : [],
   }
   return { hosts, instances, agentConfig }
 }
@@ -415,12 +409,7 @@ export default function Sync() {
           <div><label className="mb-1 block text-xs text-gray-500">识图模型通配（逗号分隔）</label>
             <input value={agentConfig.image_models.join(', ')} onChange={e => updateAgentConfig('image_models', e.target.value.split(',').map(s => s.trim()).filter(Boolean))} placeholder="* 或 sensenova-*"
               className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
-          <div><label className="mb-1 block text-xs text-gray-500">模型白名单（逗号，空=全部）</label>
-            <input value={agentConfig.include_models.join(', ')} onChange={e => updateAgentConfig('include_models', e.target.value.split(',').map(s => s.trim()).filter(Boolean))} placeholder="留空 = 全部"
-              className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
-          <div><label className="mb-1 block text-xs text-gray-500">模型黑名单（逗号）</label>
-            <input value={agentConfig.exclude_models.join(', ')} onChange={e => updateAgentConfig('exclude_models', e.target.value.split(',').map(s => s.trim()).filter(Boolean))} placeholder="如 *.preview"
-              className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
+
         </div>
       </div>
 

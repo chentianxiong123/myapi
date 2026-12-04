@@ -34,7 +34,14 @@ impl Rendered {
     }
 }
 
-/// 适配器要注入的链名：只取 chat 链（response 协议只接 codex，绝不混用）。
+/// 链名对应模型的 contextWindow / maxTokens：models 不再下发，统一从 meta 读配置值。
+pub fn chain_limits(ir: &ProviderIR) -> (u64, u32) {
+    let ctx = ir.meta.get("context_window").and_then(|v| v.as_u64()).unwrap_or(200000);
+    let maxt = ir.meta.get("max_tokens").and_then(|v| v.as_u64()).unwrap_or(8192) as u32;
+    (ctx, maxt)
+}
+
+/// 非 codex 适配器要注入的链名：只取 chat 链（response 协议只接 codex，绝不混用）。
 /// 没配链 → 返回空（什么都不下发）；不再回退上游模型 id——网关立意是“下游只认链”。
 pub fn model_names_for_inject(ir: &ProviderIR) -> Vec<String> {
     if let Some(Value::Array(routes)) = ir.meta.get("model_routes") {

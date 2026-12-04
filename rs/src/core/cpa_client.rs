@@ -79,22 +79,23 @@ impl CPAClient {
     /// 现代化同步：不再手写链名，网关加链后下游 apply 自动跟上；
     /// 返回 [(链名, protocol)]，protocol 为 chat/response（默认 chat），供适配器分流到两个 provider。
     /// 失败时返回空列表（回退到手写配置/上游模型，不阻断同步）。
-    pub async fn list_model_routes(&self) -> Vec<(String, String)> {
+    pub async fn list_model_routes(&self) -> Result<Vec<(String, String)>, CPAError> {
         let root = self.base_url.strip_suffix("/v1").unwrap_or(&self.base_url);
         let url = format!("{}/api/model-routes", root.trim_end_matches('/'));
-        let Ok(resp) = self.client.get(&url).header("Accept", "application/json").send().await else {
-            return Vec::new();
-        };
-        if !resp.status().is_success() { return Vec::new(); }
-        let Ok(body) = resp.text().await else { return Vec::new(); };
-        let Ok(payload) = serde_json::from_str::<Value>(&body) else { return Vec::new(); };
-        let Some(routes) = payload.get("model_routes").and_then(|v| v.as_object()) else { return Vec::new(); };
+        let resp = self.client.get(&url).header("Accept", "application/json").send().await
+            .map_err(|e| CPAError::Msg(format!("GET {} 失败: {}", url, e)))?;
+        if !resp.status().is_success() {
+            return Err(CPAError::Msg(format!("GET {} 失败: HTTP {}", url, resp.status().as_u16())));
+        }
+        let body = resp.text().await.map_err(|e| CPAError::Msg(e.to_string()))?;
+        let payload: Value = serde_json::from_str(&body).map_err(|e| CPAError::Msg(format!("返回非 JSON: {}", e)))?;
+        let Some(routes) = payload.get("model_routes").and_then(|v| v.as_object()) else { return Ok(Vec::new()); };
         let mut out = Vec::new();
         for (name, cfg) in routes {
             let protocol = cfg.get("protocol").and_then(|v| v.as_str()).unwrap_or("chat").to_string();
             out.push((name.clone(), protocol));
         }
-        out
+        Ok(out)
     }
 
     /// 健康检查

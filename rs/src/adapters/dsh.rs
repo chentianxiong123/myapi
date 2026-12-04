@@ -109,8 +109,8 @@ impl DshAdapter {
         c.entry(YV::String("apiKeyEnv".into())).or_insert(YV::String("DSH_MYAPI_API_KEY".into()));
         // 下发注入模型名（命名链名；无链时回退上游模型 id），路由在网关按命名链
         let mut models: Vec<YV> = Vec::new();
-        let ctx = ir.models.first().map(|m| m.context_window).unwrap_or(200000);
-        let maxt = ir.models.first().map(|m| m.max_tokens).unwrap_or(8192);
+        let ctx = crate::adapters::chain_limits(ir).0;
+        let maxt = crate::adapters::chain_limits(ir).1;
         for t in crate::adapters::model_names_for_inject(ir) {
             let mut mm = Mapping::new();
             mm.insert(YV::String("id".into()), YV::String(t.to_string()));

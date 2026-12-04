@@ -48,10 +48,6 @@ pub struct CPASettings {
     pub api_key: String,
     #[serde(default = "def_provider_id")]
     pub provider_id: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub include_models: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub exclude_models: Vec<String>,
     #[serde(default = "def_ctx")]
     pub context_window: u64,
     #[serde(default = "def_max")]
@@ -173,34 +169,6 @@ impl SyncConfig {
     }
 }
 
-/// 对应 filter_models()
-pub fn filter_models(models: Vec<ModelIR>, include: &[String], exclude: &[String]) -> Vec<ModelIR> {
-    let excluded = |mid: &str| exclude.iter().any(|p| wildcard_match(mid, p));
-    let mut models = models;
-    if !include.is_empty() {
-        let hit: Vec<ModelIR> = models.into_iter().filter(|m| {
-            include.iter().any(|inc| {
-                if m.id == *inc { return true; }
-                if inc.contains('/') {
-                    let prefix = inc.split('/').next().unwrap_or("");
-                    m.id.starts_with(prefix)
-                } else {
-                    m.id.ends_with(inc)
-                }
-            })
-        }).collect();
-        models = hit;
-    }
-    models.into_iter().filter(|m| !excluded(&m.id)).collect()
-}
-
-/// 简单通配符匹配（对应 fnmatch.fnmatch）
-pub fn wildcard_match(s: &str, pat: &str) -> bool {
-    glob::Pattern::new(pat)
-        .map(|p| p.matches(s))
-        .unwrap_or(false)
-}
-
 /// 对应 resolve_input_modes()
 pub fn resolve_input_modes(mid: &str, ov: &YValue, cfg: &SyncConfig) -> Vec<String> {
     if let Some(input) = ov.get("input") {
@@ -219,27 +187,21 @@ pub fn resolve_input_modes(mid: &str, ov: &YValue, cfg: &SyncConfig) -> Vec<Stri
     base
 }
 
+/// 简单通配符匹配（image_models 等用）。
+pub fn wildcard_match(s: &str, pat: &str) -> bool {
+    glob::Pattern::new(pat)
+        .map(|p| p.matches(s))
+        .unwrap_or(false)
+}
+
 /// 对应 build_provider_ir()
 pub fn build_provider_ir(cfg: &SyncConfig, cpa_models: Vec<ModelIR>) -> ProviderIR {
-    let final_models: Vec<ModelIR> = filter_models(cpa_models, &cfg.myapi.include_models, &cfg.myapi.exclude_models)
-        .into_iter()
-        .map(|m| {
-            let mid = m.id;
-            let ov = cfg.myapi.model_overrides.get(&mid).cloned().unwrap_or(YValue::Mapping(Default::default()));
-            let ctx = ov.get("contextWindow").and_then(|v| v.as_u64()).unwrap_or(cfg.myapi.context_window);
-            let maxt = ov.get("maxTokens").and_then(|v| v.as_u64()).unwrap_or(cfg.myapi.max_tokens as u64) as u32;
-            ModelIR {
-                id: mid.clone(),
-                context_window: ctx,
-                max_tokens: maxt,
-                input_modes: resolve_input_modes(&mid, &ov, cfg),
-                reasoning: ov.get("reasoning").and_then(|v| v.as_bool()).unwrap_or(false),
-                extra: m.extra,
-            }
-        })
-        .collect();
+    // 不再过滤模型：include/exclude 已删除；模型列表仅供适配器取 contextWindow/maxTokens，
+    // 真正下发的名单由 meta.model_routes（链名）决定。
+    let final_models = cpa_models;
     let mut meta = HashMap::new();
     meta.insert("context_window".into(), Value::from(cfg.myapi.context_window));
+    meta.insert("max_tokens".into(), Value::from(cfg.myapi.max_tokens));
     meta.insert("auto_compact_token_limit".into(), Value::from(cfg.myapi.auto_compact_token_limit));
     // 声明了命名链 → 适配器只注入链名（不再注入 auto/pro/flash 档位或上游模型）。
     if !cfg.myapi.model_routes.is_empty() {
@@ -322,52 +284,5 @@ adapter_instances:
         assert_eq!(insts[0].platform, None);
     }
 
-    // ---- filter_models：include/exclude/通配 ----
-    fn m(id: &str) -> ModelIR {
-        ModelIR { id: id.into(), ..Default::default() }
-    }
 
-    #[test]
-    fn filter_models_include_exact_and_suffix() {
-        let models = vec![m("gpt-4"), m("claude-3"), m("myapi/x")];
-        // include 精确 + 后缀匹配（无斜杠=ends_with）
-        let kept = filter_models(models, &["gpt-4".to_string(), "3".to_string()], &[]);
-        let ids: Vec<&str> = kept.iter().map(|x| x.id.as_str()).collect();
-        assert!(ids.contains(&"gpt-4"));
-        assert!(ids.contains(&"claude-3"), "后缀 3 匹配 claude-3");
-        assert!(!ids.contains(&"myapi/x"));
-    }
-
-    #[test]
-    fn filter_models_include_prefix_with_slash() {
-        let models = vec![m("myapi/x"), m("myapi/y"), m("other")];
-        // include 带斜杠=前缀匹配
-        let kept = filter_models(models, &["myapi/".to_string()], &[]);
-        let ids: Vec<&str> = kept.iter().map(|x| x.id.as_str()).collect();
-        assert_eq!(ids.len(), 2);
-        assert!(ids.contains(&"myapi/x") && ids.contains(&"myapi/y"));
-    }
-
-    #[test]
-    fn filter_models_exclude_wildcard() {
-        let models = vec![m("gpt-4"), m("gpt-3"), m("claude")];
-        let kept = filter_models(models, &[], &["gpt-*".to_string()]);
-        let ids: Vec<&str> = kept.iter().map(|x| x.id.as_str()).collect();
-        assert_eq!(ids, vec!["claude"], "exclude 通配 gpt-* 应剔除 gpt-4/3");
-    }
-
-    #[test]
-    fn filter_models_no_include_keeps_all_minus_exclude() {
-        let models = vec![m("a"), m("b"), m("c")];
-        let kept = filter_models(models, &[], &["b".to_string()]);
-        let ids: Vec<&str> = kept.iter().map(|x| x.id.as_str()).collect();
-        assert_eq!(ids, vec!["a", "c"]);
-    }
-
-    #[test]
-    fn wildcard_match_basic() {
-        assert!(wildcard_match("gpt-4", "gpt-*"));
-        assert!(!wildcard_match("claude", "gpt-*"));
-        assert!(wildcard_match("exact", "exact"));
-    }
 }

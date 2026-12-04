@@ -129,8 +129,8 @@ impl Adapter for OpencodeAdapter {
         if !o.contains_key("setCacheKey") { o.insert("setCacheKey".into(), Value::Bool(true)); }
         // 下发注入模型名（命名链名；无链时回退上游模型 id），路由在网关按命名链
         let mut models = serde_json::Map::new();
-        let ctx = ir.models.first().map(|m| m.context_window).unwrap_or(200000);
-        let maxt = ir.models.first().map(|m| m.max_tokens).unwrap_or(8192);
+        let ctx = crate::adapters::chain_limits(ir).0;
+        let maxt = crate::adapters::chain_limits(ir).1;
         for t in crate::adapters::model_names_for_inject(ir) {
             models.insert(t.to_string(), json!({
                 "name": t,
