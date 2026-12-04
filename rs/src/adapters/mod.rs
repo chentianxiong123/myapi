@@ -95,6 +95,17 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn injected_names_prefer_chain_names_over_upstream_models() {
+        // 现代化下发链名：声明 model_routes → 只注入链名；否则回退上游模型 id。
+        use crate::core::ir::ModelIR;
+        let mut ir = ProviderIR::default();
+        ir.models = vec![ModelIR { id: "agnes-3.0-flash".into(), ..Default::default() }];
+        assert_eq!(model_names_for_inject(&ir), vec!["agnes-3.0-flash"]);
+        ir.meta.insert("model_routes".into(), json!(["flash"]));
+        assert_eq!(model_names_for_inject(&ir), vec!["flash"], "有链名时只下发链名，不暴露上游模型");
+    }
+
+    #[test]
     fn available_names_has_10_adapters() {
         let names = available_names();
         assert_eq!(names.len(), 10);

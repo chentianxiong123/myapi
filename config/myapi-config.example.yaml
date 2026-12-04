@@ -10,13 +10,16 @@
 # 目标机：agent-sync apply 本机自拉（只需 base_url + api_key + targets）。
 
 myapi:
-  # CPA (cli-proxy-api) 网关地址 —— 替换成你的
-  base_url: "http://YOUR_CPA_IP:8317/v1"
-  # CPA 的 API key —— 替换成你的
-  api_key: "YOUR_CPA_API_KEY"
+  # myapi 网关地址 —— 替换成你的（下游只配这一个地址）
+  base_url: "http://YOUR_MYAPI_IP:18345/v1"
+  # 网关 API key —— 替换成你的
+  api_key: "YOUR_MYAPI_API_KEY"
   # 供应商标识：下游（pi/opencode 等）用它作 provider 的 key。
-  # 有意义且稳定（默认 "cpa"），不要用随机 UUID；历史 UUID 会自动迁移。
+  # 有意义且稳定（默认 "myapi"），不要用随机 UUID。
   provider_id: "myapi"
+
+  # 要下发的命名链名 = 模型名。留空时自动从网关 /api/model-routes 拉取；
+  # 网关加链后下游 apply 自动跟上，无需手改这里。
 
   # 模型：留空 = 动态扫 CPA 的 /v1/models，扫出什么就配什么（用户期望）
   # 若只想配部分模型，才在这里列白名单（支持带前缀 sensenova/deepseek-v4-flash）

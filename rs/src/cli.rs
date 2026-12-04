@@ -39,7 +39,14 @@ async fn pull_target(cfg: &SyncConfig) -> Result<(ProviderIR, usize), String> {
     let models = client.list_models().await.map_err(|e| e.to_string())?;
     let total = models.len();
     let kept = filter_models(models, &cfg.myapi.include_models, &cfg.myapi.exclude_models);
-    let ir = build_provider_ir(cfg, kept);
+    // 现代化：从网关自动拉命名链名，覆盖手写配置（网关加链 → 下游 apply 自动跟上）。
+    // 拉取失败返回空列表 → 回退手写 model_routes / 上游模型 id，不阻断同步。
+    let mut effective = cfg.clone();
+    let auto_routes = client.list_model_routes().await;
+    if !auto_routes.is_empty() {
+        effective.myapi.model_routes = auto_routes;
+    }
+    let ir = build_provider_ir(&effective, kept);
     Ok((ir, total))
 }
 

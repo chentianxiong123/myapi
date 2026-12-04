@@ -147,8 +147,16 @@ export default function Sync() {
   const [agentConfig, setAgentConfig] = useState<AgentGlobalConfig>(DEFAULT_AGENT_CONFIG)
   const [overrides, setOverrides] = useState<Record<string, AdapterOverride>>({})
   const [expandedOverrides, setExpandedOverrides] = useState<Set<string>>(new Set())
+  const [gatewayChains, setGatewayChains] = useState<string[]>([])
 
   useEffect(() => { loadSyncConfig() }, [])
+  // 现代化：下发链名自动来自网关 /api/model-routes（网关加链 → 这里自动显示 → apply 自动下发）
+  useEffect(() => {
+    fetch('/api/model-routes').then(r => r.json()).then(d => {
+      const routes = d?.model_routes
+      setGatewayChains(routes && typeof routes === 'object' ? Object.keys(routes) : [])
+    }).catch(() => setGatewayChains([]))
+  }, [])
 
   async function loadSyncConfig() {
     try {
@@ -276,6 +284,15 @@ export default function Sync() {
 
   return (
     <div className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 md:px-6 md:pb-6">
+      {/* 现代化：下发链名来自网关，不手写。网关加链 → apply 自动跟上。 */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800">
+        <Network className="h-4 w-4 text-teal-500" />
+        <span className="text-gray-500">下发模型（自动取网关命名链）：</span>
+        {gatewayChains.length ? gatewayChains.map(name => (
+          <span key={name} className="rounded bg-teal-50 px-2 py-0.5 font-mono text-xs text-teal-700 dark:bg-teal-900/30 dark:text-teal-300">{name}</span>
+        )) : <span className="text-xs text-gray-400">网关未返回链名（apply 时自动拉取）</span>}
+      </div>
+
       {/* 顶部操作 */}
       <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
         <div>

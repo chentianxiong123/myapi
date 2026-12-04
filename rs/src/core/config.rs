@@ -69,7 +69,7 @@ pub struct CPASettings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model_routes: Vec<String>,
 }
-fn def_base_url() -> String { "http://YOUR_CPA_IP:8317/v1".into() }
+fn def_base_url() -> String { "http://YOUR_MYAPI_IP:18345/v1".into() }
 fn def_api_key() -> String { "YOUR_MYAPI_API_KEY".into() }
 fn def_provider_id() -> String { crate::adapters::DEFAULT_PROVIDER_ID.into() }
 fn def_ctx() -> u64 { 512000 }
