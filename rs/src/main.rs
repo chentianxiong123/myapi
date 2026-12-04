@@ -502,6 +502,7 @@ pub fn build_router(state: S) -> Router {
 
 #[tokio::main]
 pub(crate) async fn main() {
+    monitoring::init_started_at();
     if maybe_cli(&std::env::args().skip(1).collect::<Vec<_>>()).await {
         return;
     }

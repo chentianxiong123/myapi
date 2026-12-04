@@ -157,6 +157,13 @@ fn process_cpu_percent() -> f64 {
 
 use std::sync::OnceLock;
 static STARTED: OnceLock<std::time::SystemTime> = OnceLock::new();
+
+/// 进程启动时调用（main 入口），把 STARTED 固定为真实启动时刻。
+/// 否则第一次访问 /api/system/status 才初始化 → 启动时间/运行时间都是错的。
+pub fn init_started_at() {
+    let _ = STARTED.set(std::time::SystemTime::now());
+}
+
 fn started_at() -> std::time::SystemTime {
     *STARTED.get_or_init(std::time::SystemTime::now)
 }
