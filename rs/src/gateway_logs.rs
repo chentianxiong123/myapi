@@ -369,7 +369,12 @@ pub fn query_summary(root: &std::path::Path) -> Result<Value, String> {
     } else {
         0.0
     };
-    let avg_ttft: f64 = 0.0; // rollup 不存 ttft，明细部分已裁剪；新数据可参考 query_stats
+    // 明细（cutoff 之后）的首字平均：rollup 不存 ttft，但明细仍可算；
+    // 全部明细被裁剪掉时为 0（此时只能看延迟，不造假）。
+    let avg_ttft: f64 = conn.query_row(
+        "SELECT COALESCE(AVG(ttft_ms),0) FROM request_logs WHERE ttft_ms>0 AND substr(ts,1,10)>=?1",
+        params![cutoff], |r| r.get::<_, f64>(0),
+    ).unwrap_or(0.0);
     let success_rate = if total > 0 {
         success as f64 / total as f64 * 100.0
     } else {

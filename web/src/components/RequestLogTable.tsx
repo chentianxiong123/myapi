@@ -149,10 +149,10 @@ function renderCell(id: RequestLogColumnId, log: RequestLog) {
       )
     case 'tokens':
       // 学 new-api Tokens 列：多项要素带中文标签（总输入 / 输出 / 缓存读）
-      const freshInput = log.fresh_input_tokens || 0
+      // 后端 input_tokens = 上游 prompt_tokens（含缓存的总输入），缓存读是其中一部分，不重复相加。
+      const totalInput = log.input_tokens || 0
       const outputTokens = log.output_tokens || 0
       const cacheReadTokens = log.cache_read_tokens || 0
-      const totalInput = freshInput + cacheReadTokens
       if (totalInput === 0 && outputTokens === 0) {
         return <span className="font-mono text-xs text-gray-500">-</span>
       }
