@@ -147,7 +147,7 @@ myapi/
 │   │   └── lib/           # 工具（api.ts/types.ts）
 │   └── package.json
 ├── config/                # 配置文件
-│   └── cpa-config.yaml    # 中央配置（唯一事实来源）
+│   └── myapi-config.yaml  # 中央配置（唯一事实来源）
 └── VISION.md              # 本文档
 ```
 
