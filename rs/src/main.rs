@@ -545,6 +545,8 @@ pub(crate) async fn main() {
         // 周期 rollup 后台任务（间隔 DB 可配，默认 3600s=1h，0=禁用）
         gateway_logs::spawn_periodic_rollup(state.root.clone(), cfg);
     }
+    // 黏性路由 janitor：定时清过期 pin + 超容量 LRU 淘汰（学 new-api Channel Affinity WithJanitor）
+    gateway::spawn_pin_janitor(state.pins.clone(), state.root.clone());
     let listen = crate::runtime_settings::get_or(&state.root, crate::runtime_settings::KEY_PANEL_LISTEN, "127.0.0.1");
     let app = build_router(state);
     let addr = format!("{}:{}", listen, api::gateway_cfg().panel_port);

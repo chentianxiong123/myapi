@@ -259,6 +259,7 @@ async fn forward_model_route(
                                 PinEntry {
                                     channel_id: candidate.channel.id.clone(),
                                     pinned_at: now_secs(),
+                                    last_used: now_ms(),
                                 },
                             );
                         }

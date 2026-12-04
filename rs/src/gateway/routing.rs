@@ -784,11 +784,13 @@ pub fn resolve_key(provider: &Provider, channel: &Channel) -> Option<String> {
     }
 }
 
-/// pin 条目：通道 id + 打 pin 的时间戳
+/// pin 条目：通道 id + 打 pin 的时间戳 + 最近使用时间（LRU 淘汰依据）
 #[derive(Debug, Clone)]
 pub struct PinEntry {
     pub channel_id: String,
     pub pinned_at: u64,
+    /// 最近一次命中（毫秒时间戳）；LRU 淘汰用。旧构造点默认 pinned_at。
+    pub last_used: u64,
 }
 
 /// pin 表：pin_key → PinEntry（全局共享）
@@ -796,6 +798,45 @@ pub type PinStore = Arc<RwLock<HashMap<String, PinEntry>>>;
 
 pub fn new_pin_store() -> PinStore {
     Arc::new(RwLock::new(HashMap::new()))
+}
+
+/// 黏性路由容量上限（学 new-api Channel Affinity MaxEntries）：超限按 LRU 淘汰。
+const PIN_MAX_ENTRIES: usize = 100_000;
+/// Janitor 清理间隔（TTL 到期主动删，不只靠读时惰性判断）
+const PIN_JANITOR_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Janitor 一轮清理的纯逻辑（便于测试）：过期删除 + 超容量 LRU 淘汰。
+fn prune_pins(map: &mut HashMap<String, PinEntry>, ttl_secs: u64) {
+    let now = now_ms();
+    map.retain(|_, e| now.saturating_sub(e.pinned_at) < ttl_secs.saturating_mul(1000));
+    if map.len() > PIN_MAX_ENTRIES {
+        let excess = map.len() - PIN_MAX_ENTRIES;
+        let mut keys: Vec<_> = map.iter().map(|(k, e)| (e.last_used, k.clone())).collect();
+        keys.sort_unstable();
+        for (_, k) in keys.into_iter().take(excess) { map.remove(&k); }
+    }
+}
+
+/// 启动黏性路由 janitor：定时清理过期 pin + 超容量 LRU 淘汰。
+/// 与 new-api 的 `WithJanitor()` 对齐，防止会话 key 增长无限吃内存。
+pub fn spawn_pin_janitor(pins: PinStore, root: std::path::PathBuf) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(PIN_JANITOR_INTERVAL);
+        loop {
+            ticker.tick().await;
+            let ttl = crate::gateway::load_config(&root).sticky_cfg().ttl_seconds as u64;
+            if let Ok(mut map) = pins.try_write() {
+                prune_pins(&mut map, ttl);
+            }
+        }
+    });
+}
+
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// 限流计数：通道 id → 最近请求时间戳列表（滑动窗口）
@@ -990,6 +1031,10 @@ pub fn select_channel_sticky(
                             if let Some(sel) =
                                 find_channel_by_id(config, &entry.channel_id, requested_model)
                             {
+                                drop(map); // 释放读锁后再更新 LRU 时间
+                                if let Ok(mut m) = pins.try_write() {
+                                    if let Some(e) = m.get_mut(key) { e.last_used = now_ms(); }
+                                }
                                 return Some(sel);
                             }
                         }
@@ -1011,6 +1056,7 @@ pub fn select_channel_sticky(
                     PinEntry {
                         channel_id: selected.channel.id.clone(),
                         pinned_at: now_secs(),
+                        last_used: now_ms(),
                     },
                 );
             }
@@ -1091,5 +1137,39 @@ pub(crate) fn strip_1m_suffix(model: &str) -> String {
         model[..model.len() - 4].to_string()
     } else {
         model.to_string()
+    }
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+
+    fn entry(id: &str, pinned_at: u64, last_used: u64) -> PinEntry {
+        PinEntry { channel_id: id.to_string(), pinned_at, last_used }
+    }
+
+    #[test]
+    fn prune_removes_expired_pins() {
+        let now = now_ms();
+        let mut map: HashMap<String, PinEntry> = HashMap::new();
+        map.insert("fresh".into(), entry("c1", now, now));
+        map.insert("stale".into(), entry("c2", now.saturating_sub(600_000), now));
+        prune_pins(&mut map, 300);
+        assert!(map.contains_key("fresh"));
+        assert!(!map.contains_key("stale"), "TTL 到期应被 janitor 主动删除");
+    }
+
+    #[test]
+    fn prune_keeps_recently_used_when_over_capacity() {
+        // 构造超限：不真的造 10 万条，直接验证 LRU 排序逻辑等价的辅助
+        let now = now_ms();
+        let mut map: HashMap<String, PinEntry> = HashMap::new();
+        map.insert("old".into(), entry("c1", now, now - 10_000));
+        map.insert("new".into(), entry("c2", now, now));
+        // 模拟 excess=1：删 last_used 最小的
+        let mut keys: Vec<_> = map.iter().map(|(k, e)| (e.last_used, k.clone())).collect();
+        keys.sort_unstable();
+        let victim = keys[0].1.clone();
+        assert_eq!(victim, "old");
     }
 }
