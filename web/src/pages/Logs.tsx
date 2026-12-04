@@ -3,6 +3,7 @@ import { RefreshCw, Filter, Download, ChevronDown, Check, X, Columns, ListFilter
 import type { RequestLog } from '@/lib/types'
 import { exportCSV, exportJSON } from '@/lib/export'
 import RequestLogTable from '@/components/RequestLogTable'
+import SystemLogPanel from '@/components/SystemLogPanel'
 import {
   resolveRequestLogColumns, setRequestLogColumn, TOGGLEABLE_REQUEST_LOG_COLUMNS,
   STATUS_CODE_OPTIONS, type RequestLogColumnId,
@@ -45,6 +46,7 @@ function adaptLog(row: any, i: number): RequestLog {
 }
 
 export default function Logs() {
+  const [view, setView] = useState<'requests' | 'system'>('requests')
   const [logs, setLogs] = useState<RequestLog[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -130,7 +132,15 @@ export default function Logs() {
   return (
     <div className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 md:px-6 md:pb-6">
       <div className="sticky top-0 z-20 flex flex-col gap-3 border-b border-gray-200/60 bg-gray-50 py-3 md:flex-row md:items-center md:justify-between dark:border-gray-700/60 dark:bg-gray-900">
-        <h2 className="text-lg font-semibold">通用日志</h2>
+        <div className="flex items-center gap-4">
+          <h2 className="text-lg font-semibold">日志</h2>
+          <div className="flex rounded-lg border border-gray-300 p-0.5 text-xs dark:border-gray-600">
+            <button onClick={() => setView('requests')}
+              className={`rounded-md px-3 py-1 ${view === 'requests' ? 'bg-teal-500 text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'}`}>请求日志</button>
+            <button onClick={() => setView('system')}
+              className={`rounded-md px-3 py-1 ${view === 'system' ? 'bg-teal-500 text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'}`}>系统日志</button>
+          </div>
+        </div>
         <div className="flex gap-2">
           <button onClick={() => exportCSV(filtered, 'request-logs')}
             className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">
@@ -142,6 +152,8 @@ export default function Logs() {
           </button>
         </div>
       </div>
+
+      {view === 'system' ? <SystemLogPanel /> : <>
 
       {/* 错误横幅：后端不可达/出错时显示，不伪造数据 */}
       {error && (
@@ -265,6 +277,7 @@ export default function Logs() {
           </div>
         </div>
       </div>
+      </>}
     </div>
   )
 }

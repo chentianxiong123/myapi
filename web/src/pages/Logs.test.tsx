@@ -38,7 +38,7 @@ describe('Logs 页（通用日志）', () => {
     stubFetch()
     render(<Logs />)
 
-    expect(await screen.findByText('通用日志')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '请求日志' })).toBeInTheDocument()
     expect(screen.getByText('显示 2 / 2 条')).toBeInTheDocument()
     expect(screen.getByText('deepseek-chat')).toBeInTheDocument()
     expect(screen.getByText('agnes-chat')).toBeInTheDocument()
@@ -327,5 +327,24 @@ describe('Logs 页（通用日志）', () => {
     render(<Logs />)
     expect(await screen.findByText('日志加载失败')).toBeInTheDocument()
     expect(screen.getByText('socket break')).toBeInTheDocument()
+  })
+
+  it('切到系统日志：按 /api/system-logs 渲染网关事件', async () => {
+    const sysRows = [
+      { ts: '2026-12-04T10:00:00Z', level: 'info', event: 'startup', message: 'myapi-rs 已启动' },
+      { ts: '2026-12-04T10:01:00Z', level: 'error', event: 'rollup', message: '写失败: disk full' },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      if (String(input).startsWith('/api/system-logs')) {
+        return { ok: true, json: async () => ({ logs: sysRows }) }
+      }
+      return { ok: true, json: async () => ({ logs: [] }) }
+    }))
+    render(<Logs />)
+    fireEvent.click(await screen.findByRole('button', { name: '系统日志' }))
+    expect(await screen.findByText('myapi-rs 已启动')).toBeInTheDocument()
+    expect(screen.getByText('startup')).toBeInTheDocument()
+    expect(screen.getByText('写失败: disk full')).toBeInTheDocument()
+    expect(screen.getAllByText('error').length).toBeGreaterThan(0)
   })
 })
