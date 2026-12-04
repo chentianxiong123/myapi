@@ -166,6 +166,15 @@ pub struct LogEntry {
 /// 记录一条（异步非阻塞，日志失败仅 eprintln 不影响转发）
 pub async fn log_request(root: std::path::PathBuf, entry: LogEntry) {
     let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        // 请求日志三态开关：off=不记，errors_only=只记 status>=400；默认 all 全记。
+        let mode = crate::runtime_settings::get_or(
+            &root,
+            crate::runtime_settings::KEY_REQUEST_LOG_MODE,
+            crate::runtime_settings::DEFAULT_REQUEST_LOG_MODE,
+        );
+        if mode == "off" || (mode == "errors_only" && entry.status < 400) {
+            return Ok(());
+        }
         ensure_ready(&root)?;
         let conn = Connection::open(db_path(&root)).map_err(|e| e.to_string())?;
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;

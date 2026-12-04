@@ -124,11 +124,6 @@ pub fn spawn_model_probe(config: Arc<GatewayConfig>, health: HealthMap) {
                 };
                 let (ok, ttft) = probe_once(&config, &model).await;
                 record_model_sample(&health, &ch.id, &model, ok, ttft, None, 0).await;
-                if ok {
-                    eprintln!("[model-probe] {name}/{model} ok ttft={ttft}ms");
-                } else {
-                    eprintln!("[model-probe] {name}/{model} 探测失败 ttft={ttft}ms");
-                }
             }
         }
     });

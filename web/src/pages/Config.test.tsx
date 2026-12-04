@@ -8,9 +8,10 @@ const REAL_SETTINGS = {
   ok: true,
   items: [
     { key: 'log_retention_days', label: '日志保留天数', default: '30', value: '30', desc: '超期明细聚合后删除', type: 'number' },
-    { key: 'header_passthrough', label: '透传 Headers 默认规则', default: '', value: '', desc: '供应商未配时用', type: 'text' },
-    { key: 'log_requests', label: '记录请求日志', default: 'true', value: 'true', desc: '关掉省磁盘', type: 'bool' },
+    { key: 'rectifier_enabled', label: '请求整流器', default: 'true', value: 'true', desc: '上游参数不兼容时自动降级', type: 'bool' },
+    { key: 'request_log_mode', label: '请求日志(三态)', default: 'all', value: 'all', desc: 'all/errors_only/off', type: 'text' },
     { key: 'panel_password', label: '面板登录密码', default: '', value: '', desc: '设置后面板需登录', type: 'password' },
+    { key: 'header_passthrough', label: '透传 Headers 默认规则', default: '', value: '', desc: '供应商未配时用', type: 'text' },
   ],
 }
 
@@ -61,19 +62,19 @@ describe('Config 页（运行时配置）', () => {
   it('开关（bool）渲染为切换按钮；密码项渲染为密码框', async () => {
     stubFetch()
     render(<Config />)
-    // 开关：aria-label = 记录请求日志
-    const toggle = await screen.findByRole('button', { name: '记录请求日志' })
+    // 开关：aria-label = 请求整流器
+    const toggle = await screen.findByRole('button', { name: '请求整流器' })
     expect(toggle).toBeInTheDocument()
     // 密码框：type=password（多个空值输入中找 password 那个）
     const pwd = screen.getAllByDisplayValue('').find(el => (el as HTMLInputElement).type === 'password')
     expect(pwd).toBeDefined()
   })
 
-  it('切换开关 → POST /api/settings 提交 true→false', async () => {
+  it('编辑请求日志三态 → POST /api/settings 提交 errors_only', async () => {
     const fetchMock = stubFetch()
     render(<><Config /><Toast /></>)
-    await screen.findByRole('button', { name: '记录请求日志' })
-    fireEvent.click(screen.getByRole('button', { name: '记录请求日志' }))
+    await screen.findByText('请求日志(三态)')
+    fireEvent.change(screen.getByDisplayValue('all'), { target: { value: 'errors_only' } })
     fireEvent.click(screen.getAllByRole('button', { name: '保存' })[2])
     await waitFor(() => {
       expect(fetchMock.mock.calls.some((c: any[]) =>
@@ -81,7 +82,7 @@ describe('Config 页（运行时配置）', () => {
     })
     const call = fetchMock.mock.calls.find((c: any[]) =>
       String(c[0]).startsWith('/api/settings') && c[1]?.method === 'POST')!
-    expect(JSON.parse(String(call[1]?.body ?? ''))).toEqual({ key: 'log_requests', value: 'false' })
+    expect(JSON.parse(String(call[1]?.body ?? ''))).toEqual({ key: 'request_log_mode', value: 'errors_only' })
     expect(await screen.findByText('已保存，重启网关后生效')).toBeInTheDocument()
   })
 

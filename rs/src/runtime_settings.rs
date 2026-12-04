@@ -129,8 +129,11 @@ pub const KEY_UPDATE_CHECK_URL: &str = "update_check_url";
 pub const DEFAULT_UPDATE_CHECK_URL: &str = "";
 
 /// 请求日志开关（关掉省磁盘）
-pub const KEY_LOG_REQUESTS: &str = "log_requests";
+/// 请求日志模式（三态）：all=全记（默认）/ errors_only=只记 status≥400 / off=不记。
+/// 保留理由：替换假的 log_requests（面板写了但代码从不读），真正控制 DB 请求日志量。
+pub const KEY_REQUEST_LOG_MODE: &str = "request_log_mode";
 pub const DEFAULT_LOG_REQUESTS: &str = "true";
+pub const DEFAULT_REQUEST_LOG_MODE: &str = "all";
 
 /// 调试：记录完整请求体（默认关，排查完记得关掉）
 pub const KEY_DEBUG_REQUEST_BODY: &str = "debug_request_body";
@@ -156,7 +159,7 @@ pub fn metadata() -> Vec<(&'static str, &'static str, &'static str, &'static str
         (KEY_ROLLUP_INTERVAL_SECS, "聚合间隔(秒)", DEFAULT_ROLLUP_INTERVAL_SECS, "周期 rollup 间隔，0=禁用周期任务", "number"),
         (KEY_LOG_MAX_ROWS, "单次处理上限", DEFAULT_LOG_MAX_ROWS, "单次 rollup 最大行数，0=不限", "number"),
         (KEY_HEADER_PASSTHROUGH, "透传 Headers 默认规则", DEFAULT_HEADER_PASSTHROUGH, "供应商未配时用；*=全部非敏感，re:xxx=正则，空=不透传", "text"),
-        (KEY_LOG_REQUESTS, "记录请求日志", DEFAULT_LOG_REQUESTS, "关掉省磁盘（仍保留聚合统计）", "bool"),
+        (KEY_REQUEST_LOG_MODE, "请求日志(三态)", DEFAULT_REQUEST_LOG_MODE, "all=全记 / errors_only=只记错误 / off=不记；调试抓包是独立开关", "text"),
         (KEY_PANEL_PASSWORD, "面板登录密码", DEFAULT_PANEL_PASSWORD, "设置后访问面板需登录；留空=不启用", "password"),
         (KEY_UPDATE_CHECK_ENABLED, "检查更新", DEFAULT_UPDATE_CHECK_ENABLED, "关掉不检测新版本（手动检查也不查）", "bool"),
         (KEY_UPDATE_CHECK_URL, "更新检测地址", DEFAULT_UPDATE_CHECK_URL, "GitHub Releases API 或返回 {version,url} 的 JSON；空=不检测", "text"),

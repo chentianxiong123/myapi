@@ -231,8 +231,6 @@ async fn forward_model_route(
             let policy = resolve_retry_policy(&config.retry, candidate.channel.retry.as_ref());
             attempts += 1;
             model_attempts += 1;
-            eprintln!("[route-decision] profile={} requested={} model={} channel={} priority={} strategy={:?}",
-                route_name, public_model, candidate.upstream_model, candidate.channel.name, target.priority, route.strategy);
             match forward_one(
                 root,
                 config,
