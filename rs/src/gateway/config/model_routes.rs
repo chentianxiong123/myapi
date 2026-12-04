@@ -5,10 +5,9 @@ use super::super::*;
 #[serde(rename_all = "snake_case")]
 pub enum ModelRouteStrategy {
     #[default]
+    #[serde(alias = "round-robin", alias = "round_robin")]
+    /// 旧配置里的 round-robin/round_robin 读入后按固定顺序处理（轮换已下线）。
     Fallback,
-    #[serde(alias = "round-robin")]
-    /// ⚠️ 已冻结（FROZEN）：兼容旧配置用，不建议新配置；打断缓存命中，禁止新增特性。
-    RoundRobin,
     #[serde(alias = "scored")]
     ScoredFailover,
 }
@@ -33,6 +32,8 @@ pub struct ModelRouteConfig {
     pub candidates: Vec<ModelRouteNode>,
     /// 该链最多尝试多少个节点；0 表示至少走完整条链，但仍受全局上限保护。
     pub max_attempts: usize,
+    /// 已废弃（仅为兼容旧配置反序列化，不参与任何逻辑；轮换已下线）。
+    #[serde(default)]
     pub sticky_requests: usize,
     pub requirements: ModelRouteRequirements,
     pub scoring: ModelRouteScoring,
@@ -135,7 +136,6 @@ pub fn validate_model_routes(
             return Err("链路名称和模型节点不能为空".into());
         }
         if route.max_attempts > 100
-            || route.sticky_requests == 0
             || route.scoring.window == 0
             || route.scoring.window > 1000
             || route.scoring.min_samples == 0

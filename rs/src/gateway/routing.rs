@@ -90,38 +90,15 @@ pub fn model_route_for<'a>(
 }
 
 #[derive(Debug, Clone)]
-struct RotationState {
-    fingerprint: String,
-    index: usize,
-    used: usize,
-}
-#[derive(Debug, Clone)]
 struct ScoredOrderState {
     fingerprint: String,
     updated_at: u64,
     order: Vec<String>,
 }
 
-static ROUTE_ROTATION: std::sync::OnceLock<std::sync::Mutex<HashMap<String, RotationState>>> =
-    std::sync::OnceLock::new();
 static ROUTE_SCORED_ORDER: std::sync::OnceLock<
     std::sync::Mutex<HashMap<String, ScoredOrderState>>,
 > = std::sync::OnceLock::new();
-
-/// 启动时把磁盘上的轮换状态播种回内存（由 runtime_persist 调用）。
-pub fn seed_rotation_state(name: String, fingerprint: String, index: usize, used: usize) {
-    let store = ROUTE_ROTATION.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
-    if let Ok(mut states) = store.lock() {
-        states.insert(
-            name,
-            RotationState {
-                fingerprint,
-                index,
-                used,
-            },
-        );
-    }
-}
 
 /// 启动时把磁盘上的评分排序播种回内存。
 pub fn seed_scored_order_state(
@@ -379,53 +356,6 @@ pub async fn model_route_targets(
 
     match route.strategy {
         ModelRouteStrategy::Fallback => {}
-        ModelRouteStrategy::RoundRobin => {
-            // ⚠️ FROZEN / DEPRECATED（2026-12-04）：轮换会主动把请求挪到另一模型/通道，
-            // 打断上游 prompt cache 命中（与黏性路由/渠道亲和直接冲突），且与 scored_failover
-            // 同为“决定链内谁先”的重复机制。代码保留兼容旧配置，但不再维护、不再扩展。
-            // 新配置请用 fallback 或 scored_failover；此分支禁止新增特性。
-            let fingerprint = targets
-                .iter()
-                .map(|t| format!("{}:{}", t.model, t.priority))
-                .collect::<Vec<_>>()
-                .join("|");
-            let store = ROUTE_ROTATION.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
-            let mut persist_rot: Option<(String, usize, usize)> = None;
-            if let Ok(mut states) = store.lock() {
-                let state = states
-                    .entry(route_name.to_string())
-                    .or_insert_with(|| RotationState {
-                        fingerprint: String::new(),
-                        index: 0,
-                        used: 0,
-                    });
-                if state.fingerprint != fingerprint {
-                    state.fingerprint = fingerprint.clone();
-                    state.index = 0;
-                    state.used = 0;
-                }
-                let index = state.index % targets.len();
-                targets.rotate_left(index);
-                state.used += 1;
-                if state.used >= route.sticky_requests.max(1) {
-                    state.index = (index + 1) % targets.len();
-                    state.used = 0;
-                }
-                persist_rot = Some((fingerprint, state.index, state.used));
-            } // 释放锁后再 await 持久化，避免在锁内 await 导致 future 非 Send
-            if let Some((fp, index, used)) = persist_rot {
-                if let Some(root) = crate::gateway::runtime_persist::runtime_root() {
-                    crate::gateway_logs::persist_route_rotation(
-                        root,
-                        route_name.to_string(),
-                        fp,
-                        index,
-                        used,
-                    )
-                    .await;
-                }
-            }
-        }
         ModelRouteStrategy::ScoredFailover => {
             // priority 是用户基线；先按 priority 降序稳定分组，只在同级内依据健康数据重排。
             targets.sort_by(|a, b| b.priority.cmp(&a.priority));

@@ -40,17 +40,6 @@ pub async fn seed_from_disk(health: &crate::gateway::HealthMap) {
     }
 }
 
-/// 播种轮换位置（启动时调用一次）。
-pub fn seed_rotation() {
-    let Some(root) = runtime_root() else {
-        return;
-    };
-    let rows = crate::gateway_logs::load_route_rotation(&root);
-    for (name, fingerprint, index, used) in rows {
-        crate::gateway::seed_rotation_state(name, fingerprint, index, used);
-    }
-}
-
 /// 播种评分排序（启动时调用一次）。
 pub fn seed_scored_order() {
     let Some(root) = runtime_root() else {

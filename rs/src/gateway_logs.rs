@@ -116,12 +116,6 @@ fn ensure_ready(root: &std::path::Path) -> Result<(), String> {
             degeneration INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_mhs_model ON model_health_samples(upstream_model, id);
-        CREATE TABLE IF NOT EXISTS route_rotation (
-            name TEXT PRIMARY KEY,
-            fingerprint TEXT NOT NULL,
-            rot_index INTEGER NOT NULL DEFAULT 0,
-            used INTEGER NOT NULL DEFAULT 0
-        );
         CREATE TABLE IF NOT EXISTS route_scored_order (
             name TEXT NOT NULL,
             priority INTEGER NOT NULL,
@@ -870,62 +864,6 @@ pub fn load_model_samples(
     out
 }
 
-/// 持久化轮换状态。
-pub async fn persist_route_rotation(
-    root: std::path::PathBuf,
-    name: String,
-    fingerprint: String,
-    index: usize,
-    used: usize,
-) {
-    let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
-        ensure_ready(&root)?;
-        let conn = Connection::open(db_path(&root)).map_err(|e| e.to_string())?;
-        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
-        conn.execute(
-            "INSERT INTO route_rotation (name, fingerprint, rot_index, used) VALUES (?1,?2,?3,?4)
-             ON CONFLICT(name) DO UPDATE SET fingerprint=excluded.fingerprint, rot_index=excluded.rot_index, used=excluded.used",
-            params![name, fingerprint, index as i64, used as i64],
-        ).map_err(|e| e.to_string())?;
-        Ok(())
-    }).await;
-    if let Ok(Err(e)) = res {
-        eprintln!("[route-rotation] 写失败: {}", e);
-    }
-}
-
-pub fn load_route_rotation(root: &std::path::Path) -> Vec<(String, String, usize, usize)> {
-    if ensure_ready(root).is_err() {
-        return Vec::new();
-    }
-    let Ok(conn) = Connection::open(db_path(root)) else {
-        return Vec::new();
-    };
-    let Ok(mut stmt) =
-        conn.prepare("SELECT name, fingerprint, rot_index, used FROM route_rotation")
-    else {
-        return Vec::new();
-    };
-    let Ok(rows) = stmt.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, i64>(2)? as usize,
-            row.get::<_, i64>(3)? as usize,
-        ))
-    }) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for row in rows {
-        match row {
-            Ok(v) => out.push(v),
-            Err(_) => {}
-        }
-    }
-    out
-}
-
 /// 持久化评分排序结果（跨重启保持动态顺序，直到重排间隔过期）。
 pub async fn persist_scored_order(
     root: std::path::PathBuf,
@@ -1084,18 +1022,6 @@ mod runtime_persist_tests {
         assert!(samples
             .iter()
             .any(|(_, m, ok, ttft, deg)| m == "gpt-x" && !*ok && *ttft == 0 && *deg));
-        // 轮换
-        persist_route_rotation(
-            dir.path().to_path_buf(),
-            "coding".into(),
-            "a|b".into(),
-            1,
-            3,
-        )
-        .await;
-        let rot = load_route_rotation(dir.path());
-        assert_eq!(rot.len(), 1);
-        assert_eq!(rot[0], ("coding".to_string(), "a|b".to_string(), 1, 3));
         // 评分排序
         persist_scored_order(
             dir.path().to_path_buf(),

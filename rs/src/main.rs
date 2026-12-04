@@ -522,9 +522,8 @@ pub(crate) async fn main() {
     }
     // 首次启动无 gateway.yaml → 自动生成默认模板（不覆盖已有文件）
     gateway::ensure_default_gateway_yaml(&state.root);
-    // 命名模型链运行时状态：设置持久化 root 并从磁盘播种（健康样本/轮换/评分/决策跨重启保留）
+    // 命名模型链运行时状态：设置持久化 root 并从磁盘播种（健康样本/评分/决策跨重启保留）
     gateway::set_runtime_root(state.root.clone());
-    gateway::seed_rotation();
     gateway::seed_scored_order();
     gateway::seed_decisions();
     gateway::seed_from_disk(&state.health).await;
