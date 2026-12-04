@@ -191,35 +191,34 @@ pub enum RoutingStrategy {
 }
 
 /// 路由策略配置
+/// 通道选择配置。
+/// 注：routing.max_retries 已删除——它是幽灵配置（生产代码从不读取、与 retry.max_retries
+/// 同名重复），真正生效的重试次数在 retry.max_retries。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoutingConfig {
+    /// 保留理由：通道选择策略（latency-based/weight 等）入口，forward.rs 每次选通道都读。
     #[serde(default)]
     pub strategy: RoutingStrategy,
-    /// 最大重试数（failover 尝试多少条通道）
-    #[serde(default = "def_max_retries")]
-    pub max_retries: usize,
-    /// 前端保存路径：熔断器在 routing 段下（嵌套）；读时优先，回退顶层 circuit_breaker（向后兼容）
+    /// 保留理由：前端保存路径在 routing 段下（嵌套）；读时优先，回退顶层 circuit_breaker（兼容）。
     #[serde(default)]
     pub circuit_breaker: Option<CircuitBreakerConfig>,
-    /// 前端保存路径：黏性在 routing 段下；优先，回退顶层 sticky
+    /// 保留理由：前端保存路径在 routing 段下；读时优先，回退顶层 sticky（兼容）。
     #[serde(default)]
     pub sticky: Option<StickyConfig>,
-    /// 前端保存路径：超时在 routing 段下；优先，回退顶层 timeout
+    /// 保留理由：前端保存路径在 routing 段下；读时优先，回退顶层 timeout（兼容）。
     #[serde(default)]
     pub timeout: Option<TimeoutConfig>,
-    /// 延迟滑动窗口秒（TTFT 统计窗口，前端可配）
+    /// ⚠️ 待清理：全代码库仅此字段定义，注释自承“仅存档”，不参与任何逻辑。
     #[serde(default)]
     pub latency_window_seconds: Option<u64>,
-    /// 全熔断兜底策略（keep-all/fail，前端可配）
+    /// 保留理由：全熔断兜底策略（keep-all/fail）在 routing.rs:691/904 真实生效。
     #[serde(default)]
     pub when_all_unhealthy: Option<String>,
 }
 
-pub(crate) fn def_max_retries() -> usize { 3 }
-
 impl Default for RoutingConfig {
     fn default() -> Self {
-        Self { strategy: RoutingStrategy::default(), max_retries: def_max_retries(),
+        Self { strategy: RoutingStrategy::default(),
             circuit_breaker: None, sticky: None, timeout: None, latency_window_seconds: None, when_all_unhealthy: None }
     }
 }

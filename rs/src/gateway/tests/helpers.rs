@@ -20,7 +20,7 @@ pub(super) fn health_map() -> HealthMap {
 
 pub(super) fn two_chan_cfg(strategy: RoutingStrategy) -> GatewayConfig {
     let mut cfg = GatewayConfig::default();
-    cfg.routing = RoutingConfig { strategy, max_retries: 3, ..Default::default() };
+    cfg.routing = RoutingConfig { strategy, ..Default::default() };
     cfg.sticky = StickyConfig { enabled: false, ttl_seconds: 300, ..Default::default() };
     cfg.providers.push(Provider {
         name: "p1".into(), base_url: "http://x/v1".into(), disabled: false,

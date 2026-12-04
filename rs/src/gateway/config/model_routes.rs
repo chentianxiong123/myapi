@@ -31,6 +31,8 @@ pub struct ModelRouteConfig {
     pub priority_mode: PriorityMode,
     pub candidates: Vec<ModelRouteNode>,
     /// 该链最多尝试多少个节点；0 表示至少走完整条链，但仍受全局上限保护。
+    /// 保留理由：forward.rs:186 真实读取——控制“一条请求试几个模型节点”（链的宽度），
+    /// 与 retry.max_retries（每个节点试几条通道）是嵌套的两层，不是重复。
     pub max_attempts: usize,
     /// 已废弃（仅为兼容旧配置反序列化，不参与任何逻辑；轮换已下线）。
     #[serde(default)]

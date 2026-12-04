@@ -95,7 +95,7 @@ async fn providers_roundtrip_via_gateway_yaml() {
 #[tokio::test]
 async fn routing_roundtrip() {
     let (router, _d) = test_router().await;
-    let routing = serde_json::json!({"routing": {"strategy": "latency", "max_retries": 3}});
+    let routing = serde_json::json!({"routing": {"strategy": "latency"}});
     let (st, j) = http_post(router.clone(), "/api/routing", routing).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(j.get("ok").and_then(|v| v.as_bool()), Some(true));

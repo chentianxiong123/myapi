@@ -4,7 +4,9 @@ use super::super::*;
 /// 重试策略（全局默认，每通道可用 retry 字段覆盖部分项）。学 LiteLLM retry/allowed_fails_policy
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RetryConfig {
-    /// 最大重试次数（failover 尝试多少条通道）
+    /// 最大重试次数（failover 尝试多少条通道）。
+    /// 保留理由：forward.rs:220/341 真实读取——限制“每个模型节点最多试几条通道”（单点容灾深度）。
+    /// 注意：这是唯一生效的重试次数；routing 段曾有一个同名幽灵字段已删除。
     #[serde(default = "def_retry_max")]
     pub max_retries: usize,
     /// 哪些状态码可重试（failover 到其他通道）

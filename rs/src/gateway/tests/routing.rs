@@ -421,7 +421,6 @@ fn ordered_candidates_filters_by_capability() {
 #[tokio::test]
 async fn ordered_candidates_pin_first_and_chain() {
     let mut cfg = GatewayConfig::default();
-    cfg.routing.max_retries = 3;
     cfg.providers.push(Provider {
         name: "p1".into(),
         base_url: "http://x/v1".into(),
