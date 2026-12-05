@@ -19,9 +19,23 @@ pub fn list_models(config: &GatewayConfig) -> Vec<serde_json::Value> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for (name, route) in &config.model_routes {
+        // ① 链名 + public_models 别名（下游正常入口）
         for alias in std::iter::once(name).chain(route.public_models.iter().filter(|a| *a != name)) {
             if seen.insert(alias.clone()) {
-                out.push(serde_json::json!({ "id": alias, "object": "model", "owned_by": "model_route" }));
+                out.push(serde_json::json!({
+                    "id": alias, "object": "model", "owned_by": "model_route",
+                    "route": name
+                }));
+            }
+        }
+        // ② 链内具体模型（面板测试台用）：选具体模型测链路内单点，
+        //    但仍归属该链（route 字段），不绕过链的健康路由/退化换模型。
+        for node in &route.candidates {
+            if seen.insert(node.model.clone()) {
+                out.push(serde_json::json!({
+                    "id": node.model, "object": "model", "owned_by": "model_route",
+                    "route": name
+                }));
             }
         }
     }

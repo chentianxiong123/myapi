@@ -213,7 +213,9 @@ async fn forward_model_route(
     downstream_headers: Option<&axum::http::HeaderMap>,
     client_proto: super::protocol_path::ClientProtocol,
 ) -> axum::response::Response {
-    let targets = model_route_targets(config, public_model, payload, health)
+    // 测试台选了具体模型（非链名）→ 锁定单点测这一个，不 failover
+    let lock = if *public_model != *route_name { Some(public_model) } else { None };
+    let targets = model_route_targets(config, public_model, payload, health, lock)
         .await
         .unwrap_or_default();
     if targets.is_empty() {

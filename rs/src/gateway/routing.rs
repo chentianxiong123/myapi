@@ -136,7 +136,8 @@ pub fn model_route_for<'a>(
     config: &'a GatewayConfig,
     requested_model: &str,
 ) -> Option<(&'a str, &'a ModelRouteConfig)> {
-    config
+    // ① 链名 / public_models 别名
+    if let Some(found) = config
         .model_routes
         .iter()
         .find(|(name, route)| {
@@ -146,6 +147,16 @@ pub fn model_route_for<'a>(
                     .iter()
                     .any(|alias| alias == requested_model)
         })
+        .map(|(name, route)| (name.as_str(), route))
+    {
+        return Some(found);
+    }
+    // ② 链内具体模型名（面板测试台选具体模型）：归属它所在的链，
+    //    仍走链的健康路由/退化换模型，不绕过链边界。
+    config
+        .model_routes
+        .iter()
+        .find(|(_, route)| route.candidates.iter().any(|n| n.model == requested_model))
         .map(|(name, route)| (name.as_str(), route))
 }
 
@@ -341,8 +352,14 @@ pub async fn model_route_targets(
     requested_model: &str,
     payload: &serde_json::Value,
     health: &HealthMap,
+    // 面板测试台选具体模型时锁定单点：只测这一个，不 failover 到链内其他模型。
+    lock_model: Option<&str>,
 ) -> Option<Vec<ModelRouteTarget>> {
     let (route_name, route) = model_route_for(config, requested_model)?;
+    if let Some(lock) = lock_model {
+        let node = route.candidates.iter().find(|n| n.model == lock)?;
+        return Some(vec![ModelRouteTarget { model: node.model.clone(), priority: node.priority }]);
+    }
     let input_tokens = estimate_input_tokens(payload);
     let mut required = detect_required_caps(payload);
     for cap in &route.requirements.capabilities {
