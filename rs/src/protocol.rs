@@ -17,8 +17,12 @@ mod chat_to_anthropic;
 pub(crate) use chat_to_anthropic::*;
 mod responses;
 pub(crate) use responses::*;
+mod responses_anthropic;
+pub(crate) use responses_anthropic::*;
 mod reasoning;
 pub(crate) use reasoning::*;
+mod reasoning_bridge;
+pub(crate) use reasoning_bridge::*;
 
 #[cfg(test)]
 mod tests;

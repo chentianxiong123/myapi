@@ -22,6 +22,7 @@ bytes = "1"
 sha2 = "0.10"
 hmac = "0.12"
 http-body-util = "0.1"
+base64 = "0.23.1"
 
 [dev-dependencies]
 # HTTP 集成测试：axum oneshot 要 tower ServiceExt + http-body-util 读 body

@@ -819,6 +819,7 @@ name = "myapi"
 version = "1.4.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "bytes",
  "futures-core",
  "futures-util",
