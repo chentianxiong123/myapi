@@ -57,6 +57,43 @@ impl S {
     }
 }
 
+/// 从 gateway.yaml 的 channels[].base_url 推断用到的 models.dev provider id。
+/// 匹配规则：base_url 的主机名包含 provider id（如 "agnes.xxx.com" → agnes）。
+/// 推断不出来就返回空 → sync 会全量同步（调用方可显式 --providers 覆盖）。
+fn used_providers(root: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(root.join("config").join("gateway.yaml")) else {
+        return Vec::new();
+    };
+    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(&text) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut scan = |url: &str| {
+        let host = url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or("");
+        for p in ["agnes", "sensenova", "deepseek", "moonshotai", "zhipuai", "minimax", "stepfun", "siliconflow", "volcengine", "qwen", "openrouter", "openai", "anthropic", "google"] {
+            if host.contains(p) && !out.iter().any(|x| x == p) {
+                out.push(p.to_string());
+            }
+        }
+    };
+    // 结构：providers[].base_url + providers[].channels[].base_url
+    if let Some(ps) = doc.get("providers").and_then(|v| v.as_sequence()) {
+        for p in ps {
+            if let Some(url) = p.get("base_url").and_then(|v| v.as_str()) {
+                scan(url);
+            }
+            if let Some(chs) = p.get("channels").and_then(|v| v.as_sequence()) {
+                for ch in chs {
+                    if let Some(url) = ch.get("base_url").and_then(|v| v.as_str()) {
+                        scan(url);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// 命令行入口（对照 myapi / agent-sync CLI）：
 /// myapi check|models|list|apply [--config PATH]
 /// 不带子命令时按 web 面板启动（向后兼容）
@@ -76,6 +113,7 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
             | "sync"
             | "probe"
             | "model-info"
+            | "catalog"
             | "import-ccswitch"
             | "status"
             | "settings"
@@ -296,7 +334,7 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
     } else if cmd == "probe" {
         crate::cli::probe(&cfg, &hosts_csv)
     } else if cmd == "model-info" {
-        // 查 OpenRouter 模型目录：接入新模型时自动补 capabilities/上下文/输出上限
+        // 查 models.dev 模型目录：接入新模型时自动补 capabilities/上下文/输出上限
         // 用法：myapi model-info <model>
         let model = args
             .iter()
@@ -305,6 +343,34 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
             .cloned()
             .unwrap_or_default();
         crate::cli::model_info(&model).await
+    } else if cmd == "catalog" {
+        // 同步 models.dev 模型目录（index → 分片 → sqlite，hash 增量 + ETag）
+        // 用法：myapi catalog [--sync] [--providers agnes,sensenova]
+        //   不带 --providers 时只同步 gateway.yaml 里实际用到的 provider（弱网按需）
+        //   不带 --sync 时打印当前库统计
+        let do_sync = args.iter().any(|a| a == "--sync");
+        if do_sync {
+            let only: Vec<String> = args
+                .iter()
+                .position(|a| a == "--providers")
+                .and_then(|i| args.get(i + 1))
+                .map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+                .unwrap_or_else(|| used_providers(&root()));
+            match crate::core::model_catalog::sync(&only).await {
+                Ok(r) => serde_json::json!({"ok": true, "report": r}),
+                Err(e) => serde_json::json!({"ok": false, "error": e}),
+            }
+        } else {
+            let n: i64 = rusqlite::Connection::open(
+                crate::core::model_catalog::db_path())
+                .and_then(|c| {
+                    // WAL 模式下数据可能在 -wal 里：先 checkpoint 再统计
+                    let _ = c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+                    c.query_row("SELECT COUNT(*) FROM model_catalog", [], |r| r.get(0))
+                })
+                .unwrap_or(0);
+            serde_json::json!({"ok": true, "models_stored": n, "hint": "myapi catalog --sync 同步目录"})
+        }
     } else if cmd == "import-ccswitch" {
         // 一次性导入 cc-switch 的 provider 资产 → gateway.yaml
         // 用法：myapi import-ccswitch --db <cc-switch.db路径> [--config gateway.yaml路径]
@@ -444,11 +510,9 @@ pub fn build_router(state: S) -> Router {
         .route("/api/sync/check", post(post_sync_check))
         .route("/api/apply", post(post_apply))
         .route("/api/adapters", get(|| async { axum::Json(serde_json::json!({"ok": true, "names": api::get_adapters_info().get("names").cloned().unwrap_or_default(), "hosts": api::get_adapters_info().get("hosts").cloned().unwrap_or_default(), "adapter_instances": api::get_adapters_info().get("adapter_instances").cloned().unwrap_or_default(), "targets": api::get_adapters_info().get("targets").cloned().unwrap_or_default(), "strategies": api::get_adapters_info().get("strategies").cloned().unwrap_or_default()})) }))
-        .route("/api/models", get(|| async { axum::Json(api::get_models().await) }))
         .route("/api/probe", post(post_probe))
         .route("/api/probe/cache", get(get_probe_cache).post(post_probe_cache))
         .route("/api/model-info", get(get_model_info))
-        .route("/api/panel/config", get(|| async { axum::Json(api::get_panel_config()) }).post(post_panel_config))
         .route("/api/update/check", get(get_update_check))
         .route("/api/version", get(|| async { let v = api::get_version(); axum::Json(serde_json::json!({"ok": true, (crate::adapters::DEFAULT_PROVIDER_ID): v.get(crate::adapters::DEFAULT_PROVIDER_ID).cloned().unwrap_or_default(), "agent_sync": v.get("agent_sync").cloned().unwrap_or_default(), "adapters": v.get("adapters").cloned().unwrap_or_default()})) }))
         .route("/api/run", post(post_run))

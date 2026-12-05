@@ -180,9 +180,11 @@ pub(crate) async fn get_model_routes(State(s): State<S>) -> axum::response::Resp
             let Some(route) = config.model_routes.iter().find(|(n, _)| *n == name).map(|(_, r)| r) else { continue; };
             let caps = gateway::chain_capabilities(&config, route);
             let ctx = gateway::chain_context_window(&config, route);
+            let max_out = gateway::chain_max_output(&config, route);
             if let Some(m) = cfg.as_object_mut() {
                 m.insert("capabilities".into(), json!(caps));
                 if ctx > 0 { m.insert("context_window".into(), json!(ctx)); }
+                if max_out > 0 { m.insert("max_output".into(), json!(max_out)); }
             }
         }
     }

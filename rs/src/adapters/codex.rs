@@ -54,7 +54,7 @@ impl Adapter for CodexAdapter {
         }
         if seen.is_empty() { return None; }
         let models = seen.into_iter().map(|id| ModelIR {
-            id, context_window: 512000, max_tokens: 16384,
+            id, context_window: 0, max_tokens: 0,
             input_modes: vec!["text".into()], reasoning: true, extra: Default::default(),
         }).collect();
         Some(ProviderIR {
@@ -71,8 +71,9 @@ impl Adapter for CodexAdapter {
     fn render(&self, ir: &ProviderIR) -> Rendered {
         if ir.models.is_empty() { return Rendered::Text(String::new()); }
         let base = ir.base_url.trim_end_matches('/');
-        let ctx_win = ir.meta.get("context_window").and_then(|v| v.as_u64()).unwrap_or(512000);
-        let auto_compact = ir.meta.get("auto_compact_token_limit").and_then(|v| v.as_u64()).unwrap_or(200000);
+        // 链属性（候选最大值）：链没给就是 None → 不写进配置（不兜底、不造假值）
+        let ctx_win = ir.meta.get("chain_context_window").and_then(|v| v.as_u64());
+        let max_out = ir.meta.get("chain_max_output").and_then(|v| v.as_u64());
         let mut providers: Vec<Value> = Vec::new();
         // 新设计：response 协议只接 codex，其他端点全接 chat。
         // Codex 单模型入口：只取 protocol=response 的链；若网关没配 response 链则该客户端无模型（明确不混用）。
@@ -80,9 +81,18 @@ impl Adapter for CodexAdapter {
         if inject_names.is_empty() { return Rendered::Text(String::new()); }
         let default_model = inject_names.first().cloned().unwrap_or_default();
         let catalog_models: Vec<Value> = inject_names.iter().map(|m| json!({"model": m, "displayName": m})).collect();
-        let config = format!(
-            "model_provider = \"custom\"\nmodel = \"{}\"\nreview_model = \"{}\"\nmodel_context_window = {}\nmodel_auto_compact_token_limit = {}\n\n[model_providers]\n[model_providers.custom]\nname = \"custom\"\nwire_api = \"responses\"\nrequires_openai_auth = true\nbase_url = \"{}\"\n",
-            default_model, default_model, ctx_win, auto_compact, base);
+        let mut config = format!(
+            "model_provider = \"custom\"\nmodel = \"{}\"\nreview_model = \"{}\"\n",
+            default_model, default_model);
+        // 链给了窗口/输出才写（链没给 → 不写，让 codex 用自己的默认，不塞假值）
+        if let Some(ctx) = ctx_win {
+            config.push_str(&format!("model_context_window = {}\n", ctx));
+        }
+        if let Some(mo) = max_out {
+            config.push_str(&format!("model_max_output_tokens = {}\n", mo));
+        }
+        config.push_str(&format!(
+            "\n[model_providers]\n[model_providers.custom]\nname = \"custom\"\nwire_api = \"responses\"\nrequires_openai_auth = true\nbase_url = \"{}\"\n", base));
         providers.push(json!({
             "name": default_model,
             "notes": DEFAULT_PROVIDER_ID,

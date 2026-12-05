@@ -42,10 +42,12 @@ async fn pull_target(cfg: &SyncConfig) -> Result<(ProviderIR, usize), String> {
     let mut effective = cfg.clone();
     let auto_routes = client.list_model_routes().await.map_err(|e| e.to_string())?;
     if !auto_routes.is_empty() {
-        let (chat, response, caps) = split_routes_by_protocol(&auto_routes);
+        let (chat, response, caps, ctx_map, out_map) = split_routes_by_protocol(&auto_routes);
         effective.myapi.model_routes = chat;
         effective.myapi.model_routes_response = response;
         effective.myapi.chain_capabilities = caps;
+        effective.myapi.chain_context_window = ctx_map;
+        effective.myapi.chain_max_output = out_map;
     } else {
         // 网关可达但没配链 → 明确清空，什么都不下发
         effective.myapi.model_routes.clear();
@@ -61,15 +63,24 @@ async fn pull_target(cfg: &SyncConfig) -> Result<(ProviderIR, usize), String> {
 /// 把网关拉到的 [(链名, protocol, capabilities)] 分成 chat / response 两组，
 /// 并把每条链的能力记进 meta（供适配器声明“支持识图/思考”），纯函数便于测试。
 pub(crate) fn split_routes_by_protocol(
-    routes: &[(String, String, Vec<String>)],
-) -> (Vec<String>, Vec<String>, HashMap<String, Vec<String>>) {
-    let chat = routes.iter().filter(|(_, p, _)| p == "chat").map(|(n, _, _)| n.clone()).collect();
-    let response = routes.iter().filter(|(_, p, _)| p == "response").map(|(n, _, _)| n.clone()).collect();
+    routes: &[(String, String, Vec<String>, u64, u64)],
+) -> (
+    Vec<String>,
+    Vec<String>,
+    HashMap<String, Vec<String>>,
+    HashMap<String, u64>,
+    HashMap<String, u64>,
+) {
+    let chat = routes.iter().filter(|(_, p, ..)| p == "chat").map(|(n, ..)| n.clone()).collect();
+    let response = routes.iter().filter(|(_, p, ..)| p == "response").map(|(n, ..)| n.clone()).collect();
     let caps: HashMap<String, Vec<String>> = routes
         .iter()
-        .map(|(n, _, c)| (n.clone(), c.clone()))
+        .map(|(n, _, c, ..)| (n.clone(), c.clone()))
         .collect();
-    (chat, response, caps)
+    // 链窗口/输出（候选最大值）：链没给就是 0，meta 里不下发（不兜底）
+    let ctx_map: HashMap<String, u64> = routes.iter().map(|(n, .., ctx, _)| (n.clone(), *ctx)).collect();
+    let out_map: HashMap<String, u64> = routes.iter().map(|(n, .., _, out)| (n.clone(), *out)).collect();
+    (chat, response, caps, ctx_map, out_map)
 }
 
 /// 对应 myapi check
@@ -323,11 +334,11 @@ mod protocol_split_tests {
     #[test]
     fn split_routes_by_protocol_groups_chat_and_response() {
         let routes = vec![
-            ("flash".to_string(), "chat".to_string(), vec!["vision".to_string()]),
-            ("pro".to_string(), "chat".to_string(), vec![]),
-            ("gpt".to_string(), "response".to_string(), vec![]),
+            ("flash".to_string(), "chat".to_string(), vec!["vision".to_string()], 131072, 65536),
+            ("pro".to_string(), "chat".to_string(), vec![], 0, 0),
+            ("gpt".to_string(), "response".to_string(), vec![], 200000, 32768),
         ];
-        let (chat, response, caps) = split_routes_by_protocol(&routes);
+        let (chat, response, caps, ctx_map, out_map) = split_routes_by_protocol(&routes);
         assert_eq!(chat, vec!["flash", "pro"]);
         assert_eq!(response, vec!["gpt"]);
         // 不混用：response 链不会进 chat 组
@@ -335,13 +346,18 @@ mod protocol_split_tests {
         // 能力按链名记下来（下游据此声明识图等）
         assert_eq!(caps.get("flash").map(|v| v.as_slice()), Some(&["vision".to_string()][..]));
         assert!(caps.get("pro").map(|v| v.is_empty()).unwrap_or(false));
+        // 链窗口/输出：候选最大值；链没给就是 0（不兜底）
+        assert_eq!(ctx_map.get("flash"), Some(&131072));
+        assert_eq!(out_map.get("flash"), Some(&65536));
+        assert_eq!(ctx_map.get("pro"), Some(&0));
+        assert_eq!(ctx_map.get("gpt"), Some(&200000));
     }
 
     #[test]
     fn split_routes_defaults_unknown_protocol_to_chat() {
         // 网关旧配置无 protocol 字段时 list_model_routes 返回 "chat"，这里确保不会误分到 response
-        let routes = vec![("legacy".to_string(), "chat".to_string(), vec![])];
-        let (chat, response, _) = split_routes_by_protocol(&routes);
+        let routes = vec![("legacy".to_string(), "chat".to_string(), vec![], 0, 0)];
+        let (chat, response, ..) = split_routes_by_protocol(&routes);
         assert_eq!(chat, vec!["legacy"]);
         assert!(response.is_empty());
     }

@@ -58,6 +58,9 @@ pub struct ChannelModel {
     /// 模型级上下文窗口（token）：上下文错误反馈时跳过装不下的（配置时填，运行时零成本）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<i64>,
+    /// 模型级最大输出（token）：链汇总取候选最大值后下发给 agent（与 context_window 对称）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output: Option<i64>,
 }
 
 /// 供应商：上游一个厂商（含密钥池 + 多条通道）

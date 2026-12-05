@@ -51,8 +51,8 @@ impl PicoclawAdapter {
         for e in cpa_entries {
             models.push(ModelIR {
                 id: e.get("model_name").and_then(|v| v.as_str()).unwrap_or("").into(),
-                context_window: 128000,
-                max_tokens: 16384,
+                context_window: 0,
+                max_tokens: 0,
                 input_modes: vec!["text".into()],
                 reasoning: false,
                 extra: Default::default(),

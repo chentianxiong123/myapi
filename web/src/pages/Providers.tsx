@@ -238,7 +238,7 @@ export default function Providers() {
     ps[pidx].channels[cidx].models.splice(midx, 1)
     setProviders(ps)
   }
-  function updateChannelModel(pidx: number, cidx: number, midx: number, field: 'name' | 'alias' | 'protocol' | 'kind' | 'capabilities' | 'context_window', value: any) {
+  function updateChannelModel(pidx: number, cidx: number, midx: number, field: 'name' | 'alias' | 'protocol' | 'kind' | 'capabilities' | 'context_window' | 'max_output', value: any) {
     const ps = [...providers]
     const m = { ...ps[pidx].channels[cidx].models[midx] } as any
     m[field] = value
@@ -246,13 +246,13 @@ export default function Providers() {
     setProviders(ps)
   }
 
-  /** 查 OpenRouter 模型目录，自动填能力 + 上下文窗口；查不到就提醒手填 */
+  /** 查 models.dev 模型目录，自动填能力 + 上下文窗口；查不到就提醒手填 */
   async function lookupModelInfo(pidx: number, cidx: number, midx: number) {
     const m = providers[pidx].channels[cidx].models[midx]
     const name = (m.name || '').trim()
     if (!name) { toast('先填上游真实模型名'); return }
     try {
-      const res = await fetchJSON<{ ok: boolean; error?: string; caps?: { gateway_capabilities?: string[]; context_window?: number; max_output?: number; name?: string } }>(
+      const res = await fetchJSON<{ ok: boolean; error?: string; caps?: { vision?: boolean; thinking?: boolean; file?: boolean; context_window?: number; max_output?: number; name?: string } }>(
         `/api/model-info?q=${encodeURIComponent(name)}`)
       if (!res.ok) {
         // 目录里没有这个模型 → 明确提醒手填（不猜、不乱填）
@@ -260,9 +260,16 @@ export default function Providers() {
         return
       }
       const caps = res.caps || {}
-      const gatewayCaps = caps.gateway_capabilities || []
+      // 网关能力词表：vision / thinking / pdf（由后端按目录字段归一）
+      const gatewayCaps = [
+        caps.vision ? 'vision' : '',
+        caps.thinking ? 'thinking' : '',
+        caps.file ? 'pdf' : '',
+      ].filter(Boolean)
       updateChannelModel(pidx, cidx, midx, 'capabilities', gatewayCaps)
       if (caps.context_window) updateChannelModel(pidx, cidx, midx, 'context_window', caps.context_window)
+      // max_output 写进通道模型（新增字段，与 context_window 对称）
+      if (caps.max_output) updateChannelModel(pidx, cidx, midx, 'max_output', caps.max_output)
       const extra = caps.max_output ? `，最大输出 ${caps.max_output}` : ''
       toast(`已按目录填 ${name}：能力 [${gatewayCaps.join(',') || '无'}]，上下文 ${caps.context_window || '?'}${extra}`)
     } catch (e: any) {

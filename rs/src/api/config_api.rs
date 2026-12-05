@@ -1,23 +1,6 @@
 //! config_api（精确拆分）
 use super::*;
 
-pub fn get_panel_config() -> Value {
-    let (_, bind) = panel_cfg();
-    let (auth, _) = panel_cfg();
-    let g = gateway_cfg();
-    let upstreams = g.upstreams;
-    json!({
-        "ok": true, "auth_set": !auth.is_empty(), "bind": bind,
-        "topology": {
-            "listen": g.listen,
-            "panel_port": g.panel_port,
-            "upstream_count": upstreams.len(),
-            "upstreams": upstreams,
-            "nginx_needed": upstreams.len() > 1,
-        }
-    })
-}
-
 /// 对应 set_panel_config()：写 gateway.yaml panel 段
 pub fn set_panel_config(payload: &Value) -> Value {
     let path = root().join("config").join("gateway.yaml");
@@ -78,20 +61,12 @@ pub fn set_probe_cache(payload: &Value) -> Value {
     }
 }
 
-/// 对应 get_models()：网关模型列表（模型能力已由链能力接管，不再有 per-model 覆盖）
-pub async fn get_models() -> Value {
-    let cfg = match crate::core::config::SyncConfig::load(None) {
-        Ok(c) => c, Err(e) => return json!({"ok": false, "error": e, "models": [], (crate::adapters::DEFAULT_PROVIDER_ID): {}}),
-    };
-    let cli = crate::core::gateway_client::GatewayClient::new(&cfg.myapi.base_url, &cfg.myapi.api_key, 8);
-    let models = match cli.list_models().await {
-        Ok(m) => m, Err(e) => return json!({"ok": false, "error": e.to_string(), "models": [], (crate::adapters::DEFAULT_PROVIDER_ID): {}}),
-    };
-    let myapi = json!({"context_window": cfg.myapi.context_window, "max_tokens": cfg.myapi.max_tokens,
-                     "auto_compact_token_limit": cfg.myapi.auto_compact_token_limit});
-    let list: Vec<Value> = models.iter().map(|m| json!({"id": m.id})).collect();
-    json!({"ok": true, (crate::adapters::DEFAULT_PROVIDER_ID): myapi, "models": list})
-}
+// 已删：get_models() —— CPA 时代遗留的「读中央配置 → 拉上游 /v1/models → 拼模型列表」。
+// 现在分发链路只认网关的命名链（/api/model-routes），链才是能力与窗口的真相源，
+// 不再需要单独拼一份「模型列表」。恢复方式：git log -p rs/src/api/config_api.rs
+//
+// 已删：get_panel_config() —— 面板拓扑信息，前端与 CLI 都没有调用方。
+// 恢复方式：git log -p rs/src/api/config_api.rs
 
 /// 对应 get_adapters_info()
 pub fn get_adapters_info() -> Value {

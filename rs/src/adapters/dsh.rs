@@ -53,8 +53,8 @@ impl DshAdapter {
                     .unwrap_or_else(|| route_default.clone());
                 models.push(ModelIR {
                     id: m.get("id").and_then(|v| v.as_str()).unwrap_or("").into(),
-                    context_window: m.get("contextWindow").and_then(|v| v.as_u64()).unwrap_or(128000),
-                    max_tokens: m.get("maxTokens").and_then(|v| v.as_u64()).unwrap_or(16384) as u32,
+                    context_window: m.get("contextWindow").and_then(|v| v.as_u64()).unwrap_or(0),
+                    max_tokens: m.get("maxTokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
                     input_modes: input,
                     reasoning: false,
                     extra: Default::default(),

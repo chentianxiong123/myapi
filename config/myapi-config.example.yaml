@@ -26,13 +26,9 @@ myapi:
   # 模型：不在这里配。下发的模型 = 网关命名链（自动从 /api/model-routes 拉取），
   # 链名即模型名；没链就不下发。
 
-  # 全局上下文窗口（tokens）：所有下游统一
-  context_window: 256000
-  # 全局最大输出 tokens
-  max_tokens: 16384
-  # codex 的自动压缩阈值（model_auto_compact_token_limit）：
-  # 与 context_window 一起由中央配置统一控制，改这里即全改（codex 专属）
-  auto_compact_token_limit: 200000
+  # 已删：context_window / max_tokens / auto_compact_token_limit —— 链属性（候选最大值），
+  # 由网关 /api/model-routes 下发（context_window / max_output），经 meta 传给适配器。
+  # 中央配置不再存这份会过期的影子；链没给就不下发（不兜底、不造假值）。
 
   # ---- 识图/思考等能力：不在这里配 ----
   # 能力由网关链决定：链的能力 = 网关通道里候选模型能力的并集，

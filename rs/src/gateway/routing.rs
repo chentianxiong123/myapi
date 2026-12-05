@@ -94,6 +94,25 @@ pub fn chain_capabilities(config: &GatewayConfig, route: &ModelRouteConfig) -> V
 /// 链的上下文窗口 = 候选里的最大值（链对外能承诺的最大值）。
 /// 最大输出不在这里：网关的输出上限是运行时设置（output_token_limits，按上游模型名），
 /// 不是通道模型的静态字段。
+/// 链的最大输出（候选模型 max_output 的最大值）：下发给 agent，与链窗口对称。
+pub fn chain_max_output(config: &GatewayConfig, route: &ModelRouteConfig) -> u64 {
+    let mut out = 0u64;
+    for node in &route.candidates {
+        for provider in &config.providers {
+            if provider.disabled { continue; }
+            for channel in &provider.channels {
+                for m in &channel.models {
+                    let external = m.alias.as_deref().unwrap_or(&m.name);
+                    if external == &node.model || m.name == node.model {
+                        out = out.max(m.max_output.unwrap_or(0).max(0) as u64);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn chain_context_window(config: &GatewayConfig, route: &ModelRouteConfig) -> u64 {
     let mut ctx = 0u64;
     for node in &route.candidates {

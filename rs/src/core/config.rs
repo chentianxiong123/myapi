@@ -48,12 +48,9 @@ pub struct GatewaySettings {
     pub api_key: String,
     #[serde(default = "def_provider_id")]
     pub provider_id: String,
-    #[serde(default = "def_ctx")]
-    pub context_window: u64,
-    #[serde(default = "def_max")]
-    pub max_tokens: u32,
-    #[serde(default = "def_auto")]
-    pub auto_compact_token_limit: u64,
+    // 已删：context_window / max_tokens / auto_compact_token_limit —— 链属性（候选最大值），
+    // 由网关 /api/model-routes 下发，经 meta.chain_context_window / chain_max_output 传给适配器。
+    // 中央配置不再存这份会过期的影子（旧默认值 512000/16384/300000 全是假值）。
     /// 要同步给客户端的命名链名（model_routes 的键）。声明后适配器只注入这些链名，
     /// 不再注入上游真实模型名；为空则什么都不下发（网关没链 = 不下发）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -65,13 +62,17 @@ pub struct GatewaySettings {
     /// 每次同步自动从网关拉取，不落盘（serde skip）：避免配置文件里存一份会过期的副本。
     #[serde(skip)]
     pub chain_capabilities: HashMap<String, Vec<String>>,
+    /// 每条链的上下文窗口（候选最大值）：链名 → tokens。链没给就是 0（不下发，不兜底）。
+    #[serde(skip)]
+    pub chain_context_window: HashMap<String, u64>,
+    /// 每条链的最大输出（候选最大值）：链名 → tokens。链没给就是 0（不下发，不兜底）。
+    #[serde(skip)]
+    pub chain_max_output: HashMap<String, u64>,
 }
 fn def_base_url() -> String { "http://YOUR_MYAPI_IP:18345/v1".into() }
 fn def_api_key() -> String { "YOUR_MYAPI_API_KEY".into() }
 fn def_provider_id() -> String { crate::adapters::DEFAULT_PROVIDER_ID.into() }
-fn def_ctx() -> u64 { 512000 }
-fn def_max() -> u32 { 16384 }
-fn def_auto() -> u64 { 300000 }
+// 已删：def_ctx / def_max / def_auto —— 链属性的旧默认值（512000/16384/300000），全是假值。
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostDef {
@@ -171,9 +172,15 @@ pub fn build_provider_ir(cfg: &SyncConfig, upstream_models: Vec<ModelIR>) -> Pro
     // 模型列表不再参与下发（include/exclude 已删）；真正下发的名单由 meta.model_routes（链名）决定。
     let final_models = upstream_models;
     let mut meta = HashMap::new();
-    meta.insert("context_window".into(), Value::from(cfg.myapi.context_window));
-    meta.insert("max_tokens".into(), Value::from(cfg.myapi.max_tokens));
-    meta.insert("auto_compact_token_limit".into(), Value::from(cfg.myapi.auto_compact_token_limit));
+    // 链属性（候选最大值）：链没给就是 0 → 适配器不下发（不兜底）
+    let ctx = cfg.myapi.chain_context_window.values().copied().max().unwrap_or(0);
+    let max_out = cfg.myapi.chain_max_output.values().copied().max().unwrap_or(0);
+    if ctx > 0 {
+        meta.insert("chain_context_window".into(), Value::from(ctx));
+    }
+    if max_out > 0 {
+        meta.insert("chain_max_output".into(), Value::from(max_out));
+    }
     // 声明了命名链 → 适配器只注入链名（不再注入 auto/pro/flash 档位或上游模型）。
     if !cfg.myapi.model_routes.is_empty() {
         meta.insert("model_routes".into(), serde_json::to_value(&cfg.myapi.model_routes).unwrap_or_default());

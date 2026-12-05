@@ -46,7 +46,7 @@ impl Adapter for ClaudeAdapter {
         }
         if ids.is_empty() { return None; }
         let models = ids.into_iter().map(|id| crate::core::ir::ModelIR {
-            id, context_window: 512000, max_tokens: 16384,
+            id, context_window: 0, max_tokens: 0,
             input_modes: vec!["text".into()], reasoning: false, extra: Default::default(),
         }).collect();
         Some(ProviderIR {

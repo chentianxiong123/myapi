@@ -85,8 +85,8 @@ impl CrushAdapter {
                 let tail = &line[format!("model add {}/", MYAPI_ID).len()..];
                 let mid = tail.split_whitespace().next().unwrap_or("");
                 if mid.is_empty() { continue; }
-                let cw = Self::flag(line, "--context-window").parse().unwrap_or(256000);
-                let mt = Self::flag(line, "--default-max-tokens").parse().unwrap_or(16384);
+                let cw = Self::flag(line, "--context-window").parse().unwrap_or(0);
+                let mt = Self::flag(line, "--default-max-tokens").parse().unwrap_or(0);
                 models.push(crate::core::ir::ModelIR {
                     id: mid.into(), context_window: cw, max_tokens: mt,
                     input_modes: vec!["text".into()], reasoning: false, extra: Default::default(),

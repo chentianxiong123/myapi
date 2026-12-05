@@ -40,6 +40,8 @@ export interface ChannelModel {
   capabilities?: string[]
   // 模型级上下文窗口（token）：上下文错误反馈时跳过装不下的（配置时填，运行时零成本）
   context_window?: number
+  // 模型级最大输出（token）：链汇总取候选最大值，下发给 agent（与 context_window 对称）
+  max_output?: number
 }
 
 // 通道级重试覆盖（学 LiteLLM RetryPolicy；空=继承全局 retry）

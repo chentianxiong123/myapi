@@ -60,9 +60,9 @@ impl OpencodeAdapter {
                     reasoning = r.get("supported").and_then(|v| v.as_bool()).unwrap_or(false);
                 }
                 let ctx = limit.get("context").and_then(|v| v.as_u64())
-                    .or_else(|| m.get("contextWindow").and_then(|v| v.as_u64())).unwrap_or(128000);
+                    .or_else(|| m.get("contextWindow").and_then(|v| v.as_u64())).unwrap_or(0);
                 let out = limit.get("output").and_then(|v| v.as_u64())
-                    .or_else(|| m.get("maxTokens").and_then(|v| v.as_u64())).unwrap_or(16384);
+                    .or_else(|| m.get("maxTokens").and_then(|v| v.as_u64())).unwrap_or(0);
                 models.push(ModelIR { id: mid.clone(), context_window: ctx, max_tokens: out as u32,
                     input_modes: input, reasoning, extra: Default::default() });
             }

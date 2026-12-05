@@ -80,7 +80,9 @@ impl GatewayClient {
     /// 返回 [(链名, protocol, capabilities)]，capabilities 是链内候选能力并集，
     /// 供下游声明“这个模型支持什么”（识图/思考等），避免写死。
     /// 网关不可达 → Err；可达但无链 → Ok(空)。
-    pub async fn list_model_routes(&self) -> Result<Vec<(String, String, Vec<String>)>, GatewayError> {
+    /// 返回 (链名, protocol, capabilities, context_window, max_output)。
+    /// 窗口/输出是链属性（候选最大值），下发给 agent 用；链没给就是 0（不下发，不兜底）。
+    pub async fn list_model_routes(&self) -> Result<Vec<(String, String, Vec<String>, u64, u64)>, GatewayError> {
         let root = self.base_url.strip_suffix("/v1").unwrap_or(&self.base_url);
         let url = format!("{}/api/model-routes", root.trim_end_matches('/'));
         let resp = self.client.get(&url).header("Accept", "application/json").send().await
@@ -97,7 +99,9 @@ impl GatewayClient {
             let caps = cfg.get("capabilities").and_then(|v| v.as_array())
                 .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
                 .unwrap_or_default();
-            out.push((name.clone(), protocol, caps));
+            let ctx = cfg.get("context_window").and_then(|v| v.as_u64()).unwrap_or(0);
+            let max_out = cfg.get("max_output").and_then(|v| v.as_u64()).unwrap_or(0);
+            out.push((name.clone(), protocol, caps, ctx, max_out));
         }
         Ok(out)
     }

@@ -52,9 +52,9 @@ impl HermesAdapter {
             if let Some(obj) = ms.as_mapping() {
                 for (k, v) in obj {
                     let id = k.as_str().unwrap_or("").to_string();
-                    let ctx = v.get("context_window").and_then(|c| c.as_u64()).unwrap_or(256000);
+                    let ctx = v.get("context_window").and_then(|c| c.as_u64()).unwrap_or(0);
                     models.push(ModelIR {
-                        id, context_window: ctx, max_tokens: 16384,
+                        id, context_window: ctx, max_tokens: 0,
                         input_modes: vec!["text".into()], reasoning: false, extra: Default::default(),
                     });
                 }
