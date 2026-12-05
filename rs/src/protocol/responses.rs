@@ -28,6 +28,114 @@ pub fn responses_to_chat(body: &Value) -> Result<Value, String> {
     Ok(result)
 }
 
+/// OpenAI Responses 响应 → OpenAI Chat 响应。
+///
+/// 用于“客户端说 chat、上游说原生 Responses”的直接转换路径。
+/// 映射：output items → choices[0].message（text / reasoning_content / tool_calls）。
+pub fn responses_to_chat_response(body: &Value) -> Result<Value, String> {
+    let output = body
+        .get("output")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut msg_content: Vec<Value> = Vec::new();
+    let mut reasoning = String::new();
+    let mut tool_calls: Vec<Value> = Vec::new();
+
+    for item in &output {
+        match item.get("type").and_then(|v| v.as_str()).unwrap_or("") {
+            "message" => {
+                if let Some(parts) = item.get("content").and_then(|c| c.as_array()) {
+                    for part in parts {
+                        let ptype = part.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                        if matches!(ptype, "output_text" | "text") {
+                            if let Some(t) = part.get("text").and_then(|t| t.as_str()) {
+                                if !t.is_empty() {
+                                    msg_content.push(json!({"type": "text", "text": t}));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "reasoning" => {
+                let s = crate::protocol::reasoning_summary_text(item);
+                if !s.is_empty() {
+                    reasoning.push_str(&s);
+                }
+            }
+            "function_call" => {
+                let id = item
+                    .get("call_id")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| item.get("id").and_then(|v| v.as_str()))
+                    .unwrap_or("call_0");
+                let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let args = item.get("arguments").and_then(|v| v.as_str()).unwrap_or("{}");
+                tool_calls.push(json!({
+                    "id": id, "type": "function",
+                    "function": {"name": name, "arguments": args}
+                }));
+            }
+            _ => {}
+        }
+    }
+
+    let content_value = if msg_content.is_empty() {
+        Value::Null
+    } else if msg_content.len() == 1 && msg_content[0].get("text").is_some() {
+        msg_content[0]["text"].clone()
+    } else {
+        json!(msg_content)
+    };
+    let mut message = json!({"role": "assistant", "content": content_value});
+    if !reasoning.is_empty() {
+        message["reasoning_content"] = json!(reasoning);
+    }
+    if !tool_calls.is_empty() {
+        message["tool_calls"] = json!(tool_calls);
+    }
+
+    let finish_reason = match body.get("status").and_then(|v| v.as_str()) {
+        Some("incomplete") => "length",
+        Some("failed") => "stop",
+        _ => {
+            if tool_calls.is_empty() {
+                "stop"
+            } else {
+                "tool_calls"
+            }
+        }
+    };
+
+    let mut result = json!({
+        "id": body.get("id").cloned().unwrap_or_else(|| json!("chatcmpl-responses")),
+        "object": "chat.completion",
+        "created": body.get("created_at").and_then(|v| v.as_u64()).unwrap_or(0),
+        "model": body.get("model").cloned().unwrap_or(Value::Null),
+        "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
+    });
+
+    // usage：Responses 格式 → chat 格式
+    if let Some(u) = body.get("usage") {
+        let input = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+        let output = u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+        let cached = u
+            .get("input_tokens_details")
+            .and_then(|d| d.get("cached_tokens"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        result["usage"] = json!({
+            "prompt_tokens": input,
+            "completion_tokens": output,
+            "total_tokens": input + output,
+            "prompt_tokens_details": {"cached_tokens": cached},
+        });
+    }
+    Ok(result)
+}
+
 /// OpenAI Chat 响应 → OpenAI Responses 响应（学 cc-switch `chat_completion_to_response`）。
 pub fn chat_to_responses(body: &Value) -> Result<Value, String> {
     let choice = body.get("choices").and_then(|v| v.as_array()).and_then(|a| a.first())

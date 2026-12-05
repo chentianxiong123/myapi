@@ -92,6 +92,19 @@ impl UpstreamProtocol {
             UpstreamProtocol::Other => "other",
         }
     }
+
+    /// 上游端点路径（相对 base_url）
+    ///
+    /// 注意：chat 类上游的 `base_url` 自带 `/v1` 前缀（如 `http://host:3000/v1`），
+    /// 所以 chat 端点只给相对部分；anthropic 类上游的 base_url 不带 `/v1`（历史约定）。
+    pub fn endpoint_path(&self) -> &'static str {
+        match self {
+            UpstreamProtocol::Chat => "/chat/completions",
+            UpstreamProtocol::Responses => "/responses",
+            UpstreamProtocol::Anthropic => "/v1/messages",
+            UpstreamProtocol::Other => "/chat/completions",
+        }
+    }
 }
 
 /// 选出的路径
@@ -142,6 +155,11 @@ pub fn decide(client: ClientProtocol, upstream: UpstreamProtocol) -> PathDecisio
             needs_response_transform: false,
         };
     }
+    // 未知上游协议（gemini/ollama 等）→ 保守按 chat 处理（现有上游都兼容 chat）
+    let upstream = match upstream {
+        UpstreamProtocol::Other => UpstreamProtocol::Chat,
+        u => u,
+    };
     // 1) 原生直通
     if client_matches_upstream(client, upstream) {
         return PathDecision {
@@ -149,7 +167,7 @@ pub fn decide(client: ClientProtocol, upstream: UpstreamProtocol) -> PathDecisio
             needs_response_transform: false,
         };
     }
-    // 2) 直接转换：目前已实现 Anthropic ↔ Responses
+    // 2) 直接转换
     if has_direct_pair(client, upstream) {
         return PathDecision {
             path: ProtocolPath::Direct,
@@ -174,11 +192,22 @@ fn client_matches_upstream(client: ClientProtocol, upstream: UpstreamProtocol) -
 }
 
 /// 是否存在该协议对的直接转换实现
+///
+/// 已知协议集（chat / anthropic / responses）内两两都有：
+/// - chat ↔ anthropic：`anthropic_to_openai` / `chat_to_anthropic_request` + `openai_to_anthropic`
+/// - chat ↔ responses：`responses_to_chat` / `chat_to_responses`
+/// - anthropic ↔ responses：`anthropic_to_responses` / `responses_request_to_anthropic`
 fn has_direct_pair(client: ClientProtocol, upstream: UpstreamProtocol) -> bool {
+    use ClientProtocol as C;
+    use UpstreamProtocol as U;
     matches!(
         (client, upstream),
-        (ClientProtocol::Anthropic, UpstreamProtocol::Responses)
-            | (ClientProtocol::Responses, UpstreamProtocol::Anthropic)
+        (C::Chat, U::Anthropic)
+            | (C::Anthropic, U::Chat)
+            | (C::Chat, U::Responses)
+            | (C::Responses, U::Chat)
+            | (C::Anthropic, U::Responses)
+            | (C::Responses, U::Anthropic)
     )
 }
 
@@ -211,12 +240,44 @@ mod tests {
     }
 
     #[test]
+    fn all_known_pairs_have_direct_conversion() {
+        use ClientProtocol as C;
+        use UpstreamProtocol as U;
+        for c in [C::Chat, C::Anthropic, C::Responses] {
+            for u in [U::Chat, U::Anthropic, U::Responses] {
+                let same = matches!(
+                    (c, u),
+                    (C::Chat, U::Chat) | (C::Anthropic, U::Anthropic) | (C::Responses, U::Responses)
+                );
+                if same {
+                    assert_eq!(decide(c, u).path, ProtocolPath::Native);
+                } else {
+                    assert_eq!(
+                        decide(c, u).path,
+                        ProtocolPath::Direct,
+                        "{:?}→{:?} 应走直接转换",
+                        c,
+                        u
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_upstream_protocol_treated_as_chat() {
+        // gemini/ollama 等未知协议 → 保守当 chat
+        let d = decide(ClientProtocol::Responses, UpstreamProtocol::Other);
+        assert_eq!(d.path, ProtocolPath::Direct);
+    }
+
+    #[test]
     fn chat_upstream_falls_back_to_chat() {
-        // 客户端 Responses/Anthropic，上游只有 chat → 兜底
+        // 客户端 Responses/Anthropic，上游只有 chat → 走 chat 直接转换（不经过两层中转）
         let d = decide(ClientProtocol::Responses, UpstreamProtocol::Chat);
-        assert_eq!(d.path, ProtocolPath::ChatFallback);
+        assert_eq!(d.path, ProtocolPath::Direct);
         let d2 = decide(ClientProtocol::Anthropic, UpstreamProtocol::Chat);
-        assert_eq!(d2.path, ProtocolPath::ChatFallback);
+        assert_eq!(d2.path, ProtocolPath::Direct);
     }
 
     #[test]

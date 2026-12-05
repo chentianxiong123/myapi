@@ -54,6 +54,46 @@ pub async fn forward_generic(
     app_type: Option<&str>,
     downstream_headers: Option<&axum::http::HeaderMap>,
 ) -> axum::response::Response {
+    forward_generic_with_protocol(
+        root,
+        health,
+        pins,
+        rates,
+        auth_header,
+        payload,
+        upstream_path,
+        cache,
+        app_type,
+        downstream_headers,
+        super::protocol_path::ClientProtocol::Chat,
+    )
+    .await
+}
+
+/// 带客户端协议声明的通用转发（多路协议路径）。
+///
+/// `client_proto` 决定「客户端说的方言」；每个候选的上游方言由 `SelectedChannel.protocol`
+/// 决定，两者在 `protocol_path::decide` 里合成路径：
+/// - Native：两边同方言 → 原样发、原样收（零损耗）
+/// - Direct：两边不同方言但有直接转换 → 转换后发，转回后收
+///
+/// 为什么要有这个：早期是“入口无条件转 chat”，代价是 Responses/Anthropic 独有语义被降级
+/// （`previous_response_id`、内置工具、加密 reasoning、签名块）。转换开销实测可忽略
+/// （占比 0.001%~0.01%），**真正的代价是语义损耗**——所以要按上游原生能力选路。
+#[allow(clippy::too_many_arguments)]
+pub async fn forward_generic_with_protocol(
+    root: &std::path::Path,
+    health: &HealthMap,
+    pins: &PinStore,
+    rates: &RateStore,
+    auth_header: Option<&str>,
+    payload: serde_json::Value,
+    upstream_path: &str,
+    cache: &ResponseCacheStore,
+    app_type: Option<&str>,
+    downstream_headers: Option<&axum::http::HeaderMap>,
+    client_proto: super::protocol_path::ClientProtocol,
+) -> axum::response::Response {
     super::debug_log::log_request(root, downstream_headers, &payload);
     let config = load_config(root);
     // 下游鉴权：校验 Bearer key（api_keys 配了才校验，空=内网不鉴权）。
@@ -139,6 +179,7 @@ pub async fn forward_generic(
             pin_key.as_deref(),
             app_type,
             downstream_headers,
+            client_proto,
         )
         .await;
     }
@@ -170,6 +211,7 @@ async fn forward_model_route(
     session_id: Option<&str>,
     app_type: Option<&str>,
     downstream_headers: Option<&axum::http::HeaderMap>,
+    client_proto: super::protocol_path::ClientProtocol,
 ) -> axum::response::Response {
     let targets = model_route_targets(config, public_model, payload, health)
         .await
@@ -244,6 +286,7 @@ async fn forward_model_route(
                 session_id,
                 app_type,
                 downstream_headers,
+                client_proto,
             )
             .await
             {
@@ -385,8 +428,9 @@ pub(crate) async fn forward_one(
     session_id: Option<&str>,
     app_type: Option<&str>,
     downstream_headers: Option<&axum::http::HeaderMap>,
+    client_proto: super::protocol_path::ClientProtocol,
 ) -> Result<axum::response::Response, ForwardError> {
-    forward_one_inner(root, config, health, selected, requested_model, payload, upstream_path, dkey, policy, session_id, app_type, downstream_headers, 0).await
+    forward_one_inner(root, config, health, selected, requested_model, payload, upstream_path, dkey, policy, session_id, app_type, downstream_headers, 0, client_proto).await
 }
 
 /// 整流重试上限（防死循环）；开关默认开。
@@ -407,6 +451,7 @@ async fn forward_one_inner(
     app_type: Option<&str>,
     downstream_headers: Option<&axum::http::HeaderMap>,
     rectify_depth: usize,
+    client_proto: super::protocol_path::ClientProtocol,
 ) -> Result<axum::response::Response, ForwardError> {
     // 把请求里的模型名换成上游真实名
     let mut upstream_payload = payload.clone();
@@ -435,24 +480,42 @@ async fn forward_one_inner(
         .get("stream")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    let is_anthropic = selected.protocol.as_deref() == Some("anthropic");
 
-    // 构造上游 URL + 请求体（按协议：anthropic → /v1/messages + chat→anthropic 请求）
+    // ===== 协议路径决策（多路：Native 直通 / Direct 直接转换 / ChatFallback 兜底） =====
+    // 客户端方言由入口决定（client_proto），上游方言由候选通道的 protocol 字段决定。
+    // 两边同方言 → 原样发原样收（零损耗）；不同方言 → 有直接转换实现就直转，没有才兜底转 chat。
+    let upstream_proto = super::protocol_path::UpstreamProtocol::from_model_protocol(
+        selected.protocol.as_deref(),
+    );
+    let decision = super::protocol_path::decide(client_proto, upstream_proto);
     let base = selected.provider.base_url.trim_end_matches('/');
-    let (url, send_payload) = if is_anthropic {
-        let anth = crate::protocol::chat_to_anthropic_request(&upstream_payload).map_err(|e| {
+    let plan = super::protocol_path_exec::plan_request(
+        &decision,
+        client_proto,
+        upstream_proto,
+        &upstream_payload,
+        upstream_path,
+    );
+    let plan = match plan {
+        Ok(p) => p,
+        Err(e) => {
             log_failed_request(root, selected, requested_model, app_type, session_id, is_stream, dkey,
-                0, 0, 0, format!("chat→anthropic 转换失败: {}", e));
-            ForwardError::Retryable {
+                0, 0, 0, format!("协议转换失败: {}", e));
+            return Err(ForwardError::Retryable {
                 status: None,
                 retry_after: None,
-                msg: format!("chat→anthropic 转换失败: {}", e),
-            }
-        })?;
-        (format!("{}/v1/messages", base), anth)
-    } else {
-        (format!("{}{}", base, upstream_path), upstream_payload)
+                msg: format!("协议转换失败: {}", e),
+            });
+        }
     };
+    let url = format!("{}{}", base, plan.upstream_path);
+    let send_payload = plan.request_body;
+    // 响应是否需要转回客户端方言（Native 时原样透传）
+    let transform_response = plan.transform_response;
+    let transform_stream = plan.transform_stream;
+    // 上游方言（决定响应体解析与 usage 提取方式）
+    let is_anthropic = upstream_proto == super::protocol_path::UpstreamProtocol::Anthropic;
+    let is_responses_upstream = upstream_proto == super::protocol_path::UpstreamProtocol::Responses;
 
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(
@@ -541,7 +604,7 @@ async fn forward_one_inner(
                     return Box::pin(forward_one_inner(
                         root, config, health, selected, requested_model, &rectified,
                         upstream_path, dkey, policy, session_id, app_type, downstream_headers,
-                        rectify_depth + 1,
+                        rectify_depth + 1, client_proto,
                     )).await;
                 }
             }
@@ -720,11 +783,18 @@ async fn forward_one_inner(
         let (usage_tx, usage_rx) =
             tokio::sync::oneshot::channel::<(Option<i64>, Option<i64>, Option<i64>, Option<i64>)>();
         let stream = resp.bytes_stream();
-        // 按上游协议选 tap：anthropic → 转换流（anthropic SSE→chat SSE）；否则透传
+        // 按上游协议选 tap：
+        // - anthropic 上游 → 转换流（anthropic SSE→chat SSE）
+        // - responses 上游 → 转换流（responses SSE→chat SSE）
+        // - chat 上游 → 透传（只扫 usage）
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
         > = if is_anthropic {
             Box::pin(crate::protocol_stream::AnthropicUpstreamTap::new(
+                stream, usage_tx,
+            ))
+        } else if is_responses_upstream {
+            Box::pin(crate::gateway::forward::stream::ResponsesUpstreamTap::new(
                 stream, usage_tx,
             ))
         } else {
@@ -819,6 +889,21 @@ async fn forward_one_inner(
             failed: false,
             tail: Vec::new(),
         });
+        // ===== 多路协议路径第二段：chat SSE → 客户端方言 SSE =====
+        // 上游响应先过 chat 内核 tap 链（usage/思维链归一/工具整流/退化预读），
+        // 最后一段转成客户端要的方言（Anthropic 或 Responses）。
+        // Native 路径（客户端方言 == 上游方言）不走这里——上游方言已由 tap 链转成 chat SSE，
+        // 但客户端也是 chat，所以不需要再转（transform_stream=false）。
+        let tap: std::pin::Pin<
+            Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
+        > = if transform_stream {
+            match crate::gateway::forward::client_dialect_transformer(client_proto) {
+                Some(state) => Box::pin(crate::gateway::forward::ClientDialectTap::new(tap, state)),
+                None => tap,
+            }
+        } else {
+            tap
+        };
         // 模型健康与日志合并到一个协调任务：流结束后拿到 ok + usage，再一并记录（含输出 token → 评分输出速度）。
         let model_health = health.clone();
         let model_channel = selected.channel.id.clone();
@@ -890,12 +975,35 @@ async fn forward_one_inner(
         // 非流式：整包 + 解析 usage token 入日志
         // （关键词熔断已在前面 5xx/可重试早返回块统一处理，这里只处理成功/非重试响应）
         let raw_bytes = resp.bytes().await.unwrap_or_default().to_vec();
-        // 上游 anthropic → 转回 chat（myapi 内部统一协议）
-        let body_bytes: Vec<u8> = if is_anthropic {
+        // ===== 响应侧协议路径 =====
+        // Native：原样透传（零损耗）
+        // Direct：上游方言 → 客户端方言
+        //
+        // usage 从**原始上游 body** 提取（不是转换后的）——各方言 usage 字段名不同
+        // （OpenAI prompt_tokens / Anthropic input_tokens / Responses input_tokens），
+        // 从原始 body 提取才准。
+        let (in_tok, out_tok, cache_read, cache_creation) = parse_usage(&raw_bytes);
+        let body_bytes: Vec<u8> = if transform_response {
+            // 上游方言 → 客户端方言
             let converted = serde_json::from_slice::<serde_json::Value>(&raw_bytes)
                 .ok()
-                .and_then(|v| crate::protocol::anthropic_to_openai_response(&v).ok())
-                .and_then(|chat| serde_json::to_vec(&chat).ok());
+                .and_then(|v| {
+                    super::protocol_path_exec::convert_response(upstream_proto, client_proto, &v).ok()
+                })
+                .and_then(|c| serde_json::to_vec(&c).ok());
+            match converted {
+                Some(bytes) => bytes,
+                None => raw_bytes,
+            }
+        } else if is_anthropic || is_responses_upstream {
+            // Native 但上游是 anthropic/responses：内部统一成 chat 供下游（旧的 chat 内核约定）。
+            // 注意：只在客户端也是 chat 时才走这里（客户端 anthropic/responses 走上面的 transform 分支）。
+            let converted = serde_json::from_slice::<serde_json::Value>(&raw_bytes)
+                .ok()
+                .and_then(|v| {
+                    super::protocol_path_exec::convert_response(upstream_proto, client_proto, &v).ok()
+                })
+                .and_then(|c| serde_json::to_vec(&c).ok());
             match converted {
                 Some(bytes) => bytes,
                 None => raw_bytes,
@@ -964,7 +1072,6 @@ async fn forward_one_inner(
         }
         // 三档位已废弃：非流式不再对响应 model 字段做档位回显（下游只用链名，链名即真实回显）。
         let body_bytes = { body_bytes };
-        let (in_tok, out_tok, cache_read, cache_creation) = parse_usage(&body_bytes);
         record_model_sample(
             health,
             &selected.channel.id,
@@ -1012,6 +1119,8 @@ async fn forward_one_inner(
 }
 
 mod endpoints;
+mod client_dialect_tap;
+pub(crate) use client_dialect_tap::*;
 mod probe;
 mod retry;
 mod stream;

@@ -45,7 +45,7 @@ pub async fn test_channel(
         "stream": false,
     });
     let policy = resolve_retry_policy(&config.retry, channel.retry.as_ref());
-    match forward_one(root, &config, &health, &sel, &model, &payload, "/chat/completions", None, &policy, None, None, None).await {
+    match forward_one(root, &config, &health, &sel, &model, &payload, "/chat/completions", None, &policy, None, None, None, crate::gateway::protocol_path::ClientProtocol::Chat).await {
         Ok(resp) => {
             let status = resp.status().as_u16();
             let bytes = http_body_util::BodyExt::collect(resp.into_body()).await

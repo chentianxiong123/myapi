@@ -605,7 +605,11 @@ pub(crate) async fn gateway_embeddings(
     gateway::forward_embeddings(&s.root, &s.health, &s.pins, &s.rates, auth, payload, &s.cache, app_type, Some(&headers)).await
 }
 
-/// POST /v1/messages：Anthropic 请求 → 转 chat → 路由 → 响应转回 Anthropic（学 cc-switch 接管 Claude）
+/// POST /v1/messages：Anthropic 入口。
+///
+/// 多路协议路径：原方言直接进 forward，由 forward 按**候选上游的原生协议**选路：
+/// - 上游也是 anthropic → 原生直通（零损耗，签名块/思考块原样保留）
+/// - 上游是 chat/responses → 直接转换（请求转过去、响应转回来）
 pub(crate) async fn gateway_messages(
     State(s): State<S>,
     headers: axum::http::HeaderMap,
@@ -613,19 +617,27 @@ pub(crate) async fn gateway_messages(
 ) -> axum::response::Response {
     let auth = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok());
     let app_type = detect_app_type(&headers);
-    let stream = payload.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
-    let chat_body = match protocol::anthropic_to_openai(&payload) {
-        Ok(b) => b,
-        Err(e) => return proto_error(400, &format!("Anthropic 转换失败: {e}")),
-    };
-    let resp = gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, chat_body, &s.cache, app_type, Some(&headers)).await;
-    if stream {
-        return proto_stream_reply(resp, protocol_stream::AnthropicSseState::new()).await;
-    }
-    proto_reply(resp, |chat| protocol::openai_to_anthropic(chat)).await
+    gateway::forward_generic_with_protocol(
+        &s.root,
+        &s.health,
+        &s.pins,
+        &s.rates,
+        auth,
+        payload,
+        "/chat/completions",
+        &s.cache,
+        app_type,
+        Some(&headers),
+        gateway::protocol_path::ClientProtocol::Anthropic,
+    )
+    .await
 }
 
-/// POST /v1/responses：Responses 请求 → 转 chat → 路由 → 响应转回 Responses（学 cc-switch 接管 Codex）
+/// POST /v1/responses：Responses 入口（Codex）。
+///
+/// 多路协议路径：原方言直接进 forward，由 forward 按候选上游原生协议选路：
+/// - 上游也是 responses → 原生直通（保住 `previous_response_id`、内置工具、加密 reasoning）
+/// - 上游是 chat/anthropic → 直接转换
 pub(crate) async fn gateway_responses(
     State(s): State<S>,
     headers: axum::http::HeaderMap,
@@ -633,16 +645,20 @@ pub(crate) async fn gateway_responses(
 ) -> axum::response::Response {
     let auth = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok());
     let app_type = detect_app_type(&headers);
-    let stream = payload.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
-    let chat_body = match protocol::responses_to_chat(&payload) {
-        Ok(b) => b,
-        Err(e) => return proto_error(400, &format!("Responses 转换失败: {e}")),
-    };
-    let resp = gateway::forward_chat(&s.root, &s.health, &s.pins, &s.rates, auth, chat_body, &s.cache, app_type, Some(&headers)).await;
-    if stream {
-        return proto_stream_reply(resp, protocol_stream::ResponsesSseState::new()).await;
-    }
-    proto_reply(resp, |chat| protocol::chat_to_responses(chat)).await
+    gateway::forward_generic_with_protocol(
+        &s.root,
+        &s.health,
+        &s.pins,
+        &s.rates,
+        auth,
+        payload,
+        "/chat/completions",
+        &s.cache,
+        app_type,
+        Some(&headers),
+        gateway::protocol_path::ClientProtocol::Responses,
+    )
+    .await
 }
 
 /// GET /v1/logs：查询最近请求日志（observability）

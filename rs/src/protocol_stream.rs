@@ -26,6 +26,14 @@ mod repetition;
 pub(crate) use repetition::*;
 mod reasoning_guard_tap;
 pub(crate) use reasoning_guard_tap::*;
+mod responses_events;
+pub(crate) use responses_events::*;
+mod streaming_anthropic_responses;
+pub(crate) use streaming_anthropic_responses::*;
+mod streaming_responses_anthropic;
+pub(crate) use streaming_responses_anthropic::*;
+mod responses_upstream;
+pub(crate) use responses_upstream::*;
 
 #[cfg(test)]
 mod tests;

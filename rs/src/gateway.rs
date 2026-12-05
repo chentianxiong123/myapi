@@ -37,6 +37,7 @@ mod headers;
 mod model_probe;
 mod nginx;
 pub(crate) mod protocol_path;
+pub(crate) mod protocol_path_exec;
 mod rectifier;
 mod routing;
 mod runtime_persist;

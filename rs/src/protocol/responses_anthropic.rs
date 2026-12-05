@@ -427,6 +427,317 @@ pub fn responses_usage_to_anthropic(usage: Option<&Value>) -> Value {
     })
 }
 
+/// Responses 请求 → Anthropic 请求
+///
+/// 用于“客户端说 Responses（Codex）、上游说原生 Anthropic”的直接转换路径。
+/// 映射要点：
+/// - instructions → system
+/// - input items → messages（message / function_call / function_call_output / reasoning）
+/// - max_output_tokens → max_tokens
+/// - tools（function）→ Anthropic tools
+/// - tool_choice（字符串）→ Anthropic tool_choice
+pub fn responses_request_to_anthropic(body: &Value) -> Result<Value, String> {
+    let mut result = json!({});
+
+    if let Some(model) = body.get("model").and_then(|m| m.as_str()) {
+        result["model"] = json!(model);
+    }
+
+    // instructions → system
+    if let Some(inst) = body.get("instructions").and_then(|i| i.as_str()) {
+        if !inst.is_empty() {
+            result["system"] = json!(inst);
+        }
+    }
+
+    // input items → messages
+    if let Some(input) = body.get("input").and_then(|i| i.as_array()) {
+        result["messages"] = json!(responses_input_to_anthropic_messages(input));
+    }
+
+    // max_output_tokens → max_tokens（Anthropic 必填，给个安全默认）
+    let max_tokens = body
+        .get("max_output_tokens")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(4096);
+    result["max_tokens"] = json!(max_tokens);
+
+    for key in ["temperature", "top_p", "stream"] {
+        if let Some(v) = body.get(key) {
+            result[key] = v.clone();
+        }
+    }
+
+    // reasoning.effort → Anthropic thinking.budget_tokens（语义近似：effort 档位 → 预算）
+    if let Some(effort) = body
+        .get("reasoning")
+        .and_then(|r| r.get("effort"))
+        .and_then(|e| e.as_str())
+    {
+        let budget = match effort {
+            "minimal" => 1024,
+            "low" => 4096,
+            "medium" => 8192,
+            "high" => 16384,
+            _ => 8192,
+        };
+        result["thinking"] = json!({"type": "enabled", "budget_tokens": budget});
+    }
+
+    // tools（Responses function）→ Anthropic tools
+    if let Some(tools) = body.get("tools").and_then(|t| t.as_array()) {
+        let mut out = Vec::new();
+        for tool in tools {
+            // 只转 function 类型（hosted/内置工具 Anthropic 原生无对应 → 跳过）
+            if tool.get("type").and_then(|t| t.as_str()) != Some("function") {
+                continue;
+            }
+            if let Some(name) = tool.get("name").and_then(|n| n.as_str()) {
+                out.push(json!({
+                    "name": name,
+                    "description": tool.get("description").cloned().unwrap_or(Value::Null),
+                    "input_schema": tool.get("parameters").cloned().unwrap_or(json!({"type":"object"})),
+                }));
+            }
+        }
+        if !out.is_empty() {
+            result["tools"] = json!(out);
+        }
+    }
+
+    // tool_choice（字符串）→ Anthropic 对象
+    if let Some(tc) = body.get("tool_choice").and_then(|t| t.as_str()) {
+        let mapped = match tc {
+            "auto" => json!({"type": "auto"}),
+            "none" => json!({"type": "none"}),
+            "required" => json!({"type": "any"}),
+            other => json!({"type": "tool", "name": other}),
+        };
+        result["tool_choice"] = mapped;
+    }
+
+    Ok(result)
+}
+
+/// Responses input items → Anthropic messages
+fn responses_input_to_anthropic_messages(input: &[Value]) -> Vec<Value> {
+    let mut messages: Vec<Value> = Vec::new();
+
+    for item in input {
+        let itype = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        match itype {
+            "message" => {
+                let role = item.get("role").and_then(|r| r.as_str()).unwrap_or("user");
+                let content = item.get("content").cloned().unwrap_or(Value::Null);
+                let blocks = responses_content_to_anthropic_blocks(&content);
+                if blocks.is_empty() {
+                    continue;
+                }
+                // 同角色连续块合并（Anthropic 要求 user/assistant 交替，合并更安全）
+                if let Some(last) = messages.last_mut() {
+                    if last.get("role").and_then(|r| r.as_str()) == Some(role)
+                        && last.get("content").and_then(|c| c.as_array()).is_some()
+                    {
+                        if let Some(arr) = last.get_mut("content").and_then(|c| c.as_array_mut()) {
+                            arr.extend(blocks);
+                            continue;
+                        }
+                    }
+                }
+                messages.push(json!({"role": role, "content": blocks}));
+            }
+            "function_call" => {
+                // → assistant 的 tool_use 块
+                let id = item
+                    .get("call_id")
+                    .and_then(|c| c.as_str())
+                    .or_else(|| item.get("id").and_then(|i| i.as_str()))
+                    .unwrap_or("call_0");
+                let name = item.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                let arguments = item.get("arguments").and_then(|a| a.as_str()).unwrap_or("{}");
+                let input: Value = serde_json::from_str(arguments).unwrap_or(json!({}));
+                messages.push(json!({
+                    "role": "assistant",
+                    "content": [{"type": "tool_use", "id": id, "name": name, "input": input}]
+                }));
+            }
+            "function_call_output" => {
+                // → user 的 tool_result 块
+                let call_id = item
+                    .get("call_id")
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("call_0");
+                let output = item.get("output").cloned().unwrap_or(Value::Null);
+                let content_text = match &output {
+                    Value::String(s) => s.clone(),
+                    other => serde_json::to_string(other).unwrap_or_default(),
+                };
+                messages.push(json!({
+                    "role": "user",
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": call_id,
+                        "content": content_text
+                    }]
+                }));
+            }
+            "reasoning" => {
+                // → assistant 的 thinking 块（带密文时走思考桥，回放时能还原 reasoning item）
+                if let Some(block) = crate::protocol::anthropic_block_from_openai_reasoning_item(item) {
+                    messages.push(json!({"role": "assistant", "content": [block]}));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    messages
+}
+
+/// Responses content → Anthropic content blocks
+fn responses_content_to_anthropic_blocks(content: &Value) -> Vec<Value> {
+    let mut blocks = Vec::new();
+    let items: Vec<Value> = match content {
+        Value::String(s) => vec![json!({"type": "input_text", "text": s})],
+        Value::Array(a) => a.clone(),
+        _ => Vec::new(),
+    };
+    for part in items {
+        let ptype = part.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        match ptype {
+            "input_text" | "output_text" | "text" => {
+                if let Some(t) = part.get("text").and_then(|t| t.as_str()) {
+                    if !t.is_empty() {
+                        blocks.push(json!({"type": "text", "text": t}));
+                    }
+                }
+            }
+            "input_image" => {
+                if let Some(url) = part.get("image_url").and_then(|u| u.as_str()) {
+                    if url.starts_with("data:") {
+                        // base64 data URL → Anthropic source
+                        if let Some(rest) = url.strip_prefix("data:") {
+                            if let Some((media_type, b64)) = rest.split_once(";base64,") {
+                                blocks.push(json!({
+                                    "type": "image",
+                                    "source": {"type": "base64", "media_type": media_type, "data": b64}
+                                }));
+                                continue;
+                            }
+                        }
+                    }
+                    blocks.push(json!({
+                        "type": "image",
+                        "source": {"type": "url", "url": url}
+                    }));
+                }
+            }
+            "input_file" => {
+                if let Some(file_data) = part.get("file_data").and_then(|f| f.as_str()) {
+                    blocks.push(json!({
+                        "type": "document",
+                        "source": {"type": "base64", "media_type": "application/pdf", "data": file_data}
+                    }));
+                }
+            }
+            _ => {}
+        }
+    }
+    blocks
+}
+
+/// Anthropic 响应 → Responses 响应
+///
+/// 用于“客户端说 Responses（Codex）、上游说原生 Anthropic”的直接转换路径（非流式）。
+pub fn anthropic_response_to_responses(body: &Value) -> Result<Value, String> {
+    let mut output: Vec<Value> = Vec::new();
+
+    if let Some(content) = body.get("content").and_then(|c| c.as_array()) {
+        for block in content {
+            let btype = block.get("type").and_then(|t| t.as_str()).unwrap_or("");
+            match btype {
+                "text" => {
+                    let text = block.get("text").and_then(|t| t.as_str()).unwrap_or("");
+                    output.push(json!({
+                        "id": format!("msg_{}", output.len()),
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "output_text", "text": text, "annotations": []}]
+                    }));
+                }
+                "tool_use" => {
+                    let id = block.get("id").and_then(|i| i.as_str()).unwrap_or("call_0");
+                    let name = block.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                    let input = block.get("input").cloned().unwrap_or(json!({}));
+                    output.push(json!({
+                        "id": format!("fc_{id}"),
+                        "type": "function_call",
+                        "status": "completed",
+                        "call_id": id,
+                        "name": name,
+                        "arguments": serde_json::to_string(&input).unwrap_or_else(|_| "{}".to_string()),
+                    }));
+                }
+                "thinking" | "redacted_thinking" => {
+                    if let Some(item) = openai_reasoning_item_from_anthropic_block(block) {
+                        output.push(item);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let status = match body.get("stop_reason").and_then(|s| s.as_str()) {
+        Some("max_tokens") => "incomplete",
+        _ => "completed",
+    };
+
+    let mut result = json!({
+        "id": body.get("id").and_then(|i| i.as_str()).unwrap_or("resp_myapi"),
+        "object": "response",
+        "created_at": 0,
+        "model": body.get("model").and_then(|m| m.as_str()).unwrap_or(""),
+        "status": status,
+        "output": output,
+    });
+
+    if let Some(u) = body.get("usage") {
+        result["usage"] = anthropic_usage_to_responses(Some(u));
+    }
+
+    Ok(result)
+}
+
+/// Anthropic usage → Responses usage（Responses SSE / Responses 响应的格式）
+///
+/// Responses 格式：
+/// ```json
+/// {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 3},
+///  "output_tokens": 20, "output_tokens_details": {"reasoning_tokens": 0},
+///  "total_tokens": 30}
+/// ```
+pub fn anthropic_usage_to_responses(usage: Option<&Value>) -> Value {
+    let u = usage.cloned().unwrap_or(Value::Null);
+    let get = |k: &str| u.get(k).and_then(|v| v.as_i64()).unwrap_or(0);
+    let input = get("input_tokens");
+    let output = get("output_tokens");
+    let cached = get("cache_read_input_tokens");
+    let cache_creation = get("cache_creation_input_tokens");
+    let total = input + output;
+    json!({
+        "input_tokens": input,
+        "input_tokens_details": {
+            "cached_tokens": cached,
+            "cache_creation_tokens": cache_creation,
+        },
+        "output_tokens": output,
+        "output_tokens_details": {"reasoning_tokens": 0},
+        "total_tokens": total,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,6 +844,72 @@ mod tests {
         assert_eq!(out["stop_reason"], "tool_use");
         assert_eq!(out["usage"]["input_tokens"], 10);
         assert_eq!(out["usage"]["cache_read_input_tokens"], 3);
+    }
+
+    #[test]
+    fn responses_request_to_anthropic_maps_items() {
+        let req = json!({
+            "model": "m",
+            "instructions": "你是助手",
+            "input": [
+                {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "你好"}]},
+                {"type": "function_call", "call_id": "call_1", "name": "search", "arguments": "{\"q\":1}"},
+                {"type": "function_call_output", "call_id": "call_1", "output": "结果"},
+            ],
+            "max_output_tokens": 100,
+            "tools": [{"type": "function", "name": "search", "parameters": {"type": "object"}}]
+        });
+        let out = responses_request_to_anthropic(&req).unwrap();
+        assert_eq!(out["system"], "你是助手");
+        assert_eq!(out["max_tokens"], 100);
+        let msgs = out["messages"].as_array().unwrap();
+        assert_eq!(msgs[0]["role"], "user");
+        assert_eq!(msgs[0]["content"][0]["text"], "你好");
+        // function_call → assistant tool_use
+        assert_eq!(msgs[1]["role"], "assistant");
+        assert_eq!(msgs[1]["content"][0]["type"], "tool_use");
+        assert_eq!(msgs[1]["content"][0]["id"], "call_1");
+        // function_call_output → user tool_result
+        assert_eq!(msgs[2]["role"], "user");
+        assert_eq!(msgs[2]["content"][0]["type"], "tool_result");
+        assert_eq!(msgs[2]["content"][0]["tool_use_id"], "call_1");
+        // tools → Anthropic input_schema
+        assert_eq!(out["tools"][0]["input_schema"]["type"], "object");
+    }
+
+    #[test]
+    fn anthropic_response_to_responses_maps_blocks() {
+        let resp = json!({
+            "id": "msg_1", "model": "m", "stop_reason": "end_turn",
+            "content": [
+                {"type": "text", "text": "答案"},
+                {"type": "tool_use", "id": "call_1", "name": "search", "input": {"q": 1}},
+                {"type": "thinking", "thinking": "想了一下", "signature": "SIG"},
+            ],
+            "usage": {"input_tokens": 10, "output_tokens": 5}
+        });
+        let out = anthropic_response_to_responses(&resp).unwrap();
+        assert_eq!(out["status"], "completed");
+        let items = out["output"].as_array().unwrap();
+        assert_eq!(items[0]["type"], "message");
+        assert_eq!(items[0]["content"][0]["text"], "答案");
+        assert_eq!(items[1]["type"], "function_call");
+        assert_eq!(items[1]["call_id"], "call_1");
+        assert_eq!(items[1]["arguments"], "{\"q\":1}");
+        assert_eq!(items[2]["type"], "reasoning");
+        assert_eq!(out["usage"]["input_tokens"], 10);
+    }
+
+    #[test]
+    fn anthropic_usage_becomes_responses_shape() {
+        let u = anthropic_usage_to_responses(Some(&json!({
+            "input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 3
+        })));
+        assert_eq!(u["input_tokens"], 10);
+        assert_eq!(u["output_tokens"], 20);
+        assert_eq!(u["total_tokens"], 30);
+        // Responses 把缓存 token 放在 details 里
+        assert_eq!(u["input_tokens_details"]["cached_tokens"], 3);
     }
 
     #[test]
