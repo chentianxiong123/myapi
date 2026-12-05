@@ -96,6 +96,68 @@ pub(crate) struct SseUsageTap {
     pub(crate) usage_tx: Option<tokio::sync::oneshot::Sender<(Option<i64>, Option<i64>, Option<i64>, Option<i64>)>>,
 }
 
+/// 思维链字段归一化 Tap：逐 SSE data 行把上游方言（`reasoning`）归一成 `reasoning_content`。
+///
+/// 为什么默认常开（不是可选项）：sensenova 等上游用 `reasoning` 字段，
+/// 而下游（含我们自己的协议转换）只认 `reasoning_content`——不归一化就会静默丢整条思维链。
+/// 链内候选方言不同还会让下游看到的响应结构随路由漂移，违背“链是契约”。
+///
+/// 实现：按行缓冲（防 UTF-8 多字节字符跨 chunk 被破坏），只改 `data:` 行里的 JSON。
+pub(crate) struct ReasoningNormalizeTap {
+    pub(crate) inner: std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>>,
+    pub(crate) buf: Vec<u8>,
+}
+
+impl ReasoningNormalizeTap {
+    /// 处理一条完整 SSE 行。改动了就重发新行，没改动原样透传。
+    fn process_line(&mut self, line: Vec<u8>) -> bytes::Bytes {
+        let line_str = String::from_utf8_lossy(&line);
+        let trimmed = line_str.trim();
+        let Some(body) = trimmed.strip_prefix("data:") else {
+            return bytes::Bytes::from(line);
+        };
+        // [DONE] 之类的非 JSON 行原样透传
+        let Ok(mut v) = serde_json::from_str::<serde_json::Value>(body.trim()) else {
+            return bytes::Bytes::from(line);
+        };
+        if !crate::protocol::normalize_reasoning_fields(&mut v) {
+            return bytes::Bytes::from(line);
+        }
+        let out = format!("data: {}\n\n", serde_json::to_string(&v).unwrap_or_default());
+        bytes::Bytes::from(out)
+    }
+}
+
+impl futures_core::Stream for ReasoningNormalizeTap {
+    type Item = Result<bytes::Bytes, std::io::Error>;
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let this = &mut *self;
+        loop {
+            if let Some(pos) = this.buf.iter().position(|&b| b == b'\n') {
+                let line: Vec<u8> = this.buf.drain(..=pos).collect();
+                return std::task::Poll::Ready(Some(Ok(this.process_line(line))));
+            }
+            match this.inner.as_mut().poll_next(cx) {
+                std::task::Poll::Ready(Some(Ok(chunk))) => this.buf.extend_from_slice(&chunk),
+                std::task::Poll::Ready(Some(Err(e))) => {
+                    return std::task::Poll::Ready(Some(Err(std::io::Error::other(e.to_string()))));
+                }
+                std::task::Poll::Ready(None) => {
+                    if !this.buf.is_empty() {
+                        let rest = std::mem::take(&mut this.buf);
+                        return std::task::Poll::Ready(Some(Ok(this.process_line(rest))));
+                    }
+                    return std::task::Poll::Ready(None);
+                }
+                std::task::Poll::Pending => return std::task::Poll::Pending,
+            }
+        }
+    }
+}
+
 /// 工具身份整流 Tap：逐 SSE data 行补全空 id/name、闭合截断 JSON。
 ///
 /// 只在 `SanitizeConfig::active()` 时挂链（默认全关，零开销）。

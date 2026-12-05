@@ -100,9 +100,9 @@ pub fn chat_to_anthropic_request(chat: &Value) -> Result<Value, String> {
 /// chat 消息 → anthropic 消息（content 块数组）
 pub(crate) fn chat_message_to_anthropic(msg: &Value, role: &str) -> Value {
     let mut content: Vec<Value> = Vec::new();
-    // reasoning_content → thinking 块
+    // 思维链 → thinking 块（认全部上游方言：reasoning_content / reasoning / thinking）
     if role == "assistant" {
-        if let Some(rc) = msg.get("reasoning_content").and_then(|v| v.as_str()) {
+        if let Some(rc) = crate::protocol::reasoning_text(msg) {
             if !rc.is_empty() { content.push(json!({"type": "thinking", "thinking": rc})); }
         }
     }

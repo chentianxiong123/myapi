@@ -735,6 +735,11 @@ async fn forward_one_inner(
                 usage_tx: Some(usage_tx),
             })
         };
+        // 思维链字段归一化（默认常开）：上游方言 reasoning → 标准 reasoning_content
+        // 不做的话 sensenova 的思维链会被静默丢掉（下游只认 reasoning_content）
+        let tap: std::pin::Pin<
+            Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
+        > = Box::pin(ReasoningNormalizeTap { inner: tap, buf: Vec::new() });
         // 可选：工具身份整流（默认关；修不了且 reject 时流以 error 事件结束）
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
@@ -896,7 +901,18 @@ async fn forward_one_inner(
                 None => raw_bytes,
             }
         } else {
-            raw_bytes
+            // 思维链字段归一化：上游方言 reasoning → 标准 reasoning_content
+            // （sensenova 用 reasoning，下游只认 reasoning_content，不转就静默丢思维链）
+            match serde_json::from_slice::<serde_json::Value>(&raw_bytes) {
+                Ok(mut v) => {
+                    if crate::protocol::normalize_reasoning_fields(&mut v) {
+                        serde_json::to_vec(&v).unwrap_or(raw_bytes)
+                    } else {
+                        raw_bytes
+                    }
+                }
+                Err(_) => raw_bytes,
+            }
         };
         // 坏数据容错：非流式 2xx 响应 body 应按 API 契约是 JSON（以 {/[ 开头）。
         // 解析失败 → 不透传坏数据给客户端，记失败并触发 failover（全废 502）。

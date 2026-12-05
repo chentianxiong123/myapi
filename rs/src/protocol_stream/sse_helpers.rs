@@ -84,8 +84,8 @@ impl AnthropicSseState {
         }
         let Some(delta) = choice.get("delta") else { return out; };
 
-        // thinking（reasoning_content）→ thinking 块
-        if let Some(rc) = delta.get("reasoning_content").and_then(|v| v.as_str()) {
+        // thinking（reasoning_content / reasoning / thinking）→ thinking 块
+        if let Some(rc) = crate::protocol::reasoning_text(delta) {
             if !rc.is_empty() {
                 if !self.started { self.emit_start(&mut out); }
                 if !self.cur_thinking_open {
@@ -233,8 +233,8 @@ impl ResponsesSseState {
         }
         let Some(choice) = chunk.get("choices").and_then(|v| v.as_array()).and_then(|a| a.first()) else { return out; };
         let Some(delta) = choice.get("delta") else { return out; };
-        // 思考模式：reasoning_content → reasoning 项（流式）
-        if let Some(rc) = delta.get("reasoning_content").and_then(|v| v.as_str()) {
+        // 思考模式：reasoning_content / reasoning / thinking → reasoning 项（流式）
+        if let Some(rc) = crate::protocol::reasoning_text(delta) {
             if !rc.is_empty() {
                 if !self.reasoning_started { self.emit_reasoning_start(&mut out); }
                 self.reasoning_text.push_str(rc);

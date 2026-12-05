@@ -1,6 +1,73 @@
 //! reasoning（精确拆分）
 use super::*;
 
+/// 上游把思维链放在哪个字段，各家方言不同：
+/// - `reasoning_content`：DeepSeek 系 / agnes（事实标准）
+/// - `reasoning`：sensenova 等国产模型
+/// - `thinking`：少数上游直接用这个名字
+///
+/// 读取时按顺序认全部方言（第一个非空即用）。
+pub(crate) fn reasoning_text(msg: &Value) -> Option<&str> {
+    for k in ["reasoning_content", "reasoning", "thinking"] {
+        if let Some(s) = msg.get(k).and_then(|v| v.as_str()) {
+            if !s.is_empty() {
+                return Some(s);
+            }
+        }
+    }
+    None
+}
+
+/// **思维链字段归一化**：把上游方言统一成 `reasoning_content`（事实标准）。
+///
+/// 为什么必须做：sensenova 返回 `reasoning`，而下游只认 `reasoning_content`，
+/// 不归一化就会**静默丢掉整条思维链**（不报错，所以很难发现）。
+/// 而且链内候选方言不同会让下游看到的响应结构随路由漂移——违背“链是契约”。
+///
+/// 处理范围（只动明确是思维链的位置，避免误伤其它同名字段）：
+/// - `choices[*].message.reasoning`
+/// - `choices[*].delta.reasoning`
+/// - 顶层 `message.reasoning`
+///
+/// 规则：目标字段已存在则不动（上游原生就是标准方言时保持原样）；否则把值搬过去。
+pub(crate) fn normalize_reasoning_fields(v: &mut Value) -> bool {
+    let mut changed = false;
+    // 顶层 message
+    if let Some(msg) = v.get_mut("message").and_then(|m| m.as_object_mut()) {
+        changed |= move_reasoning(msg);
+    }
+    // choices[*].message / choices[*].delta
+    if let Some(choices) = v.get_mut("choices").and_then(|c| c.as_array_mut()) {
+        for choice in choices.iter_mut() {
+            for key in ["message", "delta"] {
+                if let Some(obj) = choice.get_mut(key).and_then(|m| m.as_object_mut()) {
+                    changed |= move_reasoning(obj);
+                }
+            }
+        }
+    }
+    changed
+}
+
+/// 把 obj 里的 `reasoning` 搬到 `reasoning_content`（已有则不动）
+fn move_reasoning(obj: &mut serde_json::Map<String, Value>) -> bool {
+    let has_target = obj
+        .get("reasoning_content")
+        .and_then(|v| v.as_str())
+        .map(|s| !s.is_empty())
+        .unwrap_or(false);
+    if has_target {
+        return false;
+    }
+    let Some(val) = obj.get("reasoning").cloned() else { return false };
+    let empty = val.as_str().map(|s| s.is_empty()).unwrap_or(true);
+    if empty {
+        return false;
+    }
+    obj.insert("reasoning_content".to_string(), val);
+    true
+}
+
 pub(crate) fn resolve_reasoning_effort(body: &Value) -> Option<&'static str> {
     // 学 cc-switch resolve_reasoning_effort：模型感知的精细映射。
     let model = body.get("model").and_then(|m| m.as_str()).unwrap_or_default();

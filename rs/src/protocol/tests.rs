@@ -70,6 +70,44 @@ fn chat_response_to_anthropic() {
 }
 
 #[test]
+fn reasoning_dialects_all_become_thinking_block() {
+    // 上游方言不统一：agnes/DeepSeek 系用 reasoning_content，sensenova 用 reasoning。
+    // 三种字段名都要能转成 Anthropic thinking 块（否则思维链被静默丢掉）。
+    for field in ["reasoning_content", "reasoning", "thinking"] {
+        let mut msg = json!({"role": "assistant", "content": "答案"});
+        msg[field] = json!("思考过程");
+        let body = json!({"choices": [{"message": msg, "finish_reason": "stop"}]});
+        let out = openai_to_anthropic(&body).unwrap();
+        let types: Vec<&str> = out["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["type"].as_str().unwrap_or(""))
+            .collect();
+        assert_eq!(types, vec!["thinking", "text"], "字段 {} 应转成 thinking 块", field);
+        assert_eq!(out["content"][0]["thinking"], "思考过程");
+    }
+}
+
+#[test]
+fn normalize_reasoning_fields_moves_sensenova_dialect() {
+    // 归一化：reasoning → reasoning_content（保留原字段，不丢数据）
+    let mut v = json!({"choices": [{"message": {"role": "assistant", "reasoning": "思考"}}]});
+    assert!(normalize_reasoning_fields(&mut v));
+    assert_eq!(v["choices"][0]["message"]["reasoning_content"], "思考");
+    assert_eq!(v["choices"][0]["message"]["reasoning"], "思考", "原字段保留，不破坏透传语义");
+
+    // 已有标准字段则不动
+    let mut v2 = json!({"choices": [{"message": {"reasoning_content": "标准", "reasoning": "方言"}}]});
+    assert!(!normalize_reasoning_fields(&mut v2));
+
+    // delta 也认（流式）
+    let mut v3 = json!({"choices": [{"delta": {"reasoning": "流式思考"}}]});
+    assert!(normalize_reasoning_fields(&mut v3));
+    assert_eq!(v3["choices"][0]["delta"]["reasoning_content"], "流式思考");
+}
+
+#[test]
 fn chat_tool_calls_to_anthropic() {
     let body = json!({
         "choices": [{"message": {"role": "assistant", "content": null,

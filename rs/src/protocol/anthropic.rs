@@ -80,8 +80,8 @@ pub fn openai_to_anthropic(body: &Value) -> Result<Value, String> {
     let message = choice.get("message").ok_or_else(|| "chat 响应缺 message".to_string())?;
 
     let mut content: Vec<Value> = Vec::new();
-    // DeepSeek 系 reasoning_content → thinking 块
-    if let Some(rc) = message.get("reasoning_content").and_then(|v| v.as_str()) {
+    // 思维链 → thinking 块（认全部上游方言：reasoning_content / reasoning / thinking）
+    if let Some(rc) = crate::protocol::reasoning_text(message) {
         if !rc.is_empty() {
             content.push(json!({"type": "thinking", "thinking": rc}));
         }

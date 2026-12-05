@@ -41,8 +41,8 @@ pub fn chat_to_responses(body: &Value) -> Result<Value, String> {
     let finish_reason = choice.get("finish_reason").and_then(|v| v.as_str());
 
     let mut output: Vec<Value> = Vec::new();
-    // reasoning → reasoning 项
-    if let Some(rc) = message.get("reasoning_content").and_then(|v| v.as_str()) {
+    // reasoning → reasoning 项（认全部上游方言：reasoning_content / reasoning / thinking）
+    if let Some(rc) = crate::protocol::reasoning_text(message) {
         if !rc.is_empty() {
             output.push(json!({"type": "reasoning", "id": format!("rs_{}", now_secs()),
                 "summary": [{"type": "summary_text", "text": rc}]}));
