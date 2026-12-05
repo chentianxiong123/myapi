@@ -71,6 +71,14 @@ impl ResponsesToAnthropicState {
         Self::default()
     }
 
+    /// 命名事件入口（供 `NamedEventTap` 调用）
+    pub fn push_named(&mut self, event: &str, data: &str) -> Vec<String> {
+        let Ok(v) = serde_json::from_str::<Value>(data.trim()) else {
+            return Vec::new();
+        };
+        self.handle_event(event, &v)
+    }
+
     /// 处理一条 Responses SSE 事件，返回 Anthropic SSE 事件列表
     pub fn handle_event(&mut self, event: &str, data: &Value) -> Vec<String> {
         match event {

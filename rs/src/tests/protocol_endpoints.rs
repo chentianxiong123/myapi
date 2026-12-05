@@ -283,3 +283,110 @@ async fn anthropic_upstream_stream_to_chat_sse() {
     assert_eq!(data[0].get("input_tokens").and_then(|v| v.as_i64()), Some(10), "流式 anthropic usage input_tokens");
     assert_eq!(data[0].get("output_tokens").and_then(|v| v.as_i64()), Some(5), "流式 anthropic usage output_tokens");
 }
+
+/// Native 路径（客户端 Responses + 上游 Responses）流式必须返回 Responses SSE，
+/// 不能是 chat SSE——否则 Codex 客户端解析不了。
+#[tokio::test]
+async fn native_responses_stream_keeps_responses_sse() {
+    let upstream = MockServer::start().await;
+    // 上游是原生 Responses：返回标准 Responses SSE
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(ResponseTemplate::new(200)
+            .insert_header("content-type", "text/event-stream")
+            .set_body_string(concat!(
+                "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\",\"model\":\"up-model\",\"status\":\"in_progress\"}}\n\n",
+                "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"item_id\":\"msg_1\",\"delta\":\"你好\"}\n\n",
+                "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"model\":\"up-model\",\"status\":\"completed\",\"output\":[]}}\n\n",
+            )))
+        .expect(1).mount(&upstream).await;
+
+    let dir = TempDir::new().unwrap();
+    // 通道模型声明 protocol: openai_responses → 上游走原生 Responses 端点
+    write_gateway_yaml(dir.path(), &format!("{}/v1", upstream.uri()), json!([{
+        "id": "ch1", "name": "ch1", "key_name": "主",
+        "models": [{"name": "up-model", "protocol": "openai_responses"}],
+    }]));
+    let router = build_router(S::new(dir.path().to_path_buf()));
+
+    let body = json!({"model": "up-model", "input": "hi", "stream": true});
+    let resp = router.oneshot(Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let s = String::from_utf8_lossy(&bytes);
+    assert!(s.contains("response.created"), "应返回 Responses SSE，实际: {}", &s[..s.len().min(300)]);
+    assert!(s.contains("response.output_text.delta"), "应返回 Responses SSE 事件，实际: {}", &s[..s.len().min(300)]);
+    assert!(!s.contains("chat.completion"), "不应退化成 chat SSE");
+}
+
+/// Native 路径（客户端 Responses + 上游 Responses）非流式必须返回 Responses JSON，
+/// 不能是 chat JSON（Codex 会解析失败）。
+#[tokio::test]
+async fn native_responses_nonstream_keeps_responses_json() {
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "resp_1", "object": "response", "created_at": 1, "model": "up-model",
+            "status": "completed",
+            "output": [{"id":"msg_1","type":"message","role":"assistant","status":"completed",
+                        "content":[{"type":"output_text","text":"你好","annotations":[]}]}],
+            "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+        }))).expect(1).mount(&upstream).await;
+
+    let dir = TempDir::new().unwrap();
+    write_gateway_yaml(dir.path(), &format!("{}/v1", upstream.uri()), json!([{
+        "id": "ch1", "name": "ch1", "key_name": "主",
+        "models": [{"name": "up-model", "protocol": "openai_responses"}],
+    }]));
+    let router = build_router(S::new(dir.path().to_path_buf()));
+
+    let body = json!({"model": "up-model", "input": "hi"});
+    let resp = router.oneshot(Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let j: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(j["object"], "response", "应返回 Responses JSON，实际: {}", String::from_utf8_lossy(&bytes));
+    assert_eq!(j["output"][0]["content"][0]["text"], "你好");
+    assert_eq!(j["usage"]["input_tokens"], 10);
+}
+
+/// 直连路径（客户端 Responses + 上游 Anthropic）：流式必须发 Responses SSE，
+/// 且不能经过 chat 中枢（否则丢 reasoning item 的 encrypted_content）。
+#[tokio::test]
+async fn direct_responses_to_anthropic_stream_uses_responses_sse() {
+    let upstream = MockServer::start().await;
+    // 上游是原生 Anthropic Messages SSE
+    Mock::given(method("POST")).and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200)
+            .insert_header("content-type", "text/event-stream")
+            .set_body_string(concat!(
+                "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"up-model\",\"usage\":{\"input_tokens\":12,\"output_tokens\":0}}}\n\n",
+                "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+                "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"你好\"}}\n\n",
+                "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+                "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+            )))
+        .expect(1).mount(&upstream).await;
+
+    let dir = TempDir::new().unwrap();
+    // anthropic 上游的 base_url 不带 /v1（网关会拼 /v1/messages）
+    write_gateway_yaml(dir.path(), &upstream.uri(), json!([{
+        "id": "ch1", "name": "ch1", "key_name": "主",
+        "models": [{"name": "up-model", "protocol": "anthropic"}],
+    }]));
+    let router = build_router(S::new(dir.path().to_path_buf()));
+
+    let body = json!({"model": "up-model", "input": "hi", "stream": true});
+    let resp = router.oneshot(Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let s = String::from_utf8_lossy(&bytes);
+    assert!(s.contains("response.created"), "应发 Responses SSE，实际: {}", &s[..s.len().min(400)]);
+    assert!(s.contains("response.output_text.delta"), "应发 Responses SSE 事件，实际: {}", &s[..s.len().min(400)]);
+    assert!(!s.contains("chat.completion"), "不应退化成 chat SSE");
+}

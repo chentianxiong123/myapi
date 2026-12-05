@@ -783,13 +783,66 @@ async fn forward_one_inner(
         let (usage_tx, usage_rx) =
             tokio::sync::oneshot::channel::<(Option<i64>, Option<i64>, Option<i64>, Option<i64>)>();
         let stream = resp.bytes_stream();
-        // 按上游协议选 tap：
-        // - anthropic 上游 → 转换流（anthropic SSE→chat SSE）
-        // - responses 上游 → 转换流（responses SSE→chat SSE）
-        // - chat 上游 → 透传（只扫 usage）
+        // ===== 流式路径分流（自洽的关键） =====
+        //
+        // 不能一律塞进 chat 中枢：那样会丢 Responses/Anthropic 的独有语义
+        // （previous_response_id、加密 reasoning、签名块、output_item id）。
+        // 分三条路：
+        //
+        // | 上游 | 客户端 | 实现 | 语义代价 |
+        // |---|---|---|---|
+        // | chat | chat | chat tap 链 | 无（网关能力全开） |
+        // | chat | anthropic/responses | chat tap 链 + 目标方言转换 | 丢非 chat 独有语义 |
+        // | anthropic/responses | chat | 先转 chat + chat tap 链 | 同上 |
+        // | anthropic | responses（直连） | 专用直转状态机 | 只丢跨协议部分 |
+        // | anthropic | anthropic（Native） | 透传 | **零损耗** |
+        // | responses | responses（Native） | 透传 | **零损耗** |
+        //
+        // 直连/透传路径只过“方言无关”的 tap（usage 抓取 + 模型健康结算），
+        // 不走 chat 专用的 tap（思维链归一 / 工具整流 / 退化预读）——
+        // 那些 tap 认的是 chat 的 `choices[].delta` 结构，在原生流上认不出，
+        // 硬跑只会静默失效（比不跑更危险：以为退化检测还在）。
+        let use_direct = matches!(
+            (upstream_proto, client_proto),
+            (super::protocol_path::UpstreamProtocol::Anthropic, super::protocol_path::ClientProtocol::Responses)
+                | (super::protocol_path::UpstreamProtocol::Responses, super::protocol_path::ClientProtocol::Anthropic)
+        );
+        let use_native = matches!(
+            (upstream_proto, client_proto),
+            (super::protocol_path::UpstreamProtocol::Anthropic, super::protocol_path::ClientProtocol::Anthropic)
+                | (super::protocol_path::UpstreamProtocol::Responses, super::protocol_path::ClientProtocol::Responses)
+        );
+
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
-        > = if is_anthropic {
+        > = if use_direct {
+            // 直连：上游方言 ↔ 客户端方言，用专用状态机（保住协议独有语义）
+            // usage 在**上游方言**上抓（转之前最准）
+            let raw = Box::pin(crate::gateway::forward::DialectUsageTap::new(
+                stream,
+                usage_tx,
+            ));
+            match (upstream_proto, client_proto) {
+                (
+                    super::protocol_path::UpstreamProtocol::Anthropic,
+                    super::protocol_path::ClientProtocol::Responses,
+                ) => Box::pin(crate::gateway::forward::NamedEventTap::new(
+                    raw,
+                    Box::new(crate::gateway::forward::AnthropicToResponsesAdapter(
+                        crate::protocol_stream::AnthropicToResponsesState::new(),
+                    )),
+                )),
+                _ => Box::pin(crate::gateway::forward::NamedEventTap::new(
+                    raw,
+                    Box::new(crate::gateway::forward::ResponsesToAnthropicAdapter(
+                        crate::protocol_stream::ResponsesToAnthropicState::new(),
+                    )),
+                )),
+            }
+        } else if use_native {
+            // Native：客户端方言 == 上游方言，原样透传（零损耗）+ 方言无关 usage 抓取
+            Box::pin(crate::gateway::forward::DialectUsageTap::new(stream, usage_tx))
+        } else if is_anthropic {
             Box::pin(crate::protocol_stream::AnthropicUpstreamTap::new(
                 stream, usage_tx,
             ))
@@ -807,13 +860,22 @@ async fn forward_one_inner(
         };
         // 思维链字段归一化（默认常开）：上游方言 reasoning → 标准 reasoning_content
         // 不做的话 sensenova 的思维链会被静默丢掉（下游只认 reasoning_content）
+        //
+        // 注意：**只在 chat 中枢路径跑**。它认的是 chat 的 `choices[].delta` 结构，
+        // 在原生 anthropic/responses 流上认不出（硬跑不报错，只是静默失效）。
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
-        > = Box::pin(ReasoningNormalizeTap { inner: tap, buf: Vec::new() });
+        > = if use_direct || use_native {
+            tap
+        } else {
+            Box::pin(ReasoningNormalizeTap { inner: tap, buf: Vec::new() })
+        };
         // 可选：工具身份整流（默认关；修不了且 reject 时流以 error 事件结束）
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
-        > = if config.sanitize.active() {
+        > = (if (use_direct || use_native) || !config.sanitize.active() {
+            tap
+        } else {
             Box::pin(SanitizeTap {
                 inner: tap,
                 cfg: config.sanitize.clone(),
@@ -821,15 +883,23 @@ async fn forward_one_inner(
                 response_id: String::new(),
                 failed: false,
             })
-        } else {
-            tap
-        };
+        });
         // 可选：思维链退化预读裁决（默认关）。
         // 退化 → forward_one 返回 Err(Retryable) → 外层 failover 换通道/换模型重试。
         // 关键：预读阶段一个字节都不发客户端，退化时客户端完全无感。
+        //
+        // **只在 chat 中枢路径跑**：退化检测认的是 chat 的 `choices[].delta.reasoning_content`，
+        // 在原生 anthropic/responses 流上认不出 → 跑也是白跑（而且会“静默失效”，
+        // 比明确不跑更危险：以为退化自动换模型还在保护）。
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
-        > = if config.repetition.active() && config.repetition.probe_tokens > 0 {
+        > = (if use_direct
+            || use_native
+            || !config.repetition.active()
+            || config.repetition.probe_tokens == 0
+        {
+            tap
+        } else {
             let probe =
                 crate::gateway::forward::probe::probe_reasoning(tap, &config.repetition).await;
             match probe.verdict {
@@ -877,9 +947,7 @@ async fn forward_one_inner(
                     })
                 }
             }
-        } else {
-            tap
-        };
+        });
         // 三档位已废弃：不再对 SSE data 的 model 字段做档位回显（下游只用链名，链名即真实回显）。
         // 模型运行健康只在流被完整消费后结算，客户端中止流则不产生样本。
         let (model_outcome_tx, model_outcome_rx) = tokio::sync::oneshot::channel();
@@ -892,11 +960,11 @@ async fn forward_one_inner(
         // ===== 多路协议路径第二段：chat SSE → 客户端方言 SSE =====
         // 上游响应先过 chat 内核 tap 链（usage/思维链归一/工具整流/退化预读），
         // 最后一段转成客户端要的方言（Anthropic 或 Responses）。
-        // Native 路径（客户端方言 == 上游方言）不走这里——上游方言已由 tap 链转成 chat SSE，
-        // 但客户端也是 chat，所以不需要再转（transform_stream=false）。
+        // 直连/透传路径（use_direct / use_native）不走这里——它们的流已经是客户端方言，
+        // 且经过 chat 中枢会丢协议独有语义（密文 / item id / previous_response_id）。
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
-        > = if transform_stream {
+        > = if transform_stream && !use_direct && !use_native {
             match crate::gateway::forward::client_dialect_transformer(client_proto) {
                 Some(state) => Box::pin(crate::gateway::forward::ClientDialectTap::new(tap, state)),
                 None => tap,
@@ -1121,6 +1189,10 @@ async fn forward_one_inner(
 mod endpoints;
 mod client_dialect_tap;
 pub(crate) use client_dialect_tap::*;
+mod dialect_usage_tap;
+pub(crate) use dialect_usage_tap::*;
+mod named_event_tap;
+pub(crate) use named_event_tap::*;
 mod probe;
 mod retry;
 mod stream;

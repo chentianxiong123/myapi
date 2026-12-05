@@ -69,6 +69,14 @@ impl AnthropicToResponsesState {
         Self::default()
     }
 
+    /// 命名事件入口（供 `NamedEventTap` 调用）
+    pub fn push_named(&mut self, event: &str, data: &str) -> Vec<String> {
+        let Ok(v) = serde_json::from_str::<Value>(data.trim()) else {
+            return Vec::new();
+        };
+        self.handle_event(event, &v)
+    }
+
     fn next_output_index(&mut self) -> u32 {
         let idx = self.next_output_index;
         self.next_output_index += 1;
