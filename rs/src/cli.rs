@@ -214,9 +214,19 @@ pub async fn model_info(query: &str) -> Value {
                 yaml.push_str(&format!("  context_window: {}\n", c.context_window));
             }
             if c.max_output > 0 {
-                yaml.push_str(&format!("  # 最大输出 {} tokens\n", c.max_output));
+                yaml.push_str(&format!("  max_output: {}\n", c.max_output));
             }
-            json!({"ok": true, "caps": c, "source": r.source, "yaml_snippet": yaml})
+            // 兜底（官网也没有）：明确提示这是保守最小值，请手填真实值
+            let hint = if r.source.starts_with("fallback") {
+                Some("目录里没有这个模型：已给保守最小配置（ctx 32k / out 4k），请手动改成上游真实值")
+            } else {
+                None
+            };
+            let mut out = json!({"ok": true, "caps": c, "source": r.source, "yaml_snippet": yaml});
+            if let Some(h) = hint {
+                out["hint"] = json!(h);
+            }
+            out
         }
         Err(e) => json!({"ok": false, "error": e}),
     }

@@ -1,7 +1,14 @@
 //! models.dev 模型能力目录 —— 接入新模型时自动补全能力配置。
 //!
 //! 数据源：models.dev（331 家供应商，覆盖国内模型远好于 OpenRouter）。
-//! 采用**分片拉取 + 增量同步**（不拉 5.8MB 的 api.json，那在这网络下必超时）：
+//!
+//! 查询顺序（命中即停）：
+//!   ① **内置目录**（`rs/data/models-dev.json`，随版本发布，零网络、启动即用）
+//!   ② 本地 sqlite（官网按需同步下来的新数据）
+//!   ③ 官网按需拉单个 provider 分片（本地没命中才请求）
+//!   ④ 官网也没有 → 返回**保守最小配置**（无论谁来了都能用的下限，不是假大值）
+//!
+//! 官网同步采用**分片拉取 + 增量**（不拉 5.8MB 的 api.json，那在这网络下必超时）：
 //!   1. 启动时拉 index.json（~68KB）：331 家的 `bytes` / `hash`（sha256 前 16 位）/ `model_count`
 //!   2. 逐家对比 hash：变了（或本地没有）才按需 GET `/providers/{id}.json`
 //!      （平均 ~37KB；openrouter 那家的 824KB 是特殊情况，按 id 排序放最后）
@@ -34,6 +41,68 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 const CONCURRENCY: usize = 4;
 /// 单家分片失败重试次数（退避 1s/2s/4s）
 const RETRIES: usize = 3;
+
+// ---------------- 内置目录（随版本发布，零网络） ----------------
+
+/// 内置目录数据（编译期嵌入）：models.dev 全量归一化后的紧凑格式。
+/// 字段顺序固定，解析成数组省体积：
+///   [name, provider, vision, thinking, file, video, audio, tools, structured_output,
+///    reasoning_effort, include_reasoning, context_window, max_output, canonical]
+const EMBEDDED_CATALOG: &str = include_str!("../../data/models-dev.json");
+
+/// 内置目录（懒加载一次）：模型能力表 + canonical 原厂映射
+struct Embedded {
+    models: std::collections::HashMap<String, ModelCaps>,
+    /// 分片条目 id → canonical 原厂 id（如 "kimi-k3" → "moonshotai/kimi-k3"）
+    canonical: std::collections::HashMap<String, String>,
+}
+
+fn embedded_catalog() -> &'static Embedded {
+    use std::sync::OnceLock;
+    static MAP: OnceLock<Embedded> = OnceLock::new();
+    MAP.get_or_init(|| parse_embedded(EMBEDDED_CATALOG))
+}
+
+/// 解析内置目录 JSON：{"models": {"<id>": [字段...]}}
+fn parse_embedded(raw: &str) -> Embedded {
+    let mut models = std::collections::HashMap::new();
+    let mut canonical = std::collections::HashMap::new();
+    let Ok(doc) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return Embedded { models, canonical };
+    };
+    let Some(obj) = doc.get("models").and_then(|v| v.as_object()) else {
+        return Embedded { models, canonical };
+    };
+    for (id, arr) in obj {
+        let Some(a) = arr.as_array() else { continue };
+        let get = |i: usize| a.get(i).and_then(|v| v.as_bool()).unwrap_or(false);
+        let getn = |i: usize| a.get(i).and_then(|v| v.as_u64()).unwrap_or(0);
+        let getstr = |i: usize| a.get(i).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let canon = getstr(13);
+        if !canon.is_empty() {
+            canonical.insert(id.clone(), canon);
+        }
+        models.insert(
+            id.clone(),
+            ModelCaps {
+                id: id.clone(),
+                name: getstr(0),
+                vision: get(2),
+                thinking: get(3),
+                file: get(4),
+                video: get(5),
+                audio: get(6),
+                tools: get(7),
+                structured_output: get(8),
+                reasoning_effort: get(9),
+                include_reasoning: get(10),
+                context_window: getn(11),
+                max_output: getn(12),
+            },
+        );
+    }
+    Embedded { models, canonical }
+}
 
 // ---------------- 对外结构 ----------------
 
@@ -477,10 +546,11 @@ fn model_to_caps(id: &str, name: &str, m: &MdModel) -> ModelCaps {
     ModelCaps {
         id: id.to_string(),
         name: display,
-        vision: has_in("image/jpeg") || has_in("image/png") || has_in("image/gif") || has_in("image/webp") || has_in("image"),
-        file: has_in("application/pdf") || has_in("file"),
-        video: has_in("video"),
-        audio: has_in("audio"),
+        // models.dev 的 modalities.input 两种写法混用："image"（简写）和 "image/jpeg"（MIME）
+        vision: has_in("image") || has_in("image/jpeg") || has_in("image/png") || has_in("image/gif") || has_in("image/webp"),
+        file: has_in("application/pdf") || has_in("file") || has_in("pdf"),
+        video: has_in("video") || has_in("video/mp4"),
+        audio: has_in("audio") || has_in("audio/wav"),
         thinking: reasoning,
         reasoning_effort: false, // models.dev 的 capabilities 没有单独 effort 字段，留待预设补
         include_reasoning: false,
@@ -565,57 +635,130 @@ pub async fn search(prefix: &str) -> Result<Vec<String>, String> {
 /// 顺序：① 精确 id（sqlite）② canonical 原厂条目 ③ 后缀（"/<query>"）④ 名字模糊。
 /// 三级优先级：预设条目（未来）→ 分片条目 → canonical 条目，逐字段只补空的。
 pub async fn lookup(query: &str) -> Result<LookupResult, String> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
+    let raw_q = query.trim().to_lowercase();
+    if raw_q.is_empty() {
         return Err("模型 id 不能为空".to_string());
     }
-    // 按需同步：query 形如 "provider/model" 或 "provider:model" 时先拉那一家
-    // （弱网下只下你用到的分片，不等 331 家全量）
-    let (q, forced_pid) = match q.split_once('/').or_else(|| q.split_once(':')) {
+    // query 形如 "provider/model" 或 "provider:model" → 记下 provider（按需拉那家分片）
+    let (q, forced_pid) = match raw_q.split_once('/').or_else(|| raw_q.split_once(':')) {
         Some((pid, rest)) if !pid.is_empty() && !rest.is_empty() => {
             (rest.to_string(), Some(pid.to_string()))
         }
-        _ => (q.clone(), None),
+        _ => (raw_q.clone(), None),
     };
+
+    // ① 内置目录（随版本发布，零网络）：精确 → 后缀 → 模糊
+    if let Some(caps) = embedded_lookup(&q) {
+        return Ok(LookupResult { caps, source: "embedded:exact".to_string() });
+    }
+    if let Some(caps) = embedded_lookup(&format!("/{q}")) {
+        return Ok(LookupResult { caps, source: "embedded:suffix".to_string() });
+    }
+
+    // ② 本地 sqlite（官网按需同步下来的）：精确 → 后缀 → 模糊
+    if let Ok(conn) = open_db() {
+        if let Some(caps) = caps_from_db(&q) {
+            let merged = merge_with_canonical(&conn, &caps);
+            return Ok(LookupResult { caps: merged, source: "sqlite:exact".to_string() });
+        }
+        let suffix = format!("/{q}");
+        let ids = list_ids(&conn)?;
+        if let Some(id) = ids.iter().find(|i| i.to_lowercase().ends_with(&suffix)) {
+            if let Some(caps) = caps_from_db(id) {
+                let merged = merge_with_canonical(&conn, &caps);
+                return Ok(LookupResult { caps: merged, source: "sqlite:suffix".to_string() });
+            }
+        }
+        let mut hits: Vec<(String, ModelCaps)> = ids
+            .iter()
+            .filter_map(|i| caps_from_db(i).map(|c| (i.clone(), c)))
+            .filter(|(_, c)| {
+                let id = c.id.to_lowercase();
+                let name = c.name.to_lowercase();
+                id.contains(&q) || name.contains(&q)
+            })
+            .collect();
+        hits.sort_by_key(|(_, c)| c.id.len());
+        if let Some((_, caps)) = hits.into_iter().next() {
+            let merged = merge_with_canonical(&conn, &caps);
+            return Ok(LookupResult { caps: merged, source: "sqlite:fuzzy".to_string() });
+        }
+    }
+
+    // ③ 官网按需：本地没命中才请求官网（只拉那一家分片）
     if let Some(pid) = &forced_pid {
         let _ = ensure_providers(std::slice::from_ref(pid)).await;
-    }
-    let conn = open_db()?;
-
-    // ① 精确 id
-    if let Some(caps) = caps_from_db(&q) {
-        // ② 该条目的 canonical 原厂条目（逐字段补空）
-        let merged = merge_with_canonical(&conn, &caps);
-        return Ok(LookupResult { caps: merged, source: "catalog:exact".to_string() });
-    }
-
-    // ③ 后缀匹配（"agnes-3.0-flash" 命中 "vendor/agnes-3.0-flash"）
-    let suffix = format!("/{q}");
-    let ids = list_ids(&conn)?;
-    if let Some(id) = ids.iter().find(|i| i.to_lowercase().ends_with(&suffix)) {
-        if let Some(caps) = caps_from_db(id) {
-            let merged = merge_with_canonical(&conn, &caps);
-            return Ok(LookupResult { caps: merged, source: "catalog:suffix".to_string() });
+        if let Some(caps) = caps_from_db(&q) {
+            return Ok(LookupResult { caps, source: "remote:exact".to_string() });
         }
     }
 
-    // ④ 名字/id 模糊
-    let mut hits: Vec<(String, ModelCaps)> = ids
-        .iter()
-        .filter_map(|i| caps_from_db(i).map(|c| (i.clone(), c)))
-        .filter(|(_, c)| {
-            let id = c.id.to_lowercase();
-            let name = c.name.to_lowercase();
-            id.contains(&q) || name.contains(&q)
-        })
+    // ④ 官网也没有 → 保守最小配置（无论谁来了都能用的下限，不是假大值）
+    Ok(LookupResult {
+        caps: minimal_fallback(&raw_q),
+        source: "fallback:minimal".to_string(),
+    })
+}
+
+/// 内置目录查询：精确 → 后缀 → 模糊；命中后用 canonical 原厂条目逐字段补空
+fn embedded_lookup(q: &str) -> Option<ModelCaps> {
+    let cat = embedded_catalog();
+    let ql = q.to_lowercase();
+    // 精确
+    if let Some(c) = cat.models.get(&ql) {
+        return Some(merge_embedded(cat, c));
+    }
+    // 后缀（"/<q>"）
+    if let Some((id, c)) = cat.models.iter().find(|(id, _)| id.to_lowercase().ends_with(&ql)) {
+        let _ = id;
+        return Some(merge_embedded(cat, c));
+    }
+    // 模糊（id 或 name 包含）
+    let mut hits: Vec<&ModelCaps> = cat
+        .models
+        .values()
+        .filter(|c| c.id.to_lowercase().contains(&ql) || c.name.to_lowercase().contains(&ql))
         .collect();
-    hits.sort_by_key(|(_, c)| c.id.len());
-    match hits.into_iter().next() {
-        Some((_, caps)) => {
-            let merged = merge_with_canonical(&conn, &caps);
-            Ok(LookupResult { caps: merged, source: "catalog:fuzzy".to_string() })
-        }
-        None => Err(format!("目录里没有匹配 {query} 的模型（先跑 myapi sync 同步目录）")),
+    hits.sort_by_key(|c| c.id.len());
+    hits.first().map(|c| merge_embedded(cat, c))
+}
+
+/// 内置目录里用 canonical 原厂条目逐字段只补空的
+fn merge_embedded(cat: &Embedded, caps: &ModelCaps) -> ModelCaps {
+    let Some(canon) = cat.canonical.get(&caps.id) else { return caps.clone() };
+    let Some(origin) = cat.models.get(canon) else { return caps.clone() };
+    let mut m = caps.clone();
+    if !m.vision { m.vision = origin.vision; }
+    if !m.file { m.file = origin.file; }
+    if !m.video { m.video = origin.video; }
+    if !m.audio { m.audio = origin.audio; }
+    if !m.thinking { m.thinking = origin.thinking; }
+    if !m.reasoning_effort { m.reasoning_effort = origin.reasoning_effort; }
+    if !m.include_reasoning { m.include_reasoning = origin.include_reasoning; }
+    if !m.tools { m.tools = origin.tools; }
+    if !m.structured_output { m.structured_output = origin.structured_output; }
+    if m.context_window == 0 { m.context_window = origin.context_window; }
+    if m.max_output == 0 { m.max_output = origin.max_output; }
+    m
+}
+
+/// 保守最小配置：官网也没有时用（任何模型都能接受的下限，不是假大值）。
+/// context 32k / output 4k —— agent 会据此更早压缩上下文，不会发超长请求被上游拒。
+pub fn minimal_fallback(model_id: &str) -> ModelCaps {
+    ModelCaps {
+        id: model_id.to_string(),
+        name: model_id.to_string(),
+        vision: false,
+        file: false,
+        video: false,
+        audio: false,
+        thinking: false,
+        reasoning_effort: false,
+        include_reasoning: false,
+        tools: false,
+        structured_output: false,
+        context_window: 32768,
+        max_output: 4096,
     }
 }
 
@@ -735,6 +878,31 @@ mod tests {
 
         assert!(m.vision, "分片没给的 vision 由原厂补上");
         assert_eq!(m.context_window, 512000, "分片已给的窗口不被原厂覆盖");
+    }
+
+    #[test]
+    fn embedded_catalog_parses_and_has_real_models() {
+        // 内置目录随版本发布：必须能解析出模型，且含真实数据（不是空表）
+        let cat = embedded_catalog();
+        assert!(!cat.models.is_empty(), "内置目录不能为空");
+        // 字段位置固定：[name, provider, vision, ..., context_window, max_output, canonical]
+        assert!(cat.models.len() > 1000, "内置目录应含上千个模型，实际 {}", cat.models.len());
+        // 抽查一个真实条目：agnes-3.0-flash（模型目录里 agnes 的旗舰）
+        if let Some(c) = cat.models.get("agnes-3.0-flash") {
+            assert_eq!(c.context_window, 512000);
+            assert_eq!(c.max_output, 65536);
+            assert!(c.vision && c.thinking, "识图/思考从 modalities+capabilities 归一");
+        }
+    }
+
+    #[test]
+    fn minimal_fallback_is_conservative_not_fake_big() {
+        // 兜底必须是"谁来都能用的下限"，不能是假大值（否则 agent 发超长请求被上游拒）
+        let c = minimal_fallback("whatever-model");
+        assert_eq!(c.context_window, 32768);
+        assert_eq!(c.max_output, 4096);
+        assert!(!c.vision && !c.thinking && !c.tools, "兜底不猜能力");
+        assert_eq!(c.id, "whatever-model");
     }
 
     #[test]

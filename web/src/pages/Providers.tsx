@@ -252,7 +252,7 @@ export default function Providers() {
     const name = (m.name || '').trim()
     if (!name) { toast('先填上游真实模型名'); return }
     try {
-      const res = await fetchJSON<{ ok: boolean; error?: string; caps?: { vision?: boolean; thinking?: boolean; file?: boolean; context_window?: number; max_output?: number; name?: string } }>(
+      const res = await fetchJSON<{ ok: boolean; error?: string; hint?: string; caps?: { vision?: boolean; thinking?: boolean; file?: boolean; context_window?: number; max_output?: number; name?: string } }>(
         `/api/model-info?q=${encodeURIComponent(name)}`)
       if (!res.ok) {
         // 目录里没有这个模型 → 明确提醒手填（不猜、不乱填）
@@ -271,6 +271,11 @@ export default function Providers() {
       // max_output 写进通道模型（新增字段，与 context_window 对称）
       if (caps.max_output) updateChannelModel(pidx, cidx, midx, 'max_output', caps.max_output)
       const extra = caps.max_output ? `，最大输出 ${caps.max_output}` : ''
+      // 兜底（官网也没有）：已填保守最小值，但必须提醒改成上游真实值
+      if (res.hint) {
+        toast(`${res.hint}`)
+        return
+      }
       toast(`已按目录填 ${name}：能力 [${gatewayCaps.join(',') || '无'}]，上下文 ${caps.context_window || '?'}${extra}`)
     } catch (e: any) {
       toast(`查目录失败：${e?.message || '网络错误'}（请手动填）`)
