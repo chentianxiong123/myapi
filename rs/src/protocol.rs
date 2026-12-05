@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
@@ -15,6 +15,8 @@ mod anthropic;
 pub(crate) use anthropic::*;
 mod chat_to_anthropic;
 pub(crate) use chat_to_anthropic::*;
+mod gemini;
+pub(crate) use gemini::*;
 mod responses;
 pub(crate) use responses::*;
 mod responses_anthropic;

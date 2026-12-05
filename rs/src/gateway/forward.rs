@@ -495,6 +495,8 @@ async fn forward_one_inner(
         upstream_proto,
         &upstream_payload,
         upstream_path,
+        &selected.upstream_model,
+        is_stream,
     );
     let plan = match plan {
         Ok(p) => p,
@@ -508,7 +510,12 @@ async fn forward_one_inner(
             });
         }
     };
-    let url = format!("{}{}", base, plan.upstream_path);
+    let url = if upstream_proto == super::protocol_path::UpstreamProtocol::Gemini {
+        // Gemini 端点含模型名，且 base_url 可能已含 /v1beta → 用去重拼装（学 cc-switch build_url）
+        crate::protocol::build_gemini_url(base, &plan.upstream_path)
+    } else {
+        format!("{}{}", base, plan.upstream_path)
+    };
     let send_payload = plan.request_body;
     // 响应是否需要转回客户端方言（Native 时原样透传）
     let transform_response = plan.transform_response;
@@ -537,7 +544,13 @@ async fn forward_one_inner(
     // 上游请求头管道（headers.rs）：认证 + 标准头 + 供应商固定改写头 + 透传特殊层。
     let mut req = crate::gateway::headers::apply_auth(
         client.post(&url),
-        is_anthropic,
+        if is_anthropic {
+            crate::gateway::headers::AuthStyle::Anthropic
+        } else if upstream_proto == super::protocol_path::UpstreamProtocol::Gemini {
+            crate::gateway::headers::AuthStyle::Gemini
+        } else {
+            crate::gateway::headers::AuthStyle::Bearer
+        },
         &selected.api_key,
     );
     req = crate::gateway::headers::apply_fixed_headers(req, &selected.provider.headers);
@@ -850,6 +863,11 @@ async fn forward_one_inner(
             Box::pin(crate::gateway::forward::stream::ResponsesUpstreamTap::new(
                 stream, usage_tx,
             ))
+        } else if upstream_proto == super::protocol_path::UpstreamProtocol::Gemini {
+            // Gemini 上游 → chat SSE（之后走 chat 中枢 tap 链 + ClientDialectTap）
+            Box::pin(crate::gateway::forward::stream::GeminiUpstreamTap::new(
+                stream, usage_tx,
+            ))
         } else {
             Box::pin(SseUsageTap {
                 inner: Box::pin(stream),
@@ -1056,7 +1074,13 @@ async fn forward_one_inner(
             let converted = serde_json::from_slice::<serde_json::Value>(&raw_bytes)
                 .ok()
                 .and_then(|v| {
-                    super::protocol_path_exec::convert_response(upstream_proto, client_proto, &v).ok()
+                    super::protocol_path_exec::convert_response(
+                        upstream_proto,
+                        client_proto,
+                        &v,
+                        &selected.upstream_model,
+                    )
+                    .ok()
                 })
                 .and_then(|c| serde_json::to_vec(&c).ok());
             match converted {
@@ -1069,7 +1093,13 @@ async fn forward_one_inner(
             let converted = serde_json::from_slice::<serde_json::Value>(&raw_bytes)
                 .ok()
                 .and_then(|v| {
-                    super::protocol_path_exec::convert_response(upstream_proto, client_proto, &v).ok()
+                    super::protocol_path_exec::convert_response(
+                        upstream_proto,
+                        client_proto,
+                        &v,
+                        &selected.upstream_model,
+                    )
+                    .ok()
                 })
                 .and_then(|c| serde_json::to_vec(&c).ok());
             match converted {

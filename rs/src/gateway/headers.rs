@@ -68,14 +68,30 @@ pub fn apply_passthrough(
 }
 
 /// 认证 + 标准头（上游固定）：anthropic 上游用 `x-api-key` + `anthropic-version`，否则 Bearer。
-pub fn apply_auth(req: RequestBuilder, is_anthropic: bool, api_key: &str) -> RequestBuilder {
-    if is_anthropic {
-        req.header("x-api-key", api_key)
+/// 上游认证风格
+///
+/// - `Bearer`：OpenAI 兼容（`Authorization: Bearer <key>`）
+/// - `Anthropic`：`x-api-key` + `anthropic-version`
+/// - `Gemini`：`x-goog-api-key`（Google Gemini 原生 API）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthStyle {
+    Bearer,
+    Anthropic,
+    Gemini,
+}
+
+pub fn apply_auth(req: RequestBuilder, style: AuthStyle, api_key: &str) -> RequestBuilder {
+    match style {
+        AuthStyle::Anthropic => req
+            .header("x-api-key", api_key)
             .header("anthropic-version", "2023-06-01")
-            .header("Content-Type", "application/json")
-    } else {
-        req.header("Authorization", format!("Bearer {api_key}"))
-            .header("Content-Type", "application/json")
+            .header("Content-Type", "application/json"),
+        AuthStyle::Gemini => req
+            .header("x-goog-api-key", api_key)
+            .header("Content-Type", "application/json"),
+        AuthStyle::Bearer => req
+            .header("Authorization", format!("Bearer {api_key}"))
+            .header("Content-Type", "application/json"),
     }
 }
 
@@ -152,15 +168,24 @@ mod tests {
 
     #[test]
     fn auth_anthropic_uses_x_api_key() {
-        let req = apply_auth(build(), true, "sk-up");
+        let req = apply_auth(build(), AuthStyle::Anthropic, "sk-up");
         let headers = headers_of(req);
         assert_eq!(headers.get("x-api-key").unwrap().to_str().unwrap(), "sk-up");
         assert!(headers.get("authorization").is_none());
     }
 
     #[test]
+    fn auth_gemini_uses_x_goog_api_key() {
+        let req = apply_auth(build(), AuthStyle::Gemini, "AIza-key");
+        let headers = headers_of(req);
+        assert_eq!(headers.get("x-goog-api-key").unwrap().to_str().unwrap(), "AIza-key");
+        assert!(headers.get("authorization").is_none());
+        assert!(headers.get("x-api-key").is_none());
+    }
+
+    #[test]
     fn auth_openai_uses_bearer() {
-        let req = apply_auth(build(), false, "sk-up");
+        let req = apply_auth(build(), AuthStyle::Bearer, "sk-up");
         let headers = headers_of(req);
         assert_eq!(
             headers.get("authorization").unwrap().to_str().unwrap(),

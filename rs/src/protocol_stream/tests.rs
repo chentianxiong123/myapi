@@ -69,3 +69,51 @@ fn chat_sse_to_responses_reasoning_not_lost() {
     // 正文仍完整
     assert!(joined.contains("\"delta\":\"答案\""), "正文丢失");
 }
+// ==================== Gemini SSE → chat SSE ====================
+
+#[test]
+fn gemini_sse_text_becomes_chat_delta() {
+    let mut st = GeminiUpstreamSseState::new();
+    let out = st.push(r#"{"candidates":[{"content":{"parts":[{"text":"Hi"}],"role":"model"},"index":0}]}"#);
+    let joined = out.join("");
+    assert!(joined.contains("chat.completion.chunk"));
+    assert!(joined.contains("\"role\":\"assistant\""), "首个 delta 前应有 role 块: {}", joined);
+    assert!(joined.contains("\"content\":\"Hi\""), "文本应成为 delta.content: {}", joined);
+}
+
+#[test]
+fn gemini_sse_thought_becomes_reasoning_content() {
+    let mut st = GeminiUpstreamSseState::new();
+    let out = st.push(r#"{"candidates":[{"content":{"parts":[{"text":"想想","thought":true}]}}]}"#);
+    let joined = out.join("");
+    assert!(joined.contains("\"reasoning_content\":\"想想\""), "思考 part 应成为 reasoning_content: {}", joined);
+}
+
+#[test]
+fn gemini_sse_function_call_becomes_tool_calls() {
+    let mut st = GeminiUpstreamSseState::new();
+    let out = st.push(r#"{"candidates":[{"content":{"parts":[{"functionCall":{"name":"get_weather","args":{"city":"BJ"}}}]}}]}"#);
+    let joined = out.join("");
+    assert!(joined.contains("\"tool_calls\""), "函数调用应成为 tool_calls: {}", joined);
+    assert!(joined.contains("get_weather"));
+    assert!(joined.contains("\"finish_reason\":\"tool_calls\"") || joined.contains("\"index\":0"));
+}
+
+#[test]
+fn gemini_sse_finish_reason_maps_to_chat() {
+    let mut st = GeminiUpstreamSseState::new();
+    let _ = st.push(r#"{"candidates":[{"content":{"parts":[{"text":"x"}]}}]}"#);
+    let out = st.push(r#"{"candidates":[{"finishReason":"STOP","content":{"parts":[]}}]}"#);
+    let joined = out.join("");
+    assert!(joined.contains("\"finish_reason\":\"stop\""), "finishReason 应映射为 chat finish_reason: {}", joined);
+}
+
+#[test]
+fn gemini_sse_usage_is_captured() {
+    let mut st = GeminiUpstreamSseState::new();
+    let _ = st.push(r#"{"candidates":[{"content":{"parts":[{"text":"x"}]}}],"usageMetadata":{"promptTokenCount":100,"totalTokenCount":150,"cachedContentTokenCount":40}}"#);
+    let (input, output, cache_read, _) = st.usage();
+    assert_eq!(input, Some(100));
+    assert_eq!(output, Some(50));
+    assert_eq!(cache_read, Some(40));
+}

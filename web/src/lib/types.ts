@@ -1,5 +1,11 @@
 // Provider（学 myapi 的 openai-compatibility 结构）
-export type ModelProtocol = 'openai_chat' | 'openai_responses' | 'anthropic' | 'gemini' | 'ollama'
+//
+// 转发方言：只列网关**真的会按原生方言转发**的上游协议。
+// - openai_chat / openai_responses / anthropic：都有完整转发实现
+// - gemini：按 cc-switch 的覆盖面补齐（Gemini Native generateContent）
+// - ollama：cc-switch 也没有转发实现（只有模型目录嗅探），故不列
+// （模型嗅探端点另有 EndpointProtocol，支持 gemini/ollama，与此无关。）
+export type ModelProtocol = 'openai_chat' | 'openai_responses' | 'anthropic' | 'gemini'
 
 // Provider（学 myapi 的 openai-compatibility 结构）
 export interface Provider {
@@ -78,11 +84,11 @@ export const MODEL_KINDS: Array<{ id: ModelKind; label: string; endpoint: string
 ]
 
 export const MODEL_PROTOCOLS: Array<{ id: ModelProtocol; label: string; path: string }> = [
-  { id: 'openai_chat', label: 'OpenAI Chat', path: '/v1/chat/completions' },
-  { id: 'openai_responses', label: 'OpenAI Responses', path: '/v1/responses' },
-  { id: 'anthropic', label: 'Anthropic Messages', path: '/v1/messages' },
-  { id: 'gemini', label: 'Gemini', path: '/v1beta/models' },
-  { id: 'ollama', label: 'Ollama', path: '/api/chat' },
+  // label 里直接写清 base_url 约定：这是最容易填错、填错就 404 的地方
+  { id: 'openai_chat', label: 'OpenAI Chat（base_url 带 /v1）', path: '/v1/chat/completions' },
+  { id: 'openai_responses', label: 'OpenAI Responses（base_url 带 /v1）', path: '/v1/responses' },
+  { id: 'anthropic', label: 'Anthropic Messages（base_url 不带 /v1）', path: '/v1/messages' },
+  { id: 'gemini', label: 'Gemini Native（base_url 带 /v1beta）', path: '/v1beta/models/{model}:generateContent' },
 ]
 
 // 对外暴露的模型（按 alias 分组）

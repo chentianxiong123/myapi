@@ -34,6 +34,8 @@ mod streaming_responses_anthropic;
 pub(crate) use streaming_responses_anthropic::*;
 mod responses_upstream;
 pub(crate) use responses_upstream::*;
+mod gemini_upstream;
+pub(crate) use gemini_upstream::*;
 
 #[cfg(test)]
 mod tests;

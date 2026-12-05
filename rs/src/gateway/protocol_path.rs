@@ -69,7 +69,9 @@ pub enum UpstreamProtocol {
     Responses,
     /// Anthropic Messages
     Anthropic,
-    /// 未知/其它（gemini、ollama 等——目前按 chat 处理）
+    /// Gemini Native（generateContent）
+    Gemini,
+    /// 未知/其它（ollama 等——目前按 chat 处理）
     Other,
 }
 
@@ -80,6 +82,7 @@ impl UpstreamProtocol {
             None | Some("") | Some("chat") | Some("openai_chat") => UpstreamProtocol::Chat,
             Some("response") | Some("responses") | Some("openai_responses") => UpstreamProtocol::Responses,
             Some("anthropic") | Some("claude") => UpstreamProtocol::Anthropic,
+            Some("gemini") | Some("gemini_native") => UpstreamProtocol::Gemini,
             Some(_) => UpstreamProtocol::Other,
         }
     }
@@ -89,6 +92,7 @@ impl UpstreamProtocol {
             UpstreamProtocol::Chat => "chat",
             UpstreamProtocol::Responses => "responses",
             UpstreamProtocol::Anthropic => "anthropic",
+            UpstreamProtocol::Gemini => "gemini",
             UpstreamProtocol::Other => "other",
         }
     }
@@ -97,11 +101,15 @@ impl UpstreamProtocol {
     ///
     /// 注意：chat 类上游的 `base_url` 自带 `/v1` 前缀（如 `http://host:3000/v1`），
     /// 所以 chat 端点只给相对部分；anthropic 类上游的 base_url 不带 `/v1`（历史约定）。
+    ///
+    /// Gemini 的端点**含模型名**（`/models/{model}:generateContent`），
+    /// 不能用固定字符串表达，所以单独走 `protocol::gemini::gemini_endpoint()`。
     pub fn endpoint_path(&self) -> &'static str {
         match self {
             UpstreamProtocol::Chat => "/chat/completions",
             UpstreamProtocol::Responses => "/responses",
             UpstreamProtocol::Anthropic => "/v1/messages",
+            UpstreamProtocol::Gemini => "/models",
             UpstreamProtocol::Other => "/chat/completions",
         }
     }
@@ -293,8 +301,26 @@ mod tests {
             UpstreamProtocol::from_model_protocol(Some("anthropic")),
             UpstreamProtocol::Anthropic
         );
+        assert_eq!(
+            UpstreamProtocol::from_model_protocol(Some("gemini")),
+            UpstreamProtocol::Gemini
+        );
         // 未知协议按 chat 处理（保守：现有上游都兼容 chat）
-        assert_eq!(UpstreamProtocol::from_model_protocol(Some("gemini")), UpstreamProtocol::Other);
+        assert_eq!(UpstreamProtocol::from_model_protocol(Some("ollama")), UpstreamProtocol::Other);
+    }
+
+    #[test]
+    fn gemini_upstream_falls_back_to_chat_hub() {
+        // Gemini 只做上游方言（agent 不说 Gemini）→ 客户端方言统一转 chat 再转 Gemini
+        for client in [
+            ClientProtocol::Chat,
+            ClientProtocol::Anthropic,
+            ClientProtocol::Responses,
+        ] {
+            let d = decide(client, UpstreamProtocol::Gemini);
+            assert_eq!(d.path, ProtocolPath::ChatFallback);
+            assert!(d.needs_response_transform);
+        }
     }
 
     #[test]

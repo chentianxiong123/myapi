@@ -321,3 +321,212 @@ fn chat_effort_to_anthropic_thinking_budget() {
     let out2 = chat_to_anthropic_request(&json!({"model": "m", "reasoning_effort": "xhigh"})).unwrap();
     assert_eq!(out2["thinking"]["budget_tokens"], 24576);
 }
+// ==================== Gemini（chat ↔ Gemini Native）====================
+
+#[test]
+fn chat_to_gemini_maps_system_messages_and_contents() {
+    let chat = json!({
+        "model": "gemini-2.5-pro",
+        "messages": [
+            {"role": "system", "content": "你是助手"},
+            {"role": "user", "content": "你好"}
+        ],
+        "max_tokens": 128,
+        "temperature": 0.7
+    });
+
+    let g = chat_to_gemini(&chat, "gemini-2.5-pro").unwrap();
+    assert_eq!(g["systemInstruction"]["parts"][0]["text"], "你是助手");
+    assert_eq!(g["contents"][0]["role"], "user");
+    assert_eq!(g["contents"][0]["parts"][0]["text"], "你好");
+    assert_eq!(g["generationConfig"]["maxOutputTokens"], 128);
+    assert_eq!(g["generationConfig"]["temperature"], 0.7);
+}
+
+#[test]
+fn chat_to_gemini_maps_assistant_to_model_role() {
+    let chat = json!({
+        "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "hello"}
+        ]
+    });
+    let g = chat_to_gemini(&chat, "gemini-2.5-pro").unwrap();
+    assert_eq!(g["contents"][1]["role"], "model");
+    assert_eq!(g["contents"][1]["parts"][0]["text"], "hello");
+}
+
+#[test]
+fn chat_to_gemini_maps_tool_calls_and_results() {
+    let chat = json!({
+        "messages": [
+            {"role": "user", "content": "查天气"},
+            {"role": "assistant", "content": null, "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": "get_weather", "arguments": "{\"city\":\"BJ\"}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "call_1", "content": "sunny"}
+        ],
+        "tools": [
+            {"type": "function", "function": {"name": "get_weather", "description": "查天气", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}}}
+        ],
+        "tool_choice": "auto"
+    });
+
+    let g = chat_to_gemini(&chat, "gemini-2.5-pro").unwrap();
+    // assistant → model + functionCall
+    assert_eq!(g["contents"][1]["role"], "model");
+    assert_eq!(g["contents"][1]["parts"][0]["functionCall"]["name"], "get_weather");
+    assert_eq!(g["contents"][1]["parts"][0]["functionCall"]["args"]["city"], "BJ");
+    // tool 结果 → functionResponse（带函数名）
+    assert_eq!(g["contents"][2]["role"], "user");
+    assert_eq!(g["contents"][2]["parts"][0]["functionResponse"]["name"], "get_weather");
+    assert_eq!(g["contents"][2]["parts"][0]["functionResponse"]["response"]["content"], "sunny");
+    // tools → functionDeclarations
+    assert_eq!(g["tools"][0]["functionDeclarations"][0]["name"], "get_weather");
+    // tool_choice → toolConfig
+    assert_eq!(g["toolConfig"]["functionCallingConfig"]["mode"], "AUTO");
+}
+
+#[test]
+fn chat_to_gemini_tool_result_without_known_call_id_errors() {
+    let chat = json!({
+        "messages": [{"role": "tool", "tool_call_id": "unknown", "content": "x"}]
+    });
+    assert!(chat_to_gemini(&chat, "gemini-2.5-pro").is_err());
+}
+
+#[test]
+fn chat_to_gemini_maps_thinking_budget_from_effort() {
+    let chat = json!({
+        "messages": [{"role": "user", "content": "hi"}],
+        "reasoning_effort": "high"
+    });
+    let g = chat_to_gemini(&chat, "gemini-2.5-pro").unwrap();
+    assert_eq!(g["generationConfig"]["thinkingConfig"]["thinkingBudget"], 24_576);
+}
+
+#[test]
+fn chat_to_gemini_strips_unsupported_schema_keywords() {
+    let chat = json!({
+        "messages": [{"role": "user", "content": "hi"}],
+        "tools": [{"type": "function", "function": {
+            "name": "f",
+            "parameters": {"$schema": "https://json-schema.org/draft/2020-12/schema", "additionalProperties": false, "type": "object"}
+        }}]
+    });
+    let g = chat_to_gemini(&chat, "gemini-2.5-pro").unwrap();
+    let params = &g["tools"][0]["functionDeclarations"][0]["parameters"];
+    assert!(params.get("$schema").is_none());
+    assert!(params.get("additionalProperties").is_none());
+    assert_eq!(params["type"], "object");
+}
+
+#[test]
+fn gemini_to_chat_maps_text_and_usage() {
+    let g = json!({
+        "responseId": "resp_1",
+        "modelVersion": "gemini-2.5-pro",
+        "candidates": [{
+            "content": {"parts": [{"text": "你好"}], "role": "model"},
+            "finishReason": "STOP"
+        }],
+        "usageMetadata": {
+            "promptTokenCount": 100,
+            "candidatesTokenCount": 20,
+            "totalTokenCount": 120,
+            "cachedContentTokenCount": 40
+        }
+    });
+
+    let chat = gemini_to_chat(&g, "gemini-2.5-pro").unwrap();
+    assert_eq!(chat["object"], "chat.completion");
+    assert_eq!(chat["choices"][0]["message"]["content"], "你好");
+    assert_eq!(chat["choices"][0]["finish_reason"], "stop");
+    assert_eq!(chat["usage"]["prompt_tokens"], 100);
+    assert_eq!(chat["usage"]["completion_tokens"], 20);
+    assert_eq!(chat["usage"]["total_tokens"], 120);
+    assert_eq!(chat["usage"]["prompt_tokens_details"]["cached_tokens"], 40);
+}
+
+#[test]
+fn gemini_to_chat_separates_thought_parts_into_reasoning() {
+    let g = json!({
+        "candidates": [{
+            "content": {"parts": [
+                {"text": "先想想", "thought": true},
+                {"text": "答案"}
+            ]}
+        }]
+    });
+    let chat = gemini_to_chat(&g, "gemini-2.5-pro").unwrap();
+    assert_eq!(chat["choices"][0]["message"]["reasoning_content"], "先想想");
+    assert_eq!(chat["choices"][0]["message"]["content"], "答案");
+}
+
+#[test]
+fn gemini_to_chat_maps_function_call_to_tool_calls() {
+    let g = json!({
+        "candidates": [{
+            "content": {"parts": [{"functionCall": {"name": "get_weather", "args": {"city": "BJ"}}}]},
+            "finishReason": "STOP"
+        }]
+    });
+    let chat = gemini_to_chat(&g, "gemini-2.5-pro").unwrap();
+    assert_eq!(chat["choices"][0]["finish_reason"], "tool_calls");
+    assert_eq!(chat["choices"][0]["message"]["tool_calls"][0]["function"]["name"], "get_weather");
+    assert_eq!(
+        chat["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"],
+        "{\"city\":\"BJ\"}"
+    );
+}
+
+#[test]
+fn gemini_to_chat_handles_safety_block() {
+    let g = json!({
+        "promptFeedback": {"blockReason": "SAFETY"},
+        "candidates": []
+    });
+    let chat = gemini_to_chat(&g, "gemini-2.5-pro").unwrap();
+    assert_eq!(chat["choices"][0]["finish_reason"], "content_filter");
+    assert!(chat["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap()
+        .contains("safety filters"));
+}
+
+#[test]
+fn gemini_finish_reason_mapping() {
+    assert_eq!(gemini_finish_reason(Some("MAX_TOKENS"), false), "length");
+    assert_eq!(gemini_finish_reason(Some("STOP"), false), "stop");
+    assert_eq!(gemini_finish_reason(Some("STOP"), true), "tool_calls");
+    assert_eq!(gemini_finish_reason(Some("SAFETY"), false), "content_filter");
+    assert_eq!(gemini_finish_reason(None, false), "stop");
+}
+
+#[test]
+fn gemini_url_dedups_version_segment() {
+    // base_url 已含 /v1beta，endpoint 也带 → 只留一份
+    let url = build_gemini_url(
+        "https://generativelanguage.googleapis.com/v1beta",
+        "/v1beta/models/gemini-2.5-pro:generateContent",
+    );
+    assert_eq!(
+        url,
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent"
+    );
+    // base_url 不含版本段 → 直接拼
+    let url2 = build_gemini_url("https://gw.example.com", "/v1beta/models/gemini-2.5-pro:generateContent");
+    assert_eq!(
+        url2,
+        "https://gw.example.com/v1beta/models/gemini-2.5-pro:generateContent"
+    );
+}
+
+#[test]
+fn gemini_endpoint_switches_on_stream() {
+    assert_eq!(gemini_endpoint("gemini-2.5-pro", false), "/models/gemini-2.5-pro:generateContent");
+    assert_eq!(
+        gemini_endpoint("gemini-2.5-pro", true),
+        "/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
+    );
+}

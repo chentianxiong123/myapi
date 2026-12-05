@@ -64,6 +64,7 @@ myapi 是给自己用的**自托管 AI 模型调度网关**：把多个 API 提�
 
 ### 网关
 - OpenAI 兼容端点：`/v1/chat/completions`、`/v1/messages`、`/v1/responses`、`/v1/embeddings`
+- 多路协议路径：上游原生支持什么就走什么（chat / anthropic / responses / **gemini**，覆盖范围对齐 cc-switch），同一个模型名在 chat / Claude Code / Codex 下都能用
 - 命名模型链（`model_routes`）：模型轮换 / 权重 / 延迟感知 / 随机 / 最闲 策略
 - 通道级熔断 + 故障转移 + 重试
 - 上下文窗口过滤（超长请求跳过装不下的通道）+ 硬能力过滤（识图 / 搜索按能力路由）

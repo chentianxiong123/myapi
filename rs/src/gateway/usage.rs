@@ -28,7 +28,19 @@ pub(crate) fn parse_usage_json(v: &serde_json::Value) -> (Option<i64>, Option<i6
     // input: OpenAI prompt_tokens / Anthropic input_tokens / Gemini promptTokenCount
     let input = get("input_tokens").or_else(|| get("prompt_tokens")).or_else(|| get("promptTokenCount"));
     // output: OpenAI completion_tokens / Anthropic output_tokens / Gemini candidatesTokenCount
-    let output = get("output_tokens").or_else(|| get("completion_tokens")).or_else(|| get("candidatesTokenCount"));
+    //
+    // Gemini 的 candidatesTokenCount **不含** thoughts token，而 totalTokenCount 含。
+    // 所以 Gemini 优先用 total - prompt（这样思考 token 也计入 output），
+    // 没有 totalTokenCount 时才退回 candidatesTokenCount。
+    let output = get("output_tokens")
+        .or_else(|| get("completion_tokens"))
+        .or_else(|| {
+            u.get("totalTokenCount")
+                .and_then(|x| x.as_i64())
+                .zip(input)
+                .map(|(total, prompt)| (total - prompt).max(0))
+        })
+        .or_else(|| get("candidatesTokenCount"));
     // cache read: OpenAI prompt_tokens_details.cached_tokens；Anthropic cache_read_input_tokens；Gemini cachedContentTokenCount
     let cache_read = get("cache_read_input_tokens")
         .or_else(|| get("cachedContentTokenCount"))

@@ -57,8 +57,9 @@ function getExpandButton() {
 
 /** 页面里的 select 都没绑 label，按 option 文案定位 */
 function selectWithOption(optionText: string): HTMLSelectElement {
+  // 选项文本可能带后缀说明（如「OpenAI Chat（base_url 带 /v1）」），按前缀匹配
   return screen.getAllByRole('combobox').find(s =>
-    Array.from((s as HTMLSelectElement).options).some(o => o.textContent === optionText)
+    Array.from((s as HTMLSelectElement).options).some(o => o.textContent === optionText || o.textContent?.startsWith(optionText))
   ) as HTMLSelectElement
 }
 

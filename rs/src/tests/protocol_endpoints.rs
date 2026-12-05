@@ -390,3 +390,77 @@ async fn direct_responses_to_anthropic_stream_uses_responses_sse() {
     assert!(s.contains("response.output_text.delta"), "应发 Responses SSE 事件，实际: {}", &s[..s.len().min(400)]);
     assert!(!s.contains("chat.completion"), "不应退化成 chat SSE");
 }
+
+/// Gemini 上游（protocol: gemini）：非流式必须转回客户端方言（chat），
+/// 且请求必须发到 Gemini 的 generateContent 端点。
+#[tokio::test]
+async fn gemini_upstream_nonstream_converts_to_chat() {
+    let upstream = MockServer::start().await;
+    // Gemini Native 响应
+    Mock::given(method("POST")).and(path("/v1beta/models/up-model:generateContent"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "responseId": "resp_g1",
+            "modelVersion": "up-model",
+            "candidates": [{
+                "content": {"parts": [{"text": "你好"}], "role": "model"},
+                "finishReason": "STOP"
+            }],
+            "usageMetadata": {
+                "promptTokenCount": 10, "candidatesTokenCount": 5,
+                "totalTokenCount": 15, "cachedContentTokenCount": 4
+            }
+        }))).expect(1).mount(&upstream).await;
+
+    let dir = TempDir::new().unwrap();
+    write_gateway_yaml(dir.path(), &format!("{}/v1beta", upstream.uri()), json!([{
+        "id": "ch1", "name": "ch1", "key_name": "主",
+        "models": [{"name": "up-model", "protocol": "gemini"}],
+    }]));
+    let router = build_router(S::new(dir.path().to_path_buf()));
+
+    let body = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}]});
+    let resp = router.oneshot(Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    if status != StatusCode::OK {
+        panic!("状态 {}，响应体: {}", status, String::from_utf8_lossy(&bytes));
+    }
+    let j: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(j["object"], "chat.completion", "应转回 chat JSON，实际: {}", String::from_utf8_lossy(&bytes));
+    assert_eq!(j["choices"][0]["message"]["content"], "你好");
+    assert_eq!(j["usage"]["prompt_tokens"], 10);
+    assert_eq!(j["usage"]["completion_tokens"], 5);
+}
+
+/// Gemini 上游流式：Gemini SSE → chat SSE（客户端能解析）。
+#[tokio::test]
+async fn gemini_upstream_stream_converts_to_chat_sse() {
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/v1beta/models/up-model:streamGenerateContent"))
+        .respond_with(ResponseTemplate::new(200)
+            .insert_header("content-type", "text/event-stream")
+            .set_body_string(concat!(
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"你好\"}],\"role\":\"model\"},\"index\":0}]}\n\n",
+                "data: {\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[]}}]}\n\n",
+            )))
+        .expect(1).mount(&upstream).await;
+
+    let dir = TempDir::new().unwrap();
+    write_gateway_yaml(dir.path(), &format!("{}/v1beta", upstream.uri()), json!([{
+        "id": "ch1", "name": "ch1", "key_name": "主",
+        "models": [{"name": "up-model", "protocol": "gemini"}],
+    }]));
+    let router = build_router(S::new(dir.path().to_path_buf()));
+
+    let body = json!({"model": "up-model", "messages": [{"role": "user", "content": "hi"}], "stream": true});
+    let resp = router.oneshot(Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let s = String::from_utf8_lossy(&bytes);
+    assert!(s.contains("chat.completion.chunk"), "应返回 chat SSE，实际: {}", &s[..s.len().min(300)]);
+    assert!(s.contains("\"content\":\"你好\""), "文本应透传: {}", &s[..s.len().min(300)]);
+}

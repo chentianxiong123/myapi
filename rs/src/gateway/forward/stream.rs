@@ -363,3 +363,79 @@ impl futures_core::Stream for SseUsageTap {
         }
     }
 }
+/// Gemini Native SSE 上游 → chat SSE tap。
+///
+/// 与 `ResponsesUpstreamTap` 同构：把上游方言的 SSE 转成 chat SSE，
+/// 让后面的 chat 中枢 tap 链（思维链归一 / 工具整流 / 退化预读）与
+/// `ClientDialectTap`（转客户端方言）都能继续工作。
+pub(crate) struct GeminiUpstreamTap {
+    pub(crate) inner: std::pin::Pin<
+        Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send>,
+    >,
+    pub(crate) state: crate::protocol_stream::GeminiUpstreamSseState,
+    pub(crate) buf: String,
+    pub(crate) usage_tx: Option<
+        tokio::sync::oneshot::Sender<(Option<i64>, Option<i64>, Option<i64>, Option<i64>)>,
+    >,
+    pub(crate) finished: bool,
+}
+
+impl GeminiUpstreamTap {
+    pub fn new(
+        stream: impl futures_core::Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send + 'static,
+        usage_tx: tokio::sync::oneshot::Sender<(Option<i64>, Option<i64>, Option<i64>, Option<i64>)>,
+    ) -> Self {
+        Self {
+            inner: Box::pin(stream),
+            state: crate::protocol_stream::GeminiUpstreamSseState::new(),
+            buf: String::new(),
+            usage_tx: Some(usage_tx),
+            finished: false,
+        }
+    }
+}
+
+impl futures_core::Stream for GeminiUpstreamTap {
+    type Item = Result<bytes::Bytes, std::io::Error>;
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let this = &mut *self;
+        loop {
+            if let Some(pos) = this.buf.find('\n') {
+                let line = this.buf[..pos].trim().to_string();
+                this.buf = this.buf[pos + 1..].to_string();
+                if let Some(data) = line.strip_prefix("data:") {
+                    let out = crate::protocol_stream::SseTransformer::push(&mut this.state, data.trim());
+                    if !out.is_empty() {
+                        return std::task::Poll::Ready(Some(Ok(bytes::Bytes::from(out.join("")))));
+                    }
+                }
+                continue;
+            }
+            match futures_core::Stream::poll_next(this.inner.as_mut(), cx) {
+                std::task::Poll::Ready(Some(Ok(chunk))) => {
+                    this.buf.push_str(&String::from_utf8_lossy(&chunk));
+                }
+                std::task::Poll::Ready(Some(Err(e))) => {
+                    return std::task::Poll::Ready(Some(Err(std::io::Error::other(e.to_string()))));
+                }
+                std::task::Poll::Ready(None) => {
+                    if let Some(tx) = this.usage_tx.take() {
+                        let _ = tx.send(this.state.usage());
+                    }
+                    if !this.finished {
+                        this.finished = true;
+                        let out = crate::protocol_stream::SseTransformer::finish(&mut this.state);
+                        if !out.is_empty() {
+                            return std::task::Poll::Ready(Some(Ok(bytes::Bytes::from(out.join("")))));
+                        }
+                    }
+                    return std::task::Poll::Ready(None);
+                }
+                std::task::Poll::Pending => return std::task::Poll::Pending,
+            }
+        }
+    }
+}

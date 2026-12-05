@@ -31,13 +31,29 @@ pub struct PathPlan {
 ///
 /// `chat_path` 是 chat 类上游的端点（由调用方给出，因为不同入口路径不同：
 /// `/chat/completions` / `/embeddings`）。
+/// `model` / `stream` 只有 Gemini 用得上（它的端点含模型名，且流式与非流式端点不同）。
 pub fn plan_request(
     decision: &PathDecision,
     client: ClientProtocol,
     upstream: UpstreamProtocol,
     body: &Value,
     chat_path: &str,
+    model: &str,
+    stream: bool,
 ) -> Result<PathPlan, String> {
+    // Gemini 只做**上游**方言（agent 不说 Gemini），所以路径固定为：
+    // 客户端方言 → chat → Gemini；响应回来 Gemini → chat → 客户端方言。
+    if upstream == UpstreamProtocol::Gemini {
+        let chat_body = convert_request(client, UpstreamProtocol::Chat, body)?;
+        let request_body = crate::protocol::chat_to_gemini(&chat_body, model)?;
+        return Ok(PathPlan {
+            upstream_path: crate::protocol::gemini_endpoint(model, stream),
+            request_body,
+            transform_response: true,
+            transform_stream: true,
+        });
+    }
+
     let upstream_path = match upstream {
         UpstreamProtocol::Chat => chat_path.to_string(),
         other => other.endpoint_path().to_string(),
@@ -98,10 +114,13 @@ pub fn convert_request(
 }
 
 /// 上游方言 → 客户端方言（响应方向）
+///
+/// `model` 是回退模型名（Gemini 响应自带 `modelVersion`，缺失时用它）。
 pub fn convert_response(
     upstream: UpstreamProtocol,
     client: ClientProtocol,
     body: &Value,
+    model: &str,
 ) -> Result<Value, String> {
     use ClientProtocol as C;
     use UpstreamProtocol as U;
@@ -118,6 +137,16 @@ pub fn convert_response(
         // responses → 客户端
         (U::Responses, C::Chat) => crate::protocol::responses_to_chat_response(body),
         (U::Responses, C::Anthropic) => crate::protocol::responses_to_anthropic(body),
+        // gemini → chat → 客户端
+        (U::Gemini, C::Chat) => crate::protocol::gemini_to_chat(body, model),
+        (U::Gemini, C::Anthropic) => {
+            let chat = crate::protocol::gemini_to_chat(body, model)?;
+            crate::protocol::openai_to_anthropic(&chat)
+        }
+        (U::Gemini, C::Responses) => {
+            let chat = crate::protocol::gemini_to_chat(body, model)?;
+            crate::protocol::chat_to_responses(&chat)
+        }
         _ => Ok(body.clone()),
     }
 }
@@ -133,7 +162,7 @@ mod tests {
             ClientProtocol::Responses,
             UpstreamProtocol::Responses,
         );
-        let plan = plan_request(&d, ClientProtocol::Responses, UpstreamProtocol::Responses, &body, "/chat/completions").unwrap();
+        let plan = plan_request(&d, ClientProtocol::Responses, UpstreamProtocol::Responses, &body, "/chat/completions", "m", false).unwrap();
         assert_eq!(plan.request_body, body);
         assert_eq!(plan.upstream_path, "/responses");
         assert!(!plan.transform_response);
@@ -150,7 +179,7 @@ mod tests {
             ClientProtocol::Anthropic,
             UpstreamProtocol::Responses,
         );
-        let plan = plan_request(&d, ClientProtocol::Anthropic, UpstreamProtocol::Responses, &body, "/chat/completions").unwrap();
+        let plan = plan_request(&d, ClientProtocol::Anthropic, UpstreamProtocol::Responses, &body, "/chat/completions", "m", false).unwrap();
         assert_eq!(plan.upstream_path, "/responses");
         // system/messages → instructions/input
         assert!(plan.request_body.get("input").is_some());
@@ -166,13 +195,13 @@ mod tests {
             "id": "c1", "model": "m",
             "choices": [{"message": {"role": "assistant", "content": "答案"}, "finish_reason": "stop"}]
         });
-        let anth = convert_response(UpstreamProtocol::Chat, ClientProtocol::Anthropic, &chat).unwrap();
+        let anth = convert_response(UpstreamProtocol::Chat, ClientProtocol::Anthropic, &chat, "m").unwrap();
         assert_eq!(anth["content"][0]["text"], "答案");
         assert_eq!(anth["content"][0]["type"], "text");
         assert_eq!(anth["stop_reason"], "end_turn");
 
         // chat 响应 → responses
-        let resp = convert_response(UpstreamProtocol::Chat, ClientProtocol::Responses, &chat).unwrap();
+        let resp = convert_response(UpstreamProtocol::Chat, ClientProtocol::Responses, &chat, "m").unwrap();
         assert_eq!(resp["object"], "response");
         assert!(resp["output"].is_array());
     }
@@ -184,7 +213,7 @@ mod tests {
             "content": [{"type": "text", "text": "答案"}]
         });
         let resp =
-            convert_response(UpstreamProtocol::Anthropic, ClientProtocol::Responses, &anth).unwrap();
+            convert_response(UpstreamProtocol::Anthropic, ClientProtocol::Responses, &anth, "m").unwrap();
         assert_eq!(resp["output"][0]["content"][0]["text"], "答案");
     }
 }
