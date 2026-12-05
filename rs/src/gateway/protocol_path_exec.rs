@@ -41,6 +41,24 @@ pub fn plan_request(
     model: &str,
     stream: bool,
 ) -> Result<PathPlan, String> {
+    // 畸形工具历史整流（防会话毒化）：
+    // agent 历史里一条参数非法的 tool_call，严格上游会 400 拒整个请求，
+    // 而 agent 不会丢弃历史 → 每一轮都失败。先把畸形调用降级成文本上下文。
+    //
+    // 只在**客户端方言是 chat** 时做：Responses 原生的 function_call.arguments
+    // 也是字符串，但 Responses 协议没有“文本形态的 function_call”，无法优雅降级
+    // （官方上游能容忍）；Anthropic 的 tool_use.input 是结构化对象，不会畸形。
+    let body = if client == ClientProtocol::Chat {
+        let mut cleaned = body.clone();
+        if let Some(messages) = cleaned.get_mut("messages").and_then(|v| v.as_array_mut()) {
+            crate::protocol::preserve_invalid_tool_calls_as_text(messages);
+        }
+        cleaned
+    } else {
+        body.clone()
+    };
+    let body = &body;
+
     // Gemini 只做**上游**方言（agent 不说 Gemini），所以路径固定为：
     // 客户端方言 → chat → Gemini；响应回来 Gemini → chat → 客户端方言。
     if upstream == UpstreamProtocol::Gemini {
@@ -100,8 +118,20 @@ pub fn convert_request(
         (C::Anthropic, U::Anthropic) => Ok(body.clone()),
         (C::Responses, U::Responses) => Ok(body.clone()),
         // → chat
-        (C::Anthropic, U::Chat) => crate::protocol::anthropic_to_openai(body),
-        (C::Responses, U::Chat) => crate::protocol::responses_to_chat(body),
+        (C::Anthropic, U::Chat) => {
+            let mut chat = crate::protocol::anthropic_to_openai(body)?;
+            if let Some(messages) = chat.get_mut("messages").and_then(|v| v.as_array_mut()) {
+                crate::protocol::preserve_invalid_tool_calls_as_text(messages);
+            }
+            Ok(chat)
+        }
+        (C::Responses, U::Chat) => {
+            let mut chat = crate::protocol::responses_to_chat(body)?;
+            if let Some(messages) = chat.get_mut("messages").and_then(|v| v.as_array_mut()) {
+                crate::protocol::preserve_invalid_tool_calls_as_text(messages);
+            }
+            Ok(chat)
+        }
         // → anthropic
         (C::Chat, U::Anthropic) => crate::protocol::chat_to_anthropic_request(body),
         (C::Responses, U::Anthropic) => crate::protocol::responses_request_to_anthropic(body),

@@ -8,7 +8,7 @@ use http_body_util::BodyExt;
 use tower::ServiceExt;
 use tempfile::TempDir;
 use serde_json::json;
-use wiremock::{Mock, MockServer, ResponseTemplate, matchers::{method, path}};
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers::{body_string_contains, method, path}};
 use crate::gateway::{hit_disable_keyword, record_outcome, HealthMap, CircuitState};
 
 #[tokio::test]
@@ -463,4 +463,90 @@ async fn gemini_upstream_stream_converts_to_chat_sse() {
     let s = String::from_utf8_lossy(&bytes);
     assert!(s.contains("chat.completion.chunk"), "应返回 chat SSE，实际: {}", &s[..s.len().min(300)]);
     assert!(s.contains("\"content\":\"你好\""), "文本应透传: {}", &s[..s.len().min(300)]);
+}
+
+/// 畸形工具历史会毒化会话：历史里一条 arguments 非法的 function_call，
+/// 严格上游直接 400 拒整个请求 → agent 每一轮都失败。
+///
+/// 这个测试先记录**修复前**的行为（400 透传），修复后应变成 200。
+#[tokio::test]
+async fn malformed_tool_history_poisoning_probe() {
+    let upstream = MockServer::start().await;
+    // 严格上游：**只有**请求里带畸形 arguments 才 400；干净请求正常返回
+    Mock::given(method("POST")).and(path("/chat/completions"))
+        .and(body_string_contains("\"arguments\":\"{oops"))
+        .respond_with(ResponseTemplate::new(400)
+            .set_body_json(json!({"error": {"message": "invalid tool call arguments"}})))
+        .mount(&upstream).await;
+    Mock::given(method("POST")).and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "c1", "object": "chat.completion", "created": 1, "model": "up-model",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+        })))
+        .mount(&upstream).await;
+
+    let dir = TempDir::new().unwrap();
+    write_gateway_yaml(dir.path(), &upstream.uri(), json!([{
+        "id": "ch1", "name": "ch1", "key_name": "主",
+        "models": [{"name": "up-model"}],
+    }]));
+    let router = build_router(S::new(dir.path().to_path_buf()));
+
+    // Responses 入口 + 历史里有畸形 function_call（arguments 不是 JSON 对象）
+    let body = json!({
+        "model": "up-model",
+        "input": [
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "查天气"}]},
+            {"type": "function_call", "call_id": "fc_1", "name": "get_weather", "arguments": "{oops"},
+            {"type": "function_call_output", "call_id": "fc_1", "output": "sunny"}
+        ]
+    });
+    let resp = router.oneshot(Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    println!("状态={} 响应={}", status, String::from_utf8_lossy(&bytes));
+    assert_eq!(status, StatusCode::OK, "畸形工具历史不该毒化整个会话（当前行为={}）", status);
+}
+
+/// 反向验证：合法工具历史**不受影响**（不能为了防毒化把正常调用也降级）。
+#[tokio::test]
+async fn valid_tool_history_passes_through_unchanged() {
+    let upstream = MockServer::start().await;
+    // 严格上游：只有 arguments 字段非法才 400
+    Mock::given(method("POST")).and(path("/chat/completions"))
+        .and(body_string_contains("\"arguments\":\"{oops"))
+        .respond_with(ResponseTemplate::new(400)
+            .set_body_json(json!({"error": {"message": "invalid tool call arguments"}})))
+        .mount(&upstream).await;
+    Mock::given(method("POST")).and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "c1", "object": "chat.completion", "created": 1, "model": "up-model",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+        })))
+        .mount(&upstream).await;
+
+    let dir = TempDir::new().unwrap();
+    write_gateway_yaml(dir.path(), &upstream.uri(), json!([{
+        "id": "ch1", "name": "ch1", "key_name": "主",
+        "models": [{"name": "up-model"}],
+    }]));
+    let router = build_router(S::new(dir.path().to_path_buf()));
+
+    // 合法 arguments
+    let body = json!({
+        "model": "up-model",
+        "input": [
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "查天气"}]},
+            {"type": "function_call", "call_id": "fc_1", "name": "get_weather", "arguments": "{\"city\":\"BJ\"}"},
+            {"type": "function_call_output", "call_id": "fc_1", "output": "sunny"}
+        ]
+    });
+    let resp = router.oneshot(Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "合法工具历史应正常通过");
 }

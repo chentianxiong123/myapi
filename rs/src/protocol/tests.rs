@@ -530,3 +530,20 @@ fn gemini_endpoint_switches_on_stream() {
         "/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
     );
 }
+
+#[test]
+fn debug_convert_request_responses_to_chat() {
+    let body = json!({
+        "input": [
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "查天气"}]},
+            {"type": "function_call", "call_id": "fc_1", "name": "get_weather", "arguments": "{oops"},
+            {"type": "function_call_output", "call_id": "fc_1", "output": "sunny"}
+        ]
+    });
+    let chat = crate::gateway::protocol_path_exec::convert_request(
+        crate::gateway::protocol_path::ClientProtocol::Responses,
+        crate::gateway::protocol_path::UpstreamProtocol::Chat,
+        &body,
+    ).unwrap();
+    println!("CONVERTED={}", serde_json::to_string(&chat).unwrap());
+}

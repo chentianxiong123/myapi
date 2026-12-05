@@ -17,6 +17,8 @@ mod chat_to_anthropic;
 pub(crate) use chat_to_anthropic::*;
 mod gemini;
 pub(crate) use gemini::*;
+mod chat_tool_history;
+pub(crate) use chat_tool_history::*;
 mod responses;
 pub(crate) use responses::*;
 mod responses_anthropic;
