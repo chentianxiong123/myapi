@@ -1,6 +1,7 @@
 //! gateway 转发（精确拆分）
 
 //! forward（从 gateway.rs 精确拆分）
+use crate::protocol::now_secs;
 use super::*;
 
 /// 记录一条失败请求（fatal/整流失败等错误路径都要记，方便排障）。

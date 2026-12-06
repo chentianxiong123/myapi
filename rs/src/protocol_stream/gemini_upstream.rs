@@ -72,7 +72,7 @@ impl GeminiUpstreamSseState {
             serde_json::to_string(&json!({
                 "id": self.response_id,
                 "object": "chat.completion.chunk",
-                "created": crate::protocol_stream::now_secs(),
+                "created": crate::protocol::now_secs(),
                 "model": self.model,
                 "choices": [choice]
             }))

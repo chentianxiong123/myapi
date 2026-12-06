@@ -8,10 +8,6 @@ pub trait SseTransformer {
 }
 
 
-pub(crate) fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-}
-
 pub(crate) fn sse(event: &str, data: &Value) -> String {
     format!("event: {event}\ndata: {}\n\n", serde_json::to_string(data).unwrap_or_default())
 }
@@ -41,7 +37,7 @@ pub(crate) fn anthropic_stop_reason(finish: Option<&str>) -> String {
 impl AnthropicSseState {
     pub fn new() -> Self {
         Self {
-            message_id: format!("msg_{}", now_secs()),
+            message_id: format!("msg_{}", crate::protocol::now_secs()),
             model: String::new(),
             next_index: 0,
             started: false,
@@ -202,9 +198,9 @@ impl AnthropicSseState {
 impl ResponsesSseState {
     pub fn new() -> Self {
         Self {
-            response_id: format!("resp_{}", now_secs()),
+            response_id: format!("resp_{}", crate::protocol::now_secs()),
             model: String::new(),
-            message_id: format!("msg_{}", now_secs()),
+            message_id: format!("msg_{}", crate::protocol::now_secs()),
             output_index: 0,
             content_index: 0,
             text: String::new(),
@@ -213,7 +209,7 @@ impl ResponsesSseState {
             input_tokens: 0,
             output_tokens: 0,
             reasoning_started: false,
-            reasoning_id: format!("rs_{}", now_secs()),
+            reasoning_id: format!("rs_{}", crate::protocol::now_secs()),
             reasoning_text: String::new(),
         }
     }

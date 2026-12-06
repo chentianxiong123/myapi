@@ -167,13 +167,6 @@ pub(crate) fn now_millis() -> u128 {
         .unwrap_or_default()
 }
 
-pub(crate) fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// 三态熔断状态机
 /// 判定融合 LiteLLM：连续失败达阈值 OR 错误率>阈值（请求数≥min）→ open
 /// 唯一可用通道不熔断（LiteLLM single_deployment 保护，避免一熔全瘫）
@@ -193,7 +186,7 @@ pub async fn record_outcome(
 
     // 超时探测转移：open 超过恢复超时 → half_open（允许试探），与 is_available 一致
     if h.state == CircuitState::Open {
-        let elapsed = now_secs().saturating_sub(h.last_failure_at);
+        let elapsed = crate::protocol::now_secs().saturating_sub(h.last_failure_at);
         if elapsed >= cb.recovery_timeout_seconds {
             h.state = CircuitState::HalfOpen;
             h.consecutive_successes = 0;
@@ -226,7 +219,7 @@ pub async fn record_outcome(
         h.failed_requests += 1;
         h.consecutive_failures += 1;
         h.consecutive_successes = 0;
-        h.last_failure_at = now_secs();
+        h.last_failure_at = crate::protocol::now_secs();
         match h.state {
             CircuitState::Closed => {
                 // 连续失败达阈值 OR 错误率超阈值（且非唯一通道）→ open
@@ -243,10 +236,10 @@ pub async fn record_outcome(
             CircuitState::HalfOpen => {
                 // half_open 下失败 → 重新 open
                 h.state = CircuitState::Open;
-                h.last_failure_at = now_secs();
+                h.last_failure_at = crate::protocol::now_secs();
             }
             CircuitState::Open => {
-                h.last_failure_at = now_secs();
+                h.last_failure_at = crate::protocol::now_secs();
             }
         }
     }
@@ -343,7 +336,7 @@ pub fn is_available(h: &ChannelHealth, cb: &CircuitBreakerConfig) -> bool {
         CircuitState::Closed => true,
         CircuitState::Open | CircuitState::HalfOpen => {
             // open 超过恢复超时 → 允许试探（half_open）
-            let elapsed = now_secs().saturating_sub(h.last_failure_at);
+            let elapsed = crate::protocol::now_secs().saturating_sub(h.last_failure_at);
             elapsed >= cb.recovery_timeout_seconds
         }
     }

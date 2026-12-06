@@ -1,5 +1,6 @@
 //! sticky（按主题拆分）
 #![allow(unused_imports)]
+use crate::protocol::now_secs;
 use super::*;
 use super::helpers::*;
 use std::sync::Arc;
