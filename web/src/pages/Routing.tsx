@@ -69,8 +69,8 @@ export default function Routing() {
       await loadRouteStatus()
       const r = data?.routing
       // 后端可能返回 [] / null / 缺字段的残缺对象；只有结构完整才采纳，否则用默认值并诚实标注
-      const valid = r && !Array.isArray(r) && typeof r === 'object'
-        && r.sticky && r.circuit_breaker && r.timeout
+      // 顶层 sticky/circuit_breaker/timeout 是唯一入口（routing 段不再嵌套子段）
+      const valid = r && !Array.isArray(r) && typeof r === 'object' && r.strategy
       setConfig(valid ? { ...DEFAULT_ROUTING_CONFIG, ...r } : DEFAULT_ROUTING_CONFIG)
       setUsingDefault(!valid)
     } catch {

@@ -51,15 +51,15 @@ pub struct GatewayConfig {
 impl GatewayConfig {
     /// 熔断器配置：routing.circuit_breaker 优先（前端保存路径），回退顶层 circuit_breaker
     pub fn cb(&self) -> &CircuitBreakerConfig {
-        self.routing.circuit_breaker.as_ref().unwrap_or(&self.circuit_breaker)
+        &self.circuit_breaker
     }
-    /// 黏性配置：routing.sticky 优先，回退顶层 sticky
+    /// 黏性配置（顶层唯一入口）
     pub fn sticky_cfg(&self) -> &StickyConfig {
-        self.routing.sticky.as_ref().unwrap_or(&self.sticky)
+        &self.sticky
     }
-    /// 超时配置：routing.timeout 优先，回退顶层 timeout
+    /// 超时配置（顶层唯一入口）
     pub fn timeout_cfg(&self) -> &TimeoutConfig {
-        self.routing.timeout.as_ref().unwrap_or(&self.timeout)
+        &self.timeout
     }
 }
 
@@ -206,15 +206,9 @@ pub struct RoutingConfig {
     /// 保留理由：通道选择策略（latency-based/weight 等）入口，forward.rs 每次选通道都读。
     #[serde(default)]
     pub strategy: RoutingStrategy,
-    /// 保留理由：前端保存路径在 routing 段下（嵌套）；读时优先，回退顶层 circuit_breaker（兼容）。
-    #[serde(default)]
-    pub circuit_breaker: Option<CircuitBreakerConfig>,
-    /// 保留理由：前端保存路径在 routing 段下；读时优先，回退顶层 sticky（兼容）。
-    #[serde(default)]
-    pub sticky: Option<StickyConfig>,
-    /// 保留理由：前端保存路径在 routing 段下；读时优先，回退顶层 timeout（兼容）。
-    #[serde(default)]
-    pub timeout: Option<TimeoutConfig>,
+    // 已删：circuit_breaker / sticky / timeout 三个嵌套子段 —— 同一配置两个入口（顶层 + routing 段）
+    // 是「两种做法」，读时 unwrap_or 回退掩盖了「用户改了不生效」。顶层是唯一入口。
+    // 恢复方式：git log -p rs/src/gateway/config/routing_cfg.rs
     /// ⚠️ 已删除 latency_window_seconds（按秒、从未实现）；TTFT 窗口现由 circuit_breaker.ttft_window_size 配置。
     /// 保留理由：全熔断兜底策略（keep-all/fail）在 routing.rs:691/904 真实生效。
     #[serde(default)]
@@ -223,8 +217,7 @@ pub struct RoutingConfig {
 
 impl Default for RoutingConfig {
     fn default() -> Self {
-        Self { strategy: RoutingStrategy::default(),
-            circuit_breaker: None, sticky: None, timeout: None, when_all_unhealthy: None }
+        Self { strategy: RoutingStrategy::default(), when_all_unhealthy: None }
     }
 }
 
