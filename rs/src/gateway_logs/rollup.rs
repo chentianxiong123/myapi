@@ -175,6 +175,12 @@ pub fn rollup_and_prune(root: &Path, cfg: &RollupConfig) -> Result<u64, String> 
             "DELETE FROM request_logs WHERE ts < ?1",
             params![cutoff_date],
         ).map_err(|e| format!("裁剪明细失败: {}", e))?;
+
+        // system_logs 无日聚合，直接按同保留期裁剪（防无限增长）
+        let _ = conn.execute(
+            "DELETE FROM system_logs WHERE ts < ?1",
+            params![cutoff_date],
+        );
         Ok(deleted as u64)
     })();
 
