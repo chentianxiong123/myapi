@@ -293,14 +293,6 @@ export interface Endpoint {
   content_type: string   // application/json
 }
 
-export const PROTOCOL_LABELS: Record<EndpointProtocol, string> = {
-  openai_chat: 'OpenAI Chat',
-  openai_responses: 'OpenAI Responses',
-  anthropic_messages: 'Anthropic Messages',
-  gemini: 'Gemini',
-  ollama: 'Ollama',
-  custom: 'Custom',
-}
 
 // 部署/水平扩展（学 new-api 主从 + Redis 多实例）
 // 部署/主备高可用（学 myapi-nginx：客户端固定入口 + Nginx 多 upstream 故障切换）
