@@ -111,7 +111,7 @@ export default function Mcp() {
                 {t.tool === 'search' && (
                   <>
                     <div><label className="mb-1 block text-xs text-gray-500">最大结果数</label>
-                      <input type="number" value={t.max_results} onChange={e => updateTool(i, 'max_results', parseInt(e.target.value) || 5)}
+                      <input type="number" min={1} max={100} value={t.max_results} onChange={e => updateTool(i, 'max_results', parseInt(e.target.value) || 5)}
                         className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
                     <div><label className="mb-1 block text-xs text-gray-500">搜索类型</label>
                       <select value={t.search_type} onChange={e => updateTool(i, 'search_type', e.target.value)}

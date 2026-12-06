@@ -202,10 +202,10 @@ export default function Deploy() {
           <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Network className="h-4 w-4 text-gray-900 dark:text-white" />固定入口</h3>
           <div className="grid grid-cols-2 gap-3">
             <div><label className="mb-1 block text-xs text-gray-500">监听端口（客户端认）</label>
-              <input type="number" value={entry.listen} onChange={e => setEntry({ ...entry, listen: parseInt(e.target.value) || 18345 })}
+              <input type="number" min={1} max={65535} value={entry.listen} onChange={e => setEntry({ ...entry, listen: parseInt(e.target.value) || 18345 })}
                 className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-sm dark:border-gray-600 dark:bg-gray-700" /></div>
             <div><label className="mb-1 block text-xs text-gray-500">proxy_read_timeout（秒）</label>
-              <input type="number" value={entry.readTimeout} onChange={e => setEntry({ ...entry, readTimeout: parseInt(e.target.value) || 120 })}
+              <input type="number" min={1} max={3600} value={entry.readTimeout} onChange={e => setEntry({ ...entry, readTimeout: parseInt(e.target.value) || 120 })}
                 className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-sm dark:border-gray-600 dark:bg-gray-700" /></div>
           </div>
           <div className="mt-3"><label className="mb-1 block text-xs text-gray-500">proxy_next_upstream（故障切换）</label>
@@ -231,7 +231,7 @@ export default function Deploy() {
               <input value={sync.targetPath} onChange={e => setSync({ ...sync, targetPath: e.target.value })}
                 className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
             <div><label className="mb-1 block text-xs text-gray-500">同步间隔（秒）</label>
-              <input type="number" value={sync.intervalSec} onChange={e => setSync({ ...sync, intervalSec: parseInt(e.target.value) || 60 })}
+              <input type="number" min={10} max={86400} value={sync.intervalSec} onChange={e => setSync({ ...sync, intervalSec: parseInt(e.target.value) || 60 })}
                 className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-xs dark:border-gray-600 dark:bg-gray-700" /></div>
           </div>
           <div className="mt-3 flex items-center justify-between">
