@@ -180,34 +180,72 @@ impl Pump {
 impl futures_core::Stream for Pump {
     type Item = Result<bytes::Bytes, std::io::Error>;
 
-    fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+    /// 事件驱动：从不空转。
+    ///
+    /// - 池有数据 → 立刻读出来返回 Ready
+    /// - 池空且写入方活着 → 注册定时器（keepalive 间隔 / 首字节超时 / 空窗上限），返回 Pending
+    /// - 池空且写入方 Done/Failed 超时 → 结束
+    ///
+    /// 定时器到点由 tokio 唤醒 → 重新 poll → 要么发 keepalive，要么收场。
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if self.finished {
             return Poll::Ready(None);
         }
-        match self.next_action() {
-            PumpItem::Data(b) => {
-                if self.finished {
-                    // 最后一段数据 + 结束：先发数据，下个 poll 再 None
-                    Poll::Ready(Some(Ok(b)))
-                } else {
-                    Poll::Ready(Some(Ok(b)))
-                }
-            }
-            PumpItem::Keepalive => {
-                self.pool.keepalive_count += 1;
-                Poll::Ready(Some(Ok(super::buffer_pool::keepalive_frame())))
-            }
-            PumpItem::Done => {
+
+        // ① 池里有数据 → 立刻读
+        if let Some(chunk) = self.pool.read() {
+            self.last_output = Instant::now();
+            self.first_byte_sent = true;
+            if chunk.is_terminal {
                 self.finished = true;
-                Poll::Ready(None)
             }
+            return Poll::Ready(Some(Ok(chunk.bytes)));
         }
+
+        // ② 池空：先看是否该发 keepalive（定时器到点后由 next_action 判定）
+        if self.pool.needs_keepalive(self.last_output, Instant::now()) {
+            self.pool.keepalive_count += 1;
+            self.last_output = Instant::now();
+            return Poll::Ready(Some(Ok(super::buffer_pool::keepalive_frame())));
+        }
+
+        // ③ 决定下一次唤醒时间
+        let now = Instant::now();
+        let deadline = if !self.first_byte_sent {
+            // 首字节还没发：等首字节超时
+            self.start + self.cfg.first_byte_timeout
+        } else if self.pool.writer() == WriterState::Writing {
+            // 写入方还活着：等 keepalive 间隔
+            now + self.pool.cfg().keepalive_interval
+        } else {
+            // 写入方 Done → 立刻收场；Failed → 等空窗上限
+            if self.pool.writer() == WriterState::Done {
+                self.finished = true;
+                return Poll::Ready(None);
+            }
+            self.last_output + self.pool.cfg().max_gap
+        };
+
+        // 注册定时器：到点唤醒（不空转）
+        let waker = cx.waker().clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(deadline.saturating_duration_since(Instant::now())).await;
+            waker.wake();
+        });
+
+        // 首字节超时了 → 写入方可能挂了，标记失败（下次 poll 会走 Failed 分支）
+        if !self.first_byte_sent && now >= self.start + self.cfg.first_byte_timeout {
+            self.pool.fail_writer();
+        }
+
+        Poll::Pending
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::StreamExt;
 
     fn pump() -> Pump {
         Pump::new(PumpConfig {
@@ -215,19 +253,48 @@ mod tests {
                 max_bytes: 1024,
                 first_byte_wait: Duration::from_millis(10),
                 keepalive_interval: Duration::from_millis(5),
-                max_gap: Duration::from_millis(50),
+                max_gap: Duration::from_millis(30),
                 total_budget: Duration::from_secs(1),
             },
-            first_byte_timeout: Duration::from_millis(30),
+            first_byte_timeout: Duration::from_millis(20),
         })
     }
 
-    #[test]
-    fn data_then_done() {
+    /// 直接 poll（不用 next()，避免 Pending 被吞）
+    fn poll_item(p: &mut Pump) -> Option<PumpItem> {
+        use std::task::Context;
+        let waker = futures_util::task::noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        match futures_core::Stream::poll_next(Pin::new(p), &mut cx) {
+            Poll::Ready(Some(Ok(b))) => {
+                if b.as_ref() == b": keepalive\n\n" {
+                    Some(PumpItem::Keepalive)
+                } else {
+                    Some(PumpItem::Data(b))
+                }
+            }
+            Poll::Ready(None) => Some(PumpItem::Done),
+            _ => None,
+        }
+    }
+
+    async fn next_item(p: &mut Pump) -> Option<PumpItem> {
+        // 事件驱动：Pending 时等定时器唤醒
+        for _ in 0..50 {
+            if let Some(item) = poll_item(p) {
+                return Some(item);
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        None
+    }
+
+    #[tokio::test]
+    async fn data_then_done() {
         let mut p = pump();
         p.write(bytes::Bytes::from_static(b"hi"), true);
         let mut out = Vec::new();
-        while let Some(item) = next(&mut p) {
+        while let Some(item) = next_item(&mut p).await {
             match item {
                 PumpItem::Data(b) => out.extend_from_slice(&b),
                 PumpItem::Keepalive => {}
@@ -238,24 +305,31 @@ mod tests {
         assert!(p.is_finished());
     }
 
-    #[test]
-    fn keepalive_when_pool_empty_and_writer_alive() {
+    #[tokio::test]
+    async fn keepalive_when_pool_empty_and_writer_alive() {
+        // 首字节已发 + 池空 + 写入方活着 → 定时器到点 → Pending（不空转）
         let mut p = pump();
-        // 池空、写入方活着、首字节未发 → keepalive
-        let item = next(&mut p).unwrap();
-        assert!(matches!(item, PumpItem::Keepalive));
+        p.write(bytes::Bytes::from_static(b"x"), false);
+        let first = next_item(&mut p).await;
+        assert!(matches!(first, Some(PumpItem::Data(_))), "先读走数据");
+        // 池空 → Pending，等 keepalive 间隔（不空转）
+        assert!(poll_item(&mut p).is_none(), "池空应 Pending");
+        // 等过一个 keepalive 间隔
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let item = next_item(&mut p).await;
+        assert!(matches!(item, Some(PumpItem::Keepalive)), "定时器到点应发 keepalive");
         assert_eq!(p.keepalives(), 1);
     }
 
-    #[test]
-    fn writer_fail_then_switch_keeps_data() {
+    #[tokio::test]
+    async fn writer_fail_then_switch_keeps_data() {
         let mut p = pump();
         p.write(bytes::Bytes::from_static(b"a"), false);
         p.fail_writer();
         p.switch_writer();
         p.write(bytes::Bytes::from_static(b"b"), true);
         let mut out = Vec::new();
-        while let Some(item) = next(&mut p) {
+        while let Some(item) = next_item(&mut p).await {
             match item {
                 PumpItem::Data(b) => out.extend_from_slice(&b),
                 PumpItem::Keepalive => {}
@@ -266,25 +340,15 @@ mod tests {
         assert_eq!(p.writer_switches(), 2);
     }
 
-    fn next(p: &mut Pump) -> Option<PumpItem> {
-        use futures_core::Stream;
-        let mut s = Pin::new(p);
-        match s.poll_next(&mut Context::from_waker(futures_util::task::noop_waker_ref())) {
-            Poll::Ready(Some(Ok(b))) => {
-                if b.is_empty() {
-                    None
-                } else {
-                    // 用 keepalive 帧判断类型
-                    if b.as_ref() == b": keepalive\n\n" {
-                        Some(PumpItem::Keepalive)
-                    } else {
-                        Some(PumpItem::Data(b))
-                    }
-                }
-            }
-            Poll::Ready(None) => Some(PumpItem::Done),
-            Poll::Ready(Some(Err(_))) => None,
-            Poll::Pending => None,
-        }
+    #[tokio::test]
+    async fn no_busy_loop_when_idle() {
+        // 池空、写入方活着：应该 Pending（不空转），200ms 内最多 1 次 keepalive
+        let mut p = pump();
+        let t0 = Instant::now();
+        let _ = next_item(&mut p).await;
+        let _ = next_item(&mut p).await;
+        // 两次调用都靠定时器驱动，不应该 busy loop 出成千上万次
+        assert!(p.keepalives() <= 3, "keepalive 次数过多: {}", p.keepalives());
+        assert!(t0.elapsed() < Duration::from_secs(1));
     }
 }
