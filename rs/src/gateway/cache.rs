@@ -1,5 +1,4 @@
 //! cache（从 gateway.rs 精确拆分）
-use super::*;
 
 /// 响应缓存条目
 #[derive(Clone)]

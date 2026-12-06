@@ -113,7 +113,7 @@ impl AnthropicToResponsesState {
     pub fn handle_event(&mut self, event: &str, data: &Value) -> Vec<String> {
         match event {
             "message_start" => {
-                let mut events = self.ensure_response_started();
+                let events = self.ensure_response_started();
                 if let Some(msg) = data.get("message") {
                     if let Some(id) = msg.get("id").and_then(|v| v.as_str()) {
                         self.response_id = id.to_string();

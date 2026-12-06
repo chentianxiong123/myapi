@@ -98,7 +98,7 @@ pub async fn forward_generic_with_protocol(
     let config = load_config(root);
     // 下游鉴权：校验 Bearer key（api_keys 配了才校验，空=内网不鉴权）。
     // 成功时返回设备名（多设备身份区分：Named→name，日志/统计按设备聚合）。
-    let device_name = match validate_auth(&config.auth, auth_header) {
+    let _device_name = match validate_auth(&config.auth, auth_header) {
         Ok(n) => n,
         Err(e) => {
             return (
@@ -898,7 +898,7 @@ async fn forward_one_inner(
         // 可选：工具身份整流（默认关；修不了且 reject 时流以 error 事件结束）
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
-        > = (if use_direct || native_dialect || !config.sanitize.active() {
+        > = if use_direct || native_dialect || !config.sanitize.active() {
             tap
         } else {
             Box::pin(SanitizeTap {
@@ -908,7 +908,7 @@ async fn forward_one_inner(
                 response_id: String::new(),
                 failed: false,
             })
-        });
+        };
         // 可选：思维链退化预读裁决（默认关）。
         // 退化 → forward_one 返回 Err(Retryable) → 外层 failover 换通道/换模型重试。
         // 关键：预读阶段一个字节都不发客户端，退化时客户端完全无感。
@@ -918,7 +918,7 @@ async fn forward_one_inner(
         // 比明确不跑更危险：以为退化自动换模型还在保护）。
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
-        > = (if use_direct
+        > = if use_direct
             || native_dialect
             || !config.repetition.active()
             || config.repetition.probe_tokens == 0
@@ -972,7 +972,7 @@ async fn forward_one_inner(
                     })
                 }
             }
-        });
+        };
         // 不对 SSE data 的 model 字段做别名回显（下游只用链名，链名即真实回显）。
         // 模型运行健康只在流被完整消费后结算，客户端中止流则不产生样本。
         let (model_outcome_tx, model_outcome_rx) = tokio::sync::oneshot::channel();

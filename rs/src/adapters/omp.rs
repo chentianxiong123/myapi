@@ -61,7 +61,7 @@ impl OmpAdapter {
     /// 对应 _find_myapi_provider_key()：优先 key=myapi，否则任意 name=myapi
     fn find_myapi_key(data: &YV) -> Option<String> {
         let providers = data.get("providers")?.as_mapping()?;
-        for (k, v) in providers {
+        for (k, _v) in providers {
             if k.as_str() == Some(DEFAULT_PROVIDER_ID) { return Some(DEFAULT_PROVIDER_ID.into()); }
         }
         for (k, v) in providers {

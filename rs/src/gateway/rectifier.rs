@@ -6,7 +6,6 @@
 //!
 //! 整流器按顺序尝试，命中且确实改了 body 才重试；一轮最多重试 N 次（防死循环）。
 
-use super::*;
 
 /// 整流动作（决定怎么改请求）
 #[derive(Debug, Clone, PartialEq, Eq)]

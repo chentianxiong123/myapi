@@ -1,5 +1,4 @@
 //! sniff（从 gateway.rs 精确拆分）
-use super::*;
 
 /// 主动健康探测：轻量 GET {base_url}/models
 /// 不花 token，只探通道上游可达性。返回每通道 live/dead + 延迟 + HTTP status。
@@ -141,7 +140,7 @@ pub fn apply_upstream_models(
     models.retain(|m| !to_remove.contains(
         m.get("name").and_then(|v| v.as_str()).unwrap_or(""),
     ));
-    let removed = before - models.len();
+    let _removed = before - models.len();
     for m in add {
         let yv = serde_yaml::to_value(m).map_err(|e| format!("模型项转 YAML 失败: {}", e))?;
         models.push(yv);

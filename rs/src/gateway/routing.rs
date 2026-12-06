@@ -634,7 +634,7 @@ pub(crate) fn strip_history_media(messages: &mut Vec<serde_json::Value>, cap: &s
     let boundary = if messages.is_empty() {
         0
     } else {
-        (messages.len() - trailing_user_turn(messages).len())
+        messages.len() - trailing_user_turn(messages).len()
     };
     let mut replaced = 0usize;
     for msg in messages.iter_mut().take(boundary) {

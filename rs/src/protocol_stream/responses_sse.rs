@@ -1,5 +1,4 @@
 //! responses_sse（精确拆分）
-use super::*;
 
 pub struct ResponsesSseState {
     pub(crate) response_id: String,

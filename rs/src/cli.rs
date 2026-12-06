@@ -1,11 +1,10 @@
 //! 同步核心逻辑（对照 myapi CLI 的 check / apply）
-use crate::adapters::{self, Adapter, Rendered};
+use crate::adapters::{self, Adapter};
 use crate::core::config::{build_provider_ir, SyncConfig};
 use crate::core::gateway_client::GatewayClient;
 use crate::core::ir::ProviderIR;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 fn config_path(explicit: String) -> Option<String> {
     if explicit.is_empty() { None } else { Some(explicit) }

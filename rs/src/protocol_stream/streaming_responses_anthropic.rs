@@ -13,7 +13,6 @@
 //! ```
 //! 与 Chat Completions 的 delta chunk 模型完全不同，需要独立状态机。
 
-use super::responses_events as sse;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 

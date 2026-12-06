@@ -1,7 +1,7 @@
 //! cc-switch 数据库公共读写（对照 adapters/_ccswitch.py）
 //! 用 rusqlite bundled 操作 ~/.cc-switch/cc-switch.db
 use rusqlite::{params, Connection};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use crate::adapters::DEFAULT_PROVIDER_ID;

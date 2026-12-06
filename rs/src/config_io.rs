@@ -30,7 +30,7 @@ pub(crate) fn write_gateway_section(root: &Path, section: &str, val: Value) -> s
 
 pub(crate) fn chrono_now_iso() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let days = secs / 86400;
+    let _days = secs / 86400;
     let rem = secs % 86400;
     let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
     format!("{:02}:{:02}:{:02}Z", h, m, s)

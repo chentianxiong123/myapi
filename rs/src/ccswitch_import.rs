@@ -31,7 +31,7 @@ struct CcProvider {
 /// - openclaw/dsh/gemini/grokbuild：`baseUrl`/`baseURL` + `apiKey`/`apiKeyEnv`
 /// - claude/claude-desktop：`env.ANTHROPIC_BASE_URL` + `env.ANTHROPIC_AUTH_TOKEN`
 /// - codex：`config`(toml 字符串) 里的 base_url + `auth`
-fn extract_credentials(app_type: &str, s: &Value) -> (Option<String>, Option<String>) {
+fn extract_credentials(_app_type: &str, s: &Value) -> (Option<String>, Option<String>) {
     let str_at = |v: Option<&Value>| v.and_then(|x| x.as_str()).map(|x| x.to_string());
     // 顶层 baseUrl / baseURL（openclaw/dsh/gemini/grokbuild 用）
     let top_base = str_at(s.get("baseUrl")).or_else(|| str_at(s.get("baseURL")));

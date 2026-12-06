@@ -1,5 +1,4 @@
 //! constants（精确拆分）
-use super::super::*;
 
 /// TTFT 滑动窗口大小已产品化：circuit_breaker.ttft_window_size（默认 10），见 routing_cfg.rs。
 /// 早期本常量为硬编码，且曾有一个按秒的 latency_window_seconds 字段（从未实现，已删）。

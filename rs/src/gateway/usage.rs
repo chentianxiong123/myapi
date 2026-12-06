@@ -1,5 +1,4 @@
 //! usage（从 gateway.rs 精确拆分）
-use super::*;
 
 /// 从非流式响应解析 usage（OpenAI 格式 usage.input_tokens/output_tokens）
 pub(crate) fn parse_usage(body: &[u8]) -> (Option<i64>, Option<i64>, Option<i64>, Option<i64>) {

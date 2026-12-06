@@ -111,7 +111,7 @@ pub fn spawn_model_probe(config: Arc<GatewayConfig>, health: HealthMap) {
                 earliest = 300;
             }
             tokio::time::sleep(std::time::Duration::from_secs(earliest)).await;
-            for (name, route) in &config.model_routes {
+            for (_name, route) in &config.model_routes {
                 if !route.probe.enabled || route.strategy != ModelRouteStrategy::ScoredFailover {
                     continue;
                 }

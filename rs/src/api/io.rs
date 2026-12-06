@@ -55,14 +55,3 @@ pub fn gateway_cfg() -> GatewayCfg {
             .map(|s| s.iter().cloned().collect()).unwrap_or_default(),
     }
 }
-
-/// 对应 _panel_cfg()
-pub fn panel_cfg() -> (String, String) {
-    let p = root().join("config").join("gateway.yaml");
-    let raw = read_yaml_json(&p);
-    let pl = raw.get("gateway").and_then(|g| g.get("panel")).cloned().unwrap_or(Value::Object(Default::default()));
-    (
-        pl.get("auth_key").and_then(|v| v.as_str()).unwrap_or("").into(),
-        pl.get("bind").and_then(|v| v.as_str()).unwrap_or("127.0.0.1").into(),
-    )
-}

@@ -1,7 +1,6 @@
 //! gateway 配置（精确拆分）
 
 //! config（从 gateway.rs 精确拆分）
-use super::*;
 
 pub(crate) fn def_fatal_status() -> Vec<u16> {
     vec![400, 401, 403, 404]

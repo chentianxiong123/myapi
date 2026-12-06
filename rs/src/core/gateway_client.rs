@@ -1,6 +1,5 @@
 //! 网关客户端：拉 /api/model-routes（链 + 协议 + 能力 + 窗口）
 use serde_json::Value;
-use std::collections::HashMap;
 
 #[derive(Debug, thiserror::Error)]
 pub enum GatewayError {

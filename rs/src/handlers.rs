@@ -516,8 +516,6 @@ pub(crate) async fn delete_token(State(s): State<S>, Json(p): Json<Value>) -> ax
     }
 }
 
-pub(crate) async fn post_panel_config(Json(p): Json<Value>) -> axum::Json<Value> { axum::Json(api::set_panel_config(&p)) }
-
 pub(crate) async fn post_probe(Json(p): Json<Value>) -> axum::Json<Value> {
     let hosts = p.get("hosts").and_then(|v| v.as_str()).unwrap_or("");
     axum::Json(api::probe_hosts(hosts))

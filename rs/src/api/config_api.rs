@@ -1,7 +1,6 @@
 //! config_api（精确拆分）
 use super::*;
 
-/// 对应 set_panel_config()：写 gateway.yaml panel 段
 pub fn set_panel_config(payload: &Value) -> Value {
     let path = root().join("config").join("gateway.yaml");
     let raw = read_yaml_json(&path);

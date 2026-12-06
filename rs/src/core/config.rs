@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_yaml::Value as YValue;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// 项目根：crate 可能在子目录（如 rs/），config/scripts/web 在项目根。
 /// 探测顺序：环境变量 MYAPI_SYNC_ROOT > CARGO_MANIFEST_DIR 祖先链 >

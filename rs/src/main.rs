@@ -277,7 +277,7 @@ pub(crate) async fn maybe_cli(args: &[String]) -> bool {
             .and_then(|v| v.as_array())
             .map(|a| a.len())
             .unwrap_or(0);
-        let summary_after = gateway_logs::query_summary(&r).unwrap_or_default();
+        let _summary_after = gateway_logs::query_summary(&r).unwrap_or_default();
         let rollup_rows: i64 = {
             let c = rusqlite::Connection::open(&db_path).expect("rollup 查询连接失败");
             c.query_row("SELECT COUNT(*) FROM usage_daily_rollups", [], |r| r.get(0))
@@ -602,15 +602,12 @@ pub(crate) async fn main() {
 mod handlers;
 pub(crate) use handlers::*;
 mod proto_endpoints;
-pub(crate) use proto_endpoints::*;
 mod config_io;
 pub(crate) use config_io::*;
 mod runtime_settings;
 pub(crate) use runtime_settings::*;
 mod panel_auth;
-pub(crate) use panel_auth::*;
 mod monitoring;
-pub(crate) use monitoring::*;
 
 // ==================== HTTP 集成测试（axum oneshot 真打端点 + tempfile 隔离 root）====================
 #[cfg(test)]

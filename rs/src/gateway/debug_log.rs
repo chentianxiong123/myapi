@@ -4,7 +4,6 @@
 //! 完整 body + 脱敏 headers 追加到 config/requests-debug.log（一行一个 JSON）。
 //! 平时关闭 → 零磁盘写入、零开销；排查完务必关掉（文件含完整 prompt，可能敏感/占磁盘）。
 
-use super::*;
 
 /// 记录一条完整请求（开关关闭时直接返回，不产生任何写入）。
 pub(crate) fn log_request(

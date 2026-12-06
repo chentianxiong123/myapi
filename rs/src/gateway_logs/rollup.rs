@@ -11,7 +11,6 @@
 //!   - 聚合用 INSERT OR REPLACE + LEFT JOIN 合并已有 rollup（幂等，可重复跑）
 
 use rusqlite::{params, Connection};
-use serde_json::{json, Value};
 use std::path::Path;
 
 /// rollup 配置（环境变量可调，0=禁用对应半）
