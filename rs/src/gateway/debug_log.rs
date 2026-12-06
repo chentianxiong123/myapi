@@ -42,6 +42,10 @@ pub(crate) fn log_request(
         "body": payload,
     });
     let path = root.join("requests-debug.log");
+    // 防护：超过 10MB 自动停写（debug 日志含完整 prompt，防磁盘打满）
+    if std::fs::metadata(&path).map(|m| m.len() > 10 * 1024 * 1024).unwrap_or(false) {
+        return;
+    }
     use std::io::Write;
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
