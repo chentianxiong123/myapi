@@ -53,8 +53,8 @@ describe('Sidebar（导航）', () => {
   it('渲染全部 13 个导航项（中文翻译）', () => {
     render(<Sidebar active="dashboard" onSelect={() => {}} />)
     const labels = [
-      '仪表盘', '系统监测', '密钥', '模型', '供应商', '路由策略', '代理池',
-      'MCP 接口', '日志', '在线测试', '下发', '部署', '配置',
+      '仪表盘', '系统监测', '密钥管理', '模型健康度', '供应商', '路由策略', '代理池',
+      'MCP 接口', '日志', '在线测试', '配置下发', '部署', '运行时配置',
     ]
     labels.forEach(label => expect(screen.getByText(label)).toBeInTheDocument())
     expect(document.querySelectorAll('aside nav button')).toHaveLength(13)
@@ -62,7 +62,7 @@ describe('Sidebar（导航）', () => {
 
   it('active 项高亮，非 active 项不高亮', () => {
     render(<Sidebar active="tokens" onSelect={() => {}} />)
-    expect(screen.getByText('密钥').closest('button')).toHaveClass('font-semibold', 'text-gray-900 dark:text-white')
+    expect(screen.getByText('密钥管理').closest('button')).toHaveClass('font-semibold', 'text-gray-900 dark:text-white')
     expect(screen.getByText('供应商').closest('button')).not.toHaveClass('font-semibold')
   })
 
@@ -158,7 +158,7 @@ describe('Sidebar（导航）', () => {
     render(<Sidebar active="dashboard" onSelect={onSelect} />)
     openDrawer()
     const drawer = document.querySelector('.z-50 aside') as HTMLElement
-    fireEvent.click(within(drawer).getByText('密钥'))
+    fireEvent.click(within(drawer).getByText('密钥管理'))
     expect(onSelect).toHaveBeenCalledWith('tokens')
     expect(document.querySelector('.z-50')).not.toBeInTheDocument()
   })

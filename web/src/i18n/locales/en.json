@@ -1,14 +1,14 @@
 {
   "nav": {
     "dashboard": "Dashboard",
-    "models": "Models",
+    "models": "Model Health",
     "providers": "Providers",
     "routing": "Routing",
     "logs": "Logs",
-    "sync": "Sync",
-    "config": "Config",
+    "sync": "Config Sync",
+    "config": "Runtime Config",
     "deploy": "Deploy",
-    "tokens": "Tokens",
+    "tokens": "Token Management",
     "chat": "Test",
     "proxypools": "Proxy",
     "status": "Status"
