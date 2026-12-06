@@ -181,7 +181,7 @@ pub fn build_provider_ir(cfg: &SyncConfig, upstream_models: Vec<ModelIR>) -> Pro
     if max_out > 0 {
         meta.insert("chain_max_output".into(), Value::from(max_out));
     }
-    // 声明了命名链 → 适配器只注入链名（不再注入 auto/pro/flash 档位或上游模型）。
+    // 声明了命名链 → 适配器只注入链名（不注入旧档位或上游模型）。
     if !cfg.myapi.model_routes.is_empty() {
         meta.insert("model_routes".into(), serde_json::to_value(&cfg.myapi.model_routes).unwrap_or_default());
     }

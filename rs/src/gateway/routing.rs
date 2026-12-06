@@ -527,7 +527,7 @@ pub async fn model_route_targets(
             // Bounded 跨优先级：允许次一档模型在显著占优时顶到最前（不越超过 1 档）。
             if route.priority_mode == PriorityMode::Bounded && targets.len() >= 2 {
                 let top_priority = targets[0].priority;
-                // 找第一个严格低于最高档的档位（即次一档）里的最佳模型。
+                // 找第一个严格低于最高优先级的组（即次一档）里的最佳模型。
                 let next_group_best = targets
                     .iter()
                     .enumerate()

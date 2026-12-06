@@ -66,7 +66,7 @@ impl Adapter for ClaudeAdapter {
             if r.ends_with("/v1") { &r[..r.len() - 3] } else { r }
         };
         let mut providers: Vec<Value> = Vec::new();
-        // 三档位已废弃：Claude Code 所有质量档（opus/sonnet/haiku/默认/子代理）统一指向注入清单的第一个模型（链名）。
+        // Claude Code 所有质量档（opus/sonnet/haiku/默认/子代理）统一指向注入模型（链名）。
         let inject_names = crate::adapters::model_names_for_inject(ir);
         let default_model = inject_names.first().cloned().unwrap_or_else(|| String::new());
         for m in &ir.models {
@@ -171,7 +171,7 @@ mod tests {
             Rendered::Json(v) => {
                 let env = v.as_array().unwrap()[0].pointer("/settings_config/env").unwrap();
                 assert_eq!(env.get("ANTHROPIC_AUTH_TOKEN").and_then(|x| x.as_str()), Some("sk-ant"));
-                // 三档位已废弃：所有质量档统一指向注入模型（此处无 model_routes → 回退上游模型 id）
+                // 所有质量档统一指向注入模型（此处无 model_routes → 回退上游模型 id）
                 assert_eq!(env.get("ANTHROPIC_MODEL").and_then(|x| x.as_str()), Some("claude-3"));
                 assert_eq!(env.get("ANTHROPIC_DEFAULT_OPUS_MODEL").and_then(|x| x.as_str()), Some("claude-3"));
                 assert_eq!(env.get("ANTHROPIC_DEFAULT_SONNET_MODEL").and_then(|x| x.as_str()), Some("claude-3"));

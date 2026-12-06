@@ -132,7 +132,7 @@ impl Adapter for CrushAdapter {
                 "model add {}/{} --name \"{}\" --context-window {} --default-max-tokens {}",
                 MYAPI_ID, t, t, cw, mt));
         }
-        // crush 的 large/small（大/小任务）不再分档位，统一指向默认注入模型（链名）
+        // crush 的 large/small（大/小任务）统一指向注入模型（链名）
         let first = inject_names.first().cloned().unwrap_or_else(|| String::new());
         lines.push(format!("model large {}/{}", MYAPI_ID, first));
         lines.push(format!("model small {}/{}", MYAPI_ID, first));

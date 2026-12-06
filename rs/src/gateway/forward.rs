@@ -968,7 +968,7 @@ async fn forward_one_inner(
                 }
             }
         });
-        // 三档位已废弃：不再对 SSE data 的 model 字段做档位回显（下游只用链名，链名即真实回显）。
+        // 不对 SSE data 的 model 字段做别名回显（下游只用链名，链名即真实回显）。
         // 模型运行健康只在流被完整消费后结算，客户端中止流则不产生样本。
         let (model_outcome_tx, model_outcome_rx) = tokio::sync::oneshot::channel();
         let tap = Box::pin(ModelOutcomeTap {
@@ -998,7 +998,7 @@ async fn forward_one_inner(
         let model_name = selected.upstream_model.clone();
         // 后台任务：等流结束后拿 usage token，补一条带 token 的完整日志；同时用 out_tok/延迟结算模型健康样本。
         let log_root = root.to_path_buf();
-        // 日志记真实上游模型名（用户要求：档位请求也记实际模型，不记档位别名）
+        // 日志记真实上游模型名（不记别名）
         let log_model = selected.upstream_model.clone();
         let log_provider = selected.provider.name.clone();
         let log_channel = selected.channel.name.clone();
@@ -1010,7 +1010,7 @@ async fn forward_one_inner(
             Some(format!("HTTP {}", status.as_u16()))
         };
         let log_dkey = dkey.map(|s| s.to_string()); // spawn 要 'static，先把借用的 dkey 转 owned
-        let log_request_model = requested_model.to_string(); // 同上：档位别名转 owned 供 spawn 用
+        let log_request_model = requested_model.to_string(); // 同上：别名转 owned 供 spawn 用
         let log_session_id = session_id.map(|s| s.to_string()); // 同上：会话标识转 owned
         let log_app_type = app_type.map(|s| s.to_string()); // 同上：客户端类型转 owned
         let log_is_stream = is_stream; // Copy
@@ -1170,7 +1170,7 @@ async fn forward_one_inner(
                 msg: "上游返回非法 JSON".to_string(),
             });
         }
-        // 三档位已废弃：非流式不再对响应 model 字段做档位回显（下游只用链名，链名即真实回显）。
+        // 非流式不对响应 model 字段做别名回显（下游只用链名，链名即真实回显）。
         let body_bytes = { body_bytes };
         record_model_sample(
             health,
@@ -1185,7 +1185,7 @@ async fn forward_one_inner(
         crate::gateway_logs::log_request(
             root.to_path_buf(),
             crate::gateway_logs::LogEntry {
-                // 记真实上游模型名（非档位别名）
+                // 记真实上游模型名（非别名）
                 model: selected.upstream_model.clone(),
                 request_model: Some(requested_model.to_string()),
                 app_type: app_type.map(|s| s.to_string()),

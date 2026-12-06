@@ -175,7 +175,7 @@ mod tests {
                 let arr = v.as_array().unwrap();
                 assert_eq!(arr.len(), 1, "Codex 单模型入口：只生成一个 provider（首个注入模型，不按模型循环）");
                 assert_eq!(arr[0].get("name").and_then(|x| x.as_str()), Some("gpt-x"), "provider 名为第一个注入模型");
-                // config 里 model 下发注入模型名，不是档位名
+                // config 里 model 下发注入模型名
                 let cfg = arr[0].pointer("/settings_config/config").and_then(|x| x.as_str()).unwrap();
                 assert!(cfg.contains("model = \"gpt-x\""), "Codex model 应下发注入模型名: {cfg}");
                 assert_eq!(arr[0].get("notes").and_then(|x| x.as_str()), Some("myapi"));

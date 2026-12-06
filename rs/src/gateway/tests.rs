@@ -24,7 +24,7 @@ mod list_models_tests {
     #[test]
     fn models_only_exposes_named_routes_not_upstream_or_legacy_tiers() {
         // 暴露链（键名+public_models 别名）+ 链内具体模型（面板测试台选具体模型用，带 route 字段），
-        // 不暴露 auto/pro/flash 三档位。链仍是唯一入口：具体模型经 model_route_for 归属所在链。
+        // 不暴露旧档位名。链仍是唯一入口：具体模型经 model_route_for 归属所在链。
         let mut cfg = GatewayConfig::default();
         cfg.model_routes.insert("coding".into(), ModelRouteConfig {
             strategy: ModelRouteStrategy::Fallback,

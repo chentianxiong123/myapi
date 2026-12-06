@@ -136,7 +136,7 @@ impl Adapter for OmpAdapter {
             c.insert(YV::String("apiKey".into()), YV::String(ir.api_key.clone()));
             let mut models: Vec<YV> = Vec::new();
             // 下发注入模型名（命名链名；无链时回退上游模型 id），客户端从链名选 → 网关命名链路由
-            // 不下发具体模型 id（真实模型由网关按档位选择）
+            // 不下发具体模型 id（真实模型由网关按链选择）
             let ctx = crate::adapters::chain_limits(ir).0;
             let maxt = crate::adapters::chain_limits(ir).1;
             for t in crate::adapters::model_names_for_inject(ir) {

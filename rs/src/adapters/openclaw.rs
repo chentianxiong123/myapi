@@ -104,7 +104,7 @@ impl OpenclawAdapter {
         c.insert("auth".into(), Value::String("api-key".into()));
         if !c.contains_key("timeoutSeconds") { c.insert("timeoutSeconds".into(), json!(300)); }
         // openclaw models 下发注入模型名（命名链名；无链时回退上游模型 id），客户端从链名选 → 网关命名链路由
-        // 不下发具体模型 id（真实模型由网关按档位选择）；contextWindow/maxTokens 用 IR 首个模型或默认值
+        // 不下发具体模型 id（真实模型由网关按链选择）；contextWindow/maxTokens 用 IR 首个模型或默认值
         let ctx = crate::adapters::chain_limits(ir).0;
         let maxt = crate::adapters::chain_limits(ir).1;
         let mut models: Vec<Value> = Vec::new();

@@ -153,7 +153,7 @@ fn ensure_ready(root: &std::path::Path) -> Result<(), String> {
 #[derive(Debug, Clone, Default)]
 pub struct LogEntry {
     pub model: String,
-    /// 客户端请求的模型名（档位名 auto/pro/flash 或别名）；None=与 model 相同
+    /// 客户端请求的模型名（链名或别名）；None=与 model 相同
     pub request_model: Option<String>,
     pub provider: String,
     pub channel: String,
