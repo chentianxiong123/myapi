@@ -6,7 +6,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 #[tokio::test]
-async fn model_routes_preserve_fallback_order_and_legacy_round_robin_alias() {
+async fn model_routes_preserve_fallback_order() {
     let mut cfg = two_chan_cfg(RoutingStrategy::LatencyBased);
     let models = ["route-test-a", "route-test-b"];
     for (channel, model) in cfg.providers[0].channels.iter_mut().zip(models) {
@@ -41,25 +41,6 @@ async fn model_routes_preserve_fallback_order_and_legacy_round_robin_alias() {
         models
     );
 
-    // 旧配置 strategy: round_robin 现在 alias 到 Fallback（轮换已下线）：
-    // 仍按配置顺序稳定返回，不再跨请求切换首选节点。
-    let legacy: ModelRouteStrategy =
-        serde_json::from_str("\"round_robin\"").expect("旧值须能反序列化");
-    assert_eq!(legacy, ModelRouteStrategy::Fallback);
-    cfg.model_routes
-        .get_mut("route-test-profile")
-        .unwrap()
-        .strategy = legacy;
-    let stable1 = model_route_targets(&cfg, "route-test", &payload, &health, None)
-        .await
-        .unwrap();
-    let stable2 = model_route_targets(&cfg, "route-test", &payload, &health, None)
-        .await
-        .unwrap();
-    assert_eq!(
-        stable1[0].model, stable2[0].model,
-        "旧 round_robin 值降级为固定顺序，不再跨请求轮换"
-    );
 }
 
 #[tokio::test]

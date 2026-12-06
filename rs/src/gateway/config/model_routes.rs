@@ -5,8 +5,7 @@ use super::super::*;
 #[serde(rename_all = "snake_case")]
 pub enum ModelRouteStrategy {
     #[default]
-    #[serde(alias = "round-robin", alias = "round_robin")]
-    /// 旧配置里的 round-robin/round_robin 读入后按固定顺序处理（轮换已下线）。
+    /// 按优先级顺序，失败往下走。
     Fallback,
     #[serde(alias = "scored")]
     ScoredFailover,

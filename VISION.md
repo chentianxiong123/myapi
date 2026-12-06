@@ -41,6 +41,7 @@ myapi 新版本：
   - 延迟感知路由（TTFT 快的优先）
   - 模型级 provider 权重（deepseek 80% SenseNova + 20% pie-xian）
   - 透传 UA（客户端 → 网关 → 上游，中间不改）
+  - 协议转换（Chat / Anthropic / Responses 三向直转，多路兜底）
   - 轻量统计（异步写 SQLite）
   
 - 也是配置下发器（保留原有能力）
@@ -73,6 +74,13 @@ myapi 价值（直接回应）：
 
 ---
 
+## 设计原则（2026-12-05 补充）
+
+1. **用户只选一个模型**——链是网关内部的事，下游只看到「一个模型」
+2. **要么完整结果，要么明确失败**——不做第三种（伪装成功）
+3. **错误快速暴露**——主流 agent 自己会重发（3~10 次），网关不多兜
+4. **越少选择越好**——同一机制不给两种做法
+
 ## 核心功能
 
 ### 1. 网关（Gateway）
@@ -81,7 +89,7 @@ myapi 价值（直接回应）：
 - 模型级 provider 权重（同一模型在多个 provider 之间加权）
 - session affinity（同会话粘同一个 provider，缓存友好）
 - 透传 headers（客户端 UA 原样传给上游）
-- 流式转发（SSE，不改格式）
+- 流式转发（SSE；同方言直通，跨方言按客户端协议归一）
 - vision 能力硬约束：当前轮带图 → 只选有 vision 能力的通道；无可用 → 409 显式失败（不静默降级）；历史轮的图 → 占位符降级（对照 9router）
 - context 不足错误反馈：全模型试、全废才反馈（客户端无感）；context_keywords → 豁免 max_retries
 - 轻量统计（异步写 SQLite：时间/模型/provider/TTFT/tokens/error）

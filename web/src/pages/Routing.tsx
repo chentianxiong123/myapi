@@ -14,7 +14,7 @@ import {
 
 interface ModelRouteProfile {
   public_models: string[]
-  strategy: 'fallback' | 'round_robin' | 'scored_failover'
+  strategy: 'fallback' | 'scored_failover'
   priority_mode?: 'strict' | 'bounded'
   max_attempts: number
   candidates: Array<{ model: string; priority: number }>
@@ -204,12 +204,14 @@ export default function Routing() {
                 </label>
                 <label className="text-xs text-gray-500">执行策略
                   <select value={profile.strategy} onChange={e => updateProfile(name, { strategy: e.target.value as ModelRouteProfile['strategy'] })} className="mt-1 w-full rounded border border-gray-300 px-2 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100">
-                    <option value="fallback">固定顺序（fallback）</option><option value="round_robin">轮询（已死 · 不用）</option><option value="scored_failover">健康优先（同优先级评分，推荐）</option>
+                    <option value="fallback">按优先级顺序</option>
+                    <option value="scored_failover">健康优先（推荐）</option>
                   </select>
                 </label>
                 {profile.strategy === 'scored_failover' && <label className="text-xs text-gray-500">优先级模式
                   <select value={profile.priority_mode ?? 'strict'} onChange={e => updateProfile(name, { priority_mode: e.target.value as 'strict' | 'bounded' })} className="mt-1 w-full rounded border border-gray-300 px-2 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100">
-                    <option value="strict">strict（不越级）</option><option value="bounded">bounded（次一档显著占优可顶替）</option>
+                    <option value="strict">严格（不越级）</option>
+                    <option value="bounded">宽松（次档明显更好可顶替）</option>
                   </select>
                 </label>}
                 <label className="text-xs text-gray-500">单次最多模型节点（0=整条链）
@@ -217,7 +219,6 @@ export default function Routing() {
                 </label>
               </div>
               <div className="my-3 flex flex-wrap items-center gap-3 text-xs text-gray-500">
-                {profile.strategy === 'round_robin' && <label className="text-red-500 dark:text-red-400">⚠️ 该策略已下线，选中后按固定顺序处理。请勿使用。</label>}
                 <label>最低上下文 token <input type="number" min="0" value={profile.requirements?.min_context_window || 0} onChange={e => updateProfile(name, { requirements: { ...profile.requirements, min_context_window: Number(e.target.value) || 0 } })} className="ml-1 w-24 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>
                 <label>硬能力 <input value={(profile.requirements?.capabilities || []).join(', ')} onChange={e => updateProfile(name, { requirements: { ...profile.requirements, capabilities: e.target.value.split(',').map(x => x.trim()).filter(Boolean) } })} placeholder="vision, thinking" className="ml-1 w-40 rounded border px-1.5 py-1 dark:border-gray-600 dark:bg-gray-700" /></label>
               </div>

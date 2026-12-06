@@ -158,7 +158,15 @@ export default function Models() {
                     <td className="px-3 py-3 font-mono text-xs">{noData ? '—' : `${Math.round(agg.avgTtft)}ms`}</td>
                     <td className="px-3 py-3 font-mono text-xs">{agg.requests.toLocaleString()}</td>
                     <td className="px-3 py-3 text-xs text-gray-500">{m.routes.length} 条</td>
-                    <td className="px-3 py-3 text-right"><ChevronDown className={`h-4 w-4 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} /></td>
+                    <td className="px-3 py-3 text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          onClick={e => { e.stopPropagation(); window.location.hash = `#/chat?model=${encodeURIComponent(m.alias)}` }}
+                          className="rounded border border-gray-300 px-1.5 py-0.5 text-[10px] text-gray-500 hover:bg-gray-100 dark:border-gray-600 dark:hover:bg-gray-700"
+                        >测试</button>
+                        <ChevronDown className={`h-4 w-4 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+                      </div>
+                    </td>
                   </tr>
                   {open && (
                     <tr className="border-b border-gray-100 dark:border-gray-800">

@@ -74,14 +74,14 @@ describe('Models（模型健康度台，只读 / 不造假数据）', () => {
     expect(screen.getAllByText('无数据')).toHaveLength(2)
   })
 
-  it('纯只读：整页没有任何编辑按钮', async () => {
+  it('只读：没有编辑/保存按钮，只有「测试」跳转', async () => {
     stubFetch(REAL_MODELS)
     render(<Models />)
 
     await screen.findByText('mock-model')
 
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /添加模型|保存|编辑/ })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '测试' }).length).toBeGreaterThan(0)
   })
 
   it('/v1/models 响应缺 data 字段时兜底为空态（不崩溃、不造假模型）', async () => {

@@ -22,7 +22,10 @@ export default function Chat() {
     fetch('/v1/models').then(r => r.json()).then(d => {
       const list = (d.data || []).map((m: any) => m.id || m.alias || m).filter(Boolean)
       setModels(list)
-      if (list.length && !model) setModel(list[0])
+      // 支持 #/chat?model=xxx 深链（从常用模型页「测试」跳过来）
+      const m = new URLSearchParams(window.location.hash.split('?')[1] || '').get('model')
+      if (m && list.includes(m)) setModel(m)
+      else if (list.length && !model) setModel(list[0])
     }).catch(() => {
       setModels([])
       setModel('')
