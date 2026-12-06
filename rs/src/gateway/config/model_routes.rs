@@ -39,9 +39,8 @@ pub struct ModelRouteConfig {
     /// 保留理由：forward.rs:186 真实读取——控制“一条请求试几个模型节点”（链的宽度），
     /// 与 retry.max_retries（每个节点试几条通道）是嵌套的两层，不是重复。
     pub max_attempts: usize,
-    /// 已废弃（仅为兼容旧配置反序列化，不参与任何逻辑；轮换已下线）。
-    #[serde(default)]
-    pub sticky_requests: usize,
+    // 已删：sticky_requests —— 轮换已下线，注释自承「不参与任何逻辑」的幽灵字段。
+    // 恢复方式：git log -p rs/src/gateway/config/model_routes.rs
     pub requirements: ModelRouteRequirements,
     pub scoring: ModelRouteScoring,
     /// 主动质量探测（默认关）。开启后网关周期性对链首选模型发最小请求，用于补足冷启动评分。
@@ -56,7 +55,6 @@ impl Default for ModelRouteConfig {
             priority_mode: PriorityMode::Strict,
             candidates: vec![],
             max_attempts: 0,
-            sticky_requests: 1,
             requirements: ModelRouteRequirements::default(),
             scoring: ModelRouteScoring::default(),
             probe: ModelProbeConfig::default(),

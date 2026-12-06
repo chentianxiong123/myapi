@@ -17,7 +17,6 @@ interface ModelRouteProfile {
   strategy: 'fallback' | 'round_robin' | 'scored_failover'
   priority_mode?: 'strict' | 'bounded'
   max_attempts: number
-  sticky_requests: number
   candidates: Array<{ model: string; priority: number }>
   protocol?: 'chat' | 'response'
   requirements: { capabilities: string[]; min_context_window: number }
@@ -120,7 +119,7 @@ export default function Routing() {
     const name = newRouteName.trim()
     if (!name || modelRoutes[name]) { toast('链路名称不能为空或重复'); return }
     setModelRoutes(current => ({ ...current, [name]: {
-      public_models: [], strategy: 'fallback', max_attempts: 0, sticky_requests: 1, candidates: [],
+      public_models: [], strategy: 'fallback', max_attempts: 0, candidates: [],
       requirements: { capabilities: [], min_context_window: 0 },
       scoring: { min_samples: 3, window: 20, reorder_interval_seconds: 60, hysteresis: 0.1 },
     } }))

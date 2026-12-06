@@ -439,3 +439,30 @@ impl futures_core::Stream for GeminiUpstreamTap {
         }
     }
 }
+
+#[cfg(test)]
+mod status_classify_tests {
+    use crate::gateway::config::RetryConfig;
+
+    fn cfg() -> RetryConfig {
+        serde_yaml::from_str("max_retries: 3\nretry_on_status: [408,409,429,500,502,503,504]\nfatal_status: [400,401,403,404]\n").unwrap()
+    }
+
+    #[test]
+    fn unclassified_4xx_is_fatal_not_retryable() {
+        // 422/418 既不在 retry_on_status 也不在 fatal_status
+        // 期望：透传（Fatal），不能让下游收到 502「重试 3 次全失败」
+        let p = cfg();
+        assert!(!p.is_retryable(422), "422 不该重试");
+        assert!(!p.is_retryable(418), "418 不该重试");
+    }
+
+    #[test]
+    fn classified_4xx_still_works() {
+        let p = cfg();
+        assert!(p.is_fatal(400));
+        assert!(!p.is_retryable(400));
+        assert!(p.is_retryable(429));
+        assert!(p.is_retryable(503));
+    }
+}

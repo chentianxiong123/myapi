@@ -18,7 +18,7 @@ const routingConfig = {
   when_all_unhealthy: 'fail',
 }
 /** 命名链 mock：一条链 + 空链（用于空态断言） */
-const modelRoutes = { coding: { public_models: [], strategy: 'fallback', max_attempts: 0, sticky_requests: 1, candidates: [] } }
+const modelRoutes = { coding: { public_models: [], strategy: 'fallback', max_attempts: 0, candidates: [] } }
 
 /** 按 URL 分发 mock fetch：/api/routing + /api/model-routes + /api/model-routes/status */
 function stubFetch(overrides: Record<string, unknown> = {}) {

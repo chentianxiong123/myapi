@@ -30,7 +30,7 @@ async fn model_routes_preserve_fallback_order_and_legacy_round_robin_alias() {
     };
     cfg.model_routes.insert("route-test-profile".into(), route);
     let payload = json!({"messages":[{"role":"user","content":"hello"}]});
-    let first = model_route_targets(&cfg, "route-test", &payload, &health)
+    let first = model_route_targets(&cfg, "route-test", &payload, &health, None)
         .await
         .unwrap();
     assert_eq!(
@@ -50,10 +50,10 @@ async fn model_routes_preserve_fallback_order_and_legacy_round_robin_alias() {
         .get_mut("route-test-profile")
         .unwrap()
         .strategy = legacy;
-    let stable1 = model_route_targets(&cfg, "route-test", &payload, &health)
+    let stable1 = model_route_targets(&cfg, "route-test", &payload, &health, None)
         .await
         .unwrap();
-    let stable2 = model_route_targets(&cfg, "route-test", &payload, &health)
+    let stable2 = model_route_targets(&cfg, "route-test", &payload, &health, None)
         .await
         .unwrap();
     assert_eq!(
@@ -99,7 +99,7 @@ async fn scored_route_reorders_only_within_priority_and_after_min_samples() {
     );
     let health = health_map();
     let payload = json!({"messages":[{"role":"user","content":"hello"}]});
-    let cold = model_route_targets(&cfg, "score-test-profile", &payload, &health)
+    let cold = model_route_targets(&cfg, "score-test-profile", &payload, &health, None)
         .await
         .unwrap();
     assert_eq!(cold[0].model, "score-test-a", "冷启动必须保持人工顺序");
@@ -107,7 +107,7 @@ async fn scored_route_reorders_only_within_priority_and_after_min_samples() {
         record_model_sample(&health, "ch1", "score-test-a", false, 100, None, 500).await;
         record_model_sample(&health, "ch2", "score-test-b", true, 50, Some(400), 900).await;
     }
-    let ranked = model_route_targets(&cfg, "score-test-profile", &payload, &health)
+    let ranked = model_route_targets(&cfg, "score-test-profile", &payload, &health, None)
         .await
         .unwrap();
     assert_eq!(
@@ -120,7 +120,7 @@ async fn scored_route_reorders_only_within_priority_and_after_min_samples() {
         .unwrap()
         .candidates[1]
         .priority = 90;
-    let bounded = model_route_targets(&cfg, "score-test-profile", &payload, &health)
+    let bounded = model_route_targets(&cfg, "score-test-profile", &payload, &health, None)
         .await
         .unwrap();
     assert_eq!(
@@ -172,7 +172,7 @@ async fn bounded_priority_mode_promotes_next_tier_when_significantly_better() {
     strict
         .model_routes
         .insert("promo".into(), route_cfg(PriorityMode::Strict));
-    let strict_out = model_route_targets(&strict, "promo", &payload, &health)
+    let strict_out = model_route_targets(&strict, "promo", &payload, &health, None)
         .await
         .unwrap();
     assert_eq!(strict_out[0].model, "top", "Strict 模式下次一档不得越级");
@@ -181,7 +181,7 @@ async fn bounded_priority_mode_promotes_next_tier_when_significantly_better() {
     bounded
         .model_routes
         .insert("promo".into(), route_cfg(PriorityMode::Bounded));
-    let bounded_out = model_route_targets(&bounded, "promo", &payload, &health)
+    let bounded_out = model_route_targets(&bounded, "promo", &payload, &health, None)
         .await
         .unwrap();
     assert_eq!(
@@ -240,7 +240,7 @@ async fn scored_failover_prefers_output_speed() {
         )
         .await;
     }
-    let ranked = model_route_targets(&cfg, "perf-profile", &payload, &health)
+    let ranked = model_route_targets(&cfg, "perf-profile", &payload, &health, None)
         .await
         .unwrap();
     assert_eq!(
@@ -299,7 +299,7 @@ async fn route_requires_declared_window_and_filters_unknown_window() {
     );
     let health = health_map();
     let payload = json!({"messages":[{"role":"user","content":"hello"}]});
-    let targets = model_route_targets(&cfg, "window-profile", &payload, &health)
+    let targets = model_route_targets(&cfg, "window-profile", &payload, &health, None)
         .await
         .unwrap();
     assert_eq!(

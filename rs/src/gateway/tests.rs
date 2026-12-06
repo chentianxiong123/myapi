@@ -23,7 +23,8 @@ mod list_models_tests {
 
     #[test]
     fn models_only_exposes_named_routes_not_upstream_or_legacy_tiers() {
-        // 只暴露链（键名+public_models 别名），不暴露上游模型，也不暴露 auto/pro/flash 三档位。
+        // 暴露链（键名+public_models 别名）+ 链内具体模型（面板测试台选具体模型用，带 route 字段），
+        // 不暴露 auto/pro/flash 三档位。链仍是唯一入口：具体模型经 model_route_for 归属所在链。
         let mut cfg = GatewayConfig::default();
         cfg.model_routes.insert("coding".into(), ModelRouteConfig {
             strategy: ModelRouteStrategy::Fallback,
@@ -37,9 +38,14 @@ mod list_models_tests {
             candidates: vec![ModelRouteNode { model: "gpt-4o".into(), priority: 100 }],
             ..Default::default()
         });
-        let ids: Vec<String> = list_models(&cfg).iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
-        assert_eq!(ids, vec!["coding", "coder", "vision"], "必须只返回链名+别名，且保持配置顺序");
-        assert!(!ids.iter().any(|id| id.contains("deepseek") || id.contains("gpt-4o")), "上游具体模型不得出现");
+        let list = list_models(&cfg);
+        let ids: Vec<String> = list.iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
+        // 顺序：链名+别名 → 该链候选（coding 链先，vision 链后）
+        assert_eq!(ids, vec!["coding", "coder", "deepseek-coder", "vision", "gpt-4o"], "链名+别名+链内候选，保持配置顺序");
+        // 链内具体模型必须带 route 字段标明所属链（不绕过链边界）
+        let m = list.iter().find(|m| m["id"] == "deepseek-coder").unwrap();
+        assert_eq!(m["route"], "coding", "具体模型必须标明所属链");
+        assert_eq!(m["owned_by"], "model_route");
     }
 
     #[test]
@@ -56,7 +62,8 @@ mod list_models_tests {
         }
         assert!(validate_model_routes(&cfg.model_routes).is_ok(), "auto/pro/flash 应允许作为链名");
         let ids: Vec<String> = list_models(&cfg).iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
-        assert_eq!(ids, vec!["auto", "flash", "pro"], "auto/pro/flash 链名应被 /v1/models 暴露（BTreeMap 字母序）");
+        // 链名 + 链内候选（面板测试台可选具体模型），BTreeMap 字母序
+        assert_eq!(ids, vec!["auto", "model-auto", "flash", "model-flash", "pro", "model-pro"], "auto/pro/flash 链名+候选应被 /v1/models 暴露（BTreeMap 字母序）");
     }
 
     #[test]
