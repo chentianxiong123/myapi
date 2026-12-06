@@ -136,6 +136,9 @@ pub fn model_route_for<'a>(
     config: &'a GatewayConfig,
     requested_model: &str,
 ) -> Option<(&'a str, &'a ModelRouteConfig)> {
+    // Claude Code 会发 model=auto[1M]（1M 上下文标记）：先剥离再匹配链
+    let stripped = strip_1m_suffix(requested_model);
+    let requested_model = stripped.as_str();
     // ① 链名 / public_models 别名
     if let Some(found) = config
         .model_routes
