@@ -96,7 +96,7 @@ pub async fn forward_generic_with_protocol(
     client_proto: super::protocol_path::ClientProtocol,
 ) -> axum::response::Response {
     super::debug_log::log_request(root, downstream_headers, &payload);
-    let config = load_config(root);
+    let config = super::routing::load_config_async(root.to_path_buf()).await;
     // 下游鉴权：校验 Bearer key（api_keys 配了才校验，空=内网不鉴权）。
     // 成功时返回设备名（多设备身份区分：Named→name，日志/统计按设备聚合）。
     let _device_name = match validate_auth(&config.auth, auth_header) {

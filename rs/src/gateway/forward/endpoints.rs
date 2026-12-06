@@ -9,7 +9,7 @@ pub async fn test_channel(
     provider_name: &str,
     channel_id: &str,
 ) -> serde_json::Value {
-    let config = load_config(root);
+    let config = super::super::routing::load_config_async(root.to_path_buf()).await;
     let health: HealthMap = std::sync::Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new()));
     let start = std::time::Instant::now();
 

@@ -2,7 +2,7 @@
 use super::*;
 
 pub async fn probe_upstream(root: &std::path::Path) -> Vec<serde_json::Value> {
-    let config = load_config(root);
+    let config = super::routing::load_config_async(root.to_path_buf()).await;
     let client = match reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(5))
         .timeout(std::time::Duration::from_secs(8))

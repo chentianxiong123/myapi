@@ -1084,6 +1084,14 @@ pub fn load_config(root: &std::path::Path) -> GatewayConfig {
     serde_yaml::from_str(&raw).unwrap_or_default()
 }
 
+/// async 版：把同步读盘丢到 blocking 线程池，不阻塞 executor。
+/// 请求路径上用这个（load_config 每请求读 2.5KB，量小但同步 IO 会卡 tokio worker）。
+pub async fn load_config_async(root: std::path::PathBuf) -> GatewayConfig {
+    tokio::task::spawn_blocking(move || load_config(&root))
+        .await
+        .unwrap_or_default()
+}
+
 /// 确保 config/gateway.yaml 存在；无则自动生成默认模板（首次启动无配置）。
 /// 不覆盖已有文件（幂等，用户改过的不动）。生成后面板可见可编辑。
 pub fn ensure_default_gateway_yaml(root: &std::path::Path) {
