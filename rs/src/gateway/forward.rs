@@ -1220,6 +1220,8 @@ async fn forward_one_inner(
 
 mod endpoints;
 mod client_dialect_tap;
+pub(crate) mod buffer_pool;
+pub(crate) mod pump;
 pub(crate) use client_dialect_tap::*;
 mod dialect_usage_tap;
 pub(crate) use dialect_usage_tap::*;
