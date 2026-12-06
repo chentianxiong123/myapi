@@ -11,8 +11,6 @@ mod io;
 pub(crate) use io::*;
 mod config_api;
 pub(crate) use config_api::*;
-mod run_api;
-pub(crate) use run_api::*;
 
 #[cfg(test)]
 mod tests;

@@ -508,12 +508,9 @@ pub(crate) async fn delete_token(State(s): State<S>, Json(p): Json<Value>) -> ax
     }
 }
 
-pub(crate) async fn post_probe(Json(p): Json<Value>) -> axum::Json<Value> {
-    let hosts = p.get("hosts").and_then(|v| v.as_str()).unwrap_or("");
-    axum::Json(api::probe_hosts(hosts))
-}
 
-pub(crate) async fn get_probe_cache() -> axum::Json<Value> { axum::Json(api::get_probe_cache()) }
+
+
 
 /// GET /api/model-info?q=<model>
 /// 查 OpenRouter 模型目录（接入新模型时自动补 capabilities/上下文/输出上限）。
@@ -530,26 +527,9 @@ pub(crate) async fn get_model_info(Query(q): Query<std::collections::HashMap<Str
     axum::Json(crate::cli::model_info(&query).await)
 }
 
-pub(crate) async fn post_probe_cache(Json(p): Json<Value>) -> axum::Json<Value> { axum::Json(api::set_probe_cache(&p)) }
 
-pub(crate) async fn post_run(Json(p): Json<Value>) -> axum::Json<Value> {
-    let mode = p.get("mode").and_then(|v| v.as_str()).unwrap_or("central");
-    let cmd = p.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
-    let central = ["models", "list", "check", "apply", "doctor", "probe"];
-    let client = ["list", "check", "apply", "doctor"];
-    if mode == "client" {
-        if !client.contains(&cmd) {
-            return axum::Json(serde_json::json!({"ok": false, "error": format!("未知客户端命令: {}", cmd)}));
-        }
-        let r = api::run_client(cmd).await;
-        return axum::Json(serde_json::json!({"ok": true, "code": r.get("code").cloned().unwrap_or_default(), "output": r.get("output").cloned().unwrap_or_default()}));
-    }
-    if !central.contains(&cmd) {
-        return axum::Json(serde_json::json!({"ok": false, "error": format!("未知中心命令: {}", cmd)}));
-    }
-    let r = api::run_central(cmd).await;
-    axum::Json(serde_json::json!({"ok": true, "code": r.get("code").cloned().unwrap_or_default(), "output": r.get("output").cloned().unwrap_or_default()}))
-}
+
+
 
 /// GET /v1/models：列出所有通道对外模型
 pub(crate) async fn gateway_models(State(s): State<S>) -> axum::Json<Value> {
@@ -654,20 +634,10 @@ pub(crate) async fn gateway_responses(
 }
 
 /// GET /v1/logs：查询最近请求日志（observability）
-pub(crate) async fn gateway_logs(State(s): State<S>) -> axum::Json<Value> {
-    match gateway_logs::query_recent(&s.root, 100) {
-        Ok(v) => axum::Json(v),
-        Err(e) => axum::Json(serde_json::json!({"error": {"message": e, "type": "api_error"}})),
-    }
-}
+
 
 /// GET /v1/stats：按通道聚合统计（前端模型页/仪表盘真实数据源）
-pub(crate) async fn gateway_stats(State(s): State<S>) -> axum::Json<Value> {
-    match gateway_logs::query_stats(&s.root) {
-        Ok(v) => axum::Json(v),
-        Err(e) => axum::Json(serde_json::json!({"error": {"message": e, "type": "api_error"}})),
-    }
-}
+
 
 /// GET /api/logs：请求日志（前端 Logs 页数据源，同 /v1/logs 但支持 ?limit=）
 pub(crate) async fn api_logs(State(s): State<S>, Query(q): Query<std::collections::HashMap<String, String>>) -> axum::Json<Value> {

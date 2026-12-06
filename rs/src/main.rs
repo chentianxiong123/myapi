@@ -509,13 +509,8 @@ pub fn build_router(state: S) -> Router {
         .route("/api/sync/config", get(get_sync_config))
         .route("/api/sync/check", post(post_sync_check))
         .route("/api/apply", post(post_apply))
-        .route("/api/adapters", get(|| async { axum::Json(serde_json::json!({"ok": true, "names": api::get_adapters_info().get("names").cloned().unwrap_or_default(), "hosts": api::get_adapters_info().get("hosts").cloned().unwrap_or_default(), "adapter_instances": api::get_adapters_info().get("adapter_instances").cloned().unwrap_or_default(), "targets": api::get_adapters_info().get("targets").cloned().unwrap_or_default(), "strategies": api::get_adapters_info().get("strategies").cloned().unwrap_or_default()})) }))
-        .route("/api/probe", post(post_probe))
-        .route("/api/probe/cache", get(get_probe_cache).post(post_probe_cache))
         .route("/api/model-info", get(get_model_info))
         .route("/api/update/check", get(get_update_check))
-        .route("/api/version", get(|| async { let v = api::get_version(); axum::Json(serde_json::json!({"ok": true, (crate::adapters::DEFAULT_PROVIDER_ID): v.get(crate::adapters::DEFAULT_PROVIDER_ID).cloned().unwrap_or_default(), "agent_sync": v.get("agent_sync").cloned().unwrap_or_default(), "adapters": v.get("adapters").cloned().unwrap_or_default()})) }))
-        .route("/api/run", post(post_run))
         // ---- 网关面（/v1，OpenAI 兼容）：转发上游 ----
         .route("/v1/models", get(gateway_models))
         .route("/v1/chat/completions", post(gateway_chat))
@@ -523,8 +518,6 @@ pub fn build_router(state: S) -> Router {
         .route("/v1/messages", post(gateway_messages))
         .route("/v1/responses", post(gateway_responses))
         .route("/v1/completions", post(gateway_chat)) // legacy 端点：同一 handler（OpenAI 兼容）
-        .route("/v1/logs", get(gateway_logs))
-        .route("/v1/stats", get(gateway_stats))
         // ---- 仪表盘/日志页真实数据源 ----
         .route("/api/logs", get(api_logs))
         .route("/api/system-logs", get(api_system_logs))

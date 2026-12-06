@@ -365,7 +365,8 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 /// 按通道聚合统计（/v1/stats 用，前端模型页/仪表盘真实数据源）
 /// 返回每通道：请求数/错误数/错误率/平均 TTFT/平均耗时/token 合计
-pub fn query_stats(root: &std::path::Path) -> Result<Value, String> {
+#[cfg(test)]
+pub(crate) fn query_stats(root: &std::path::Path) -> Result<Value, String> {
     ensure_ready(root)?;
     let conn = Connection::open(db_path(root)).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(5))

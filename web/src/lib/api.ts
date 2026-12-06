@@ -21,7 +21,6 @@ export async function postJSON<T>(path: string, body: unknown): Promise<T> {
 export const api = {
   getStats: () => fetchJSON<StatsSummary>('/stats/summary'),
   getProviderStats: () => fetchJSON<ProviderStat[]>('/stats/providers'),
-  getRequestLogs: (limit = 100) => fetchJSON<RequestLog[]>(`/api/logs?limit=${limit}`),
   getTrend: (hours = 24) => fetchJSON<TrendPoint[]>(`/stats/trend?hours=${hours}`),
   getDaily: (days = 371) => fetchJSON<DailyPoint[]>(`/stats/daily?days=${days}`),
   getSettings: () => fetchJSON<{ ok: boolean; items: RuntimeSetting[] }>('/api/settings'),

@@ -29,15 +29,6 @@ async fn models_returns_list_shape() {
 }
 
 #[tokio::test]
-async fn logs_returns_object_and_data() {
-    let (router, _d) = test_router().await;
-    let (status, json) = http_get(router, "/v1/logs").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(json.get("object").and_then(|v| v.as_str()), Some("list"));
-    assert!(json.get("data").and_then(|v| v.as_array()).is_some());
-}
-
-#[tokio::test]
 async fn stats_summary_has_totals() {
     let (router, _d) = test_router().await;
     let (status, json) = http_get(router, "/stats/summary").await;

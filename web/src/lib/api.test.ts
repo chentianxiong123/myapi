@@ -69,8 +69,6 @@ describe('lib/api（请求封装）', () => {
   const getCases: Array<[string, () => Promise<unknown>, string]> = [
     ['getStats', () => api.getStats(), '/stats/summary'],
     ['getProviderStats', () => api.getProviderStats(), '/stats/providers'],
-    ['getRequestLogs 默认 limit=100', () => api.getRequestLogs(), '/api/logs?limit=100'],
-    ['getRequestLogs 自定义 limit', () => api.getRequestLogs(5), '/api/logs?limit=5'],
     ['getTrend 默认 hours=24', () => api.getTrend(), '/stats/trend?hours=24'],
     ['getTrend 自定义 hours', () => api.getTrend(72), '/stats/trend?hours=72'],
     ['getDaily 默认 days=371', () => api.getDaily(), '/stats/daily?days=371'],

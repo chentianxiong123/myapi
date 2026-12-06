@@ -7,7 +7,6 @@ pub fn root() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
 }
 
-pub fn config_path() -> PathBuf { root().join("config").join("myapi-config.yaml") }
 
 /// 只保留在用的 panel_port（listen/key/upstreams 已删——无人读）。
 #[derive(Debug, Clone)]

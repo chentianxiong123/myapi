@@ -120,11 +120,6 @@ pub async fn check_hosts(cfg_path: &str, only_hosts: &[String]) -> Value {
     })
 }
 
-/// 对应 myapi apply
-/// 对应 myapi apply
-pub async fn apply(cfg_path: &str, dry_run: bool, sync_only: &[String]) -> Value {
-    apply_hosts(cfg_path, dry_run, sync_only, &[]).await
-}
 
 /// apply + 只处理指定 host（空 = 全部）。中心下发选目标用。
 pub async fn apply_hosts(cfg_path: &str, dry_run: bool, sync_only: &[String], only_hosts: &[String]) -> Value {
@@ -252,31 +247,13 @@ pub fn list(cfg_path: &str) -> Value {
 }
 
 /// 对应 myapi CLI 入口（面板「同步」按钮走这里）
-pub async fn run_central(cmd: &str) -> (i32, String) {
-    let arg = if cmd.is_empty() { "check" } else { cmd };
-    let v = if arg.starts_with("apply") {
-        cli_apply("").await
-    } else if arg.starts_with("models") {
-        cli_models("").await
-    } else if arg.starts_with("probe") {
-        probe("", "")
-    } else {
-        check("").await
-    };
-    if v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) { (0, serde_json::to_string_pretty(&v).unwrap_or_default()) }
-    else { (1, serde_json::to_string_pretty(&v).unwrap_or_default()) }
-}
+
 
 /// 对应 agent-sync CLI 入口
-pub async fn run_client(cmd: &str) -> (i32, String) {
-    let arg = if cmd.is_empty() { "check" } else { cmd };
-    let v = if arg.starts_with("models") { cli_models("").await } else { check("").await };
-    if v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) { (0, serde_json::to_string_pretty(&v).unwrap_or_default()) }
-    else { (1, serde_json::to_string_pretty(&v).unwrap_or_default()) }
-}
 
-async fn cli_apply(_p: &str) -> Value { apply("", false, &[]).await }
-async fn cli_models(_p: &str) -> Value { models("").await }
+
+
+
 
 /// 对应 myapi doctor：连接检查 + 白名单校验 + adapter 健康（纯读诊断）
 pub async fn doctor(cfg_path: &str) -> Value {
