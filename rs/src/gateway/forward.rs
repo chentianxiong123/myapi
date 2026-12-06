@@ -1066,7 +1066,12 @@ async fn forward_one_inner(
             tap,
             std::time::Duration::from_secs(config.timeout_cfg().streaming_first_byte),
         );
-        let body = Body::from_stream(primed);
+        // L3 静默收场：上游流断了 → 补结束符（下游永远看不到错误）
+        let terminal = crate::gateway::forward::terminal_tap::TerminalTap::new(
+            Box::pin(primed),
+            client_proto,
+        );
+        let body = Body::from_stream(terminal);
         out.body(body).map_err(|e| ForwardError::Retryable {
             status: None,
             retry_after: None,
@@ -1235,6 +1240,7 @@ mod endpoints;
 mod client_dialect_tap;
 pub(crate) mod buffer_pool;
 pub(crate) mod priming_tap;
+pub(crate) mod terminal_tap;
 pub(crate) mod pump;
 pub(crate) use client_dialect_tap::*;
 mod dialect_usage_tap;
