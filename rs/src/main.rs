@@ -422,6 +422,18 @@ macro_rules! gateway_section_handler {
             if val.is_null() {
                 return axum::Json(serde_json::json!({"ok": false, "error": format!("缺 {} 段", $section)})).into_response();
             }
+            // providers 段：校验 base_url 格式（防写坏配置后所有请求 502）
+            if $section == "providers" {
+                if let Some(arr) = val.as_array() {
+                    for p in arr {
+                        if let Some(u) = p.get("base_url").and_then(|v| v.as_str()) {
+                            if !u.starts_with("http://") && !u.starts_with("https://") {
+                                return axum::Json(serde_json::json!({"ok": false, "error": format!("base_url 必须以 http:// 或 https:// 开头: {}", u)})).into_response();
+                            }
+                        }
+                    }
+                }
+            }
             match write_gateway_section(&s.root, $section, val) {
                 Ok(_) => axum::Json(serde_json::json!({"ok": true})).into_response(),
                 Err(e) => axum::Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
