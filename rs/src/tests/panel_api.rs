@@ -165,7 +165,7 @@ async fn nonexistent_route_is_404_or_fallback() {
 
 #[tokio::test]
 async fn channel_test_endpoint_returns_ok_with_content() {
-    // 通道测试（学 new-api TestChannel）：真发 chat 请求，返回 ok+content
+    // 通道测试：真发 chat 请求，返回 ok+content
     let upstream = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))

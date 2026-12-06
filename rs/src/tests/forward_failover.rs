@@ -411,7 +411,7 @@ async fn forward_passes_through_upstream_headers() {
 
 #[tokio::test]
 async fn fatal_4xx_passes_through_without_failover() {
-    // 错误分类（学 LiteLLM）：上游 401 鉴权错误=致命 → 直接透传 401，不 failover 也不退避
+    // 错误分类：上游 401 鉴权错误=致命 → 直接透传 401，不 failover 也不退避
     let upstream = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))
@@ -433,7 +433,7 @@ async fn fatal_4xx_passes_through_without_failover() {
 
 #[tokio::test]
 async fn retryable_5xx_backs_off_then_fails_over() {
-    // 重试退避（学 LiteLLM）：上游 500=可重试 → 退避后 failover 到 ch2；致命 401 直接透传
+    // 重试退避：上游 500=可重试 → 退避后 failover 到 ch2；致命 401 直接透传
     let upstream = MockServer::start().await;
     // ch1 模型恒 500（可重试），ch2 模型 200
     Mock::given(method("POST"))

@@ -1,7 +1,7 @@
 //! stream（精确拆分）
 use super::super::*;
 
-/// 转发失败分类（学 LiteLLM AttemptError）：区分可重试/不可重试
+/// 转发失败分类：区分可重试/不可重试
 #[derive(Debug, Clone)]
 pub(crate) enum ForwardError {
     /// 可重试：连接失败 / 408 409 429 / 5xx。重试退避后可试其他通道。

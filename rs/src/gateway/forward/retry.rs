@@ -29,7 +29,7 @@ pub(crate) fn resolve_retry_policy<'a>(global: &'a RetryConfig, channel_override
     policy
 }
 
-/// 从上游响应头读 retry-after（秒），仅尊重 ≤ 60s 的（学 LiteLLM MAX_HONOURED_RETRY_AFTER）
+/// 从上游响应头读 retry-after（秒），仅尊重 ≤ 60s 的
 pub(crate) fn parse_retry_after(resp: &reqwest::Response) -> Option<std::time::Duration> {
     let v = resp.headers().get("retry-after")?.to_str().ok()?;
     let secs: u64 = v.trim().parse().ok()?;
@@ -37,9 +37,9 @@ pub(crate) fn parse_retry_after(resp: &reqwest::Response) -> Option<std::time::D
     if d <= std::time::Duration::from_secs(60) { Some(d) } else { None }
 }
 
-/// 重试退避延迟（学 LiteLLM Backoff）：0.5s 起，指数 ×2 到 8s 封顶，加 0.75 jitter 防雪崩。
+/// 重试退避延迟：0.5s 起，指数 ×2 到 8s 封顶，加 0.75 jitter 防雪崩。
 /// 优先尊重上游 retry-after。attempted=已重试次数。
-/// 重试退避延迟（学 LiteLLM Backoff）：initial 起 ×2 到 max 封顶，加 jitter 防雪崩。
+/// 重试退避延迟：initial 起 ×2 到 max 封顶，加 jitter 防雪崩。
 /// 尊重上游 retry-after（若 policy 允许）。attempted=已重试次数。
 pub(crate) fn retry_delay(policy: &RetryConfig, attempted: u32, retry_after: Option<std::time::Duration>) -> std::time::Duration {
     let initial = policy.backoff_initial_ms as f64 / 1000.0;

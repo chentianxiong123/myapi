@@ -122,7 +122,7 @@ async fn multi_turn_stream_history() {
 
 #[tokio::test]
 async fn non_streaming_cache_tokens_logged() {
-    // cache token（学 LiteLLM 字段）：非流式响应带 prompt_tokens_details.cached_tokens → 入库
+    // cache token：非流式响应带 prompt_tokens_details.cached_tokens → 入库
     let upstream = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))
@@ -154,7 +154,7 @@ async fn non_streaming_cache_tokens_logged() {
 
 #[tokio::test]
 async fn response_cache_hits_second_request() {
-    // 响应缓存（学 LiteLLM caching）：相同请求第 2 次命中缓存，上游只被调 1 次
+    // 响应缓存：相同请求第 2 次命中缓存，上游只被调 1 次
     let upstream = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))

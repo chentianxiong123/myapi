@@ -1,4 +1,4 @@
-//! 网关请求日志（observability，学 LiteLLM spend-logs）
+//! 网关请求日志（observability，spend-logs）
 //!
 //! 每次转发后记录一行到 SQLite request_logs 表：时间/模型/供应商/通道/状态/耗时/TTFT/token。
 //! 异步非阻塞：用 tokio::task::spawn_blocking 包 rusqlite（同步库），日志失败不影响转发。
@@ -113,7 +113,7 @@ fn ensure_ready(root: &std::path::Path) -> Result<(), String> {
         "ALTER TABLE request_logs ADD COLUMN is_stream INTEGER NOT NULL DEFAULT 1",
         [],
     );
-    // 日聚合表（学 cc-switch usage_daily_rollups）
+    // 日聚合表
     rollup::init_rollup_table(&conn)?;
     // 命名模型链运行时状态持久化表（跨重启保留健康样本/轮换位置/评分顺序/决策日志）
     conn.execute_batch(

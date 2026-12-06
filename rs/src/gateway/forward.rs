@@ -110,7 +110,7 @@ pub async fn forward_generic_with_protocol(
                 .into_response();
         }
     };
-    // 用量限额（学 LiteLLM max_budget）：配了 daily_token_budget → 查今日该 key 已用 token，超限返 429
+    // 用量限额：配了 daily_token_budget → 查今日该 key 已用 token，超限返 429
     if let Some(budget) = config.auth.daily_token_budget {
         if budget > 0 {
             if let Some(dkey) = downstream_key(&config.auth, auth_header) {
@@ -132,7 +132,7 @@ pub async fn forward_generic_with_protocol(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-    // 学 cc-switch：剥离 [1M]/[1m] 后缀（Claude Code 内置的 1M 上下文标记，大小写不敏感）
+    // 剥离 [1M]/[1m] 后缀（Claude Code 内置的 1M 上下文标记，大小写不敏感）
     // 客户端发 model=auto[1M]，网关剥离后识别档位 auto（黑盒调度），真实模型名由网关选
     let requested_model = strip_1m_suffix(&requested_model);
     let granularity = config
@@ -144,7 +144,7 @@ pub async fn forward_generic_with_protocol(
     let dkey = downstream_key(&config.auth, auth_header); // 日志/记账/预算统一按密钥编号（#1 主密钥 / #2+ 分享）
 
     if let Some((route_name, route)) = model_route_for(&config, &requested_model) {
-        // 响应缓存查询（学 LiteLLM caching）：非流式 + 启用缓存 → 命中直接返回
+        // 响应缓存查询：非流式 + 启用缓存 → 命中直接返回
         if config.response_cache.enabled
             && !payload
                 .get("stream")
@@ -239,7 +239,7 @@ async fn forward_model_route(
         }
     }
     let input_tokens = estimate_input_tokens(payload);
-    // 黏性（学 cc-switch）：同一 session 优先复用上次成功的通道，失败再 failover。
+    // 黏性：同一 session 优先复用上次成功的通道，失败再 failover。
     let pinned_id = match (config.sticky_cfg().enabled, session_id) {
         (true, Some(k)) => pins.read().await.get(k).map(|e| e.channel_id.clone()),
         _ => None,
@@ -319,7 +319,7 @@ async fn forward_model_route(
                         None,
                         succeeded,
                     );
-                    // 响应缓存存储（学 LiteLLM caching）：非流式 + 启用缓存 → 存 body
+                    // 响应缓存存储：非流式 + 启用缓存 → 存 body
                     if config.response_cache.enabled
                         && !payload
                             .get("stream")
@@ -513,7 +513,7 @@ async fn forward_one_inner(
         }
     };
     let url = if upstream_proto == super::protocol_path::UpstreamProtocol::Gemini {
-        // Gemini 端点含模型名，且 base_url 可能已含 /v1beta → 用去重拼装（学 cc-switch build_url）
+        // Gemini 端点含模型名，且 base_url 可能已含 /v1beta → 用去重拼装
         crate::protocol::build_gemini_url(base, &plan.upstream_path)
     } else {
         format!("{}{}", base, plan.upstream_path)
@@ -595,13 +595,13 @@ async fn forward_one_inner(
     let ok = status.is_success();
     record_outcome(health, &selected.channel.id, ok, ttft, cb, false, false).await;
 
-    // 错误分类（学 LiteLLM，可配置）：致命 4xx（鉴权/参数）直接透传；可重试状态码返 Err 触发 failover
+    // 错误分类：致命 4xx（鉴权/参数）直接透传；可重试状态码返 Err 触发 failover
     let code = status.as_u16();
     if !status.is_success() {
         // 失败路径：读 body 分类（move resp 后不再需要回传）
         let retry_after = parse_retry_after(&resp);
         let body_bytes = resp.bytes().await.unwrap_or_default().to_vec();
-        // ===== 请求侧整流器（学 cc-switch）：4xx 参数不兼容 → 改请求同通道重试，对下游无感 =====
+        // ===== 请求侧整流器：4xx 参数不兼容 → 改请求同通道重试，对下游无感 =====
         if (400..=499).contains(&code)
             && rectify_depth < RECTIFY_MAX_RETRIES
             && crate::runtime_settings::get_or(
@@ -692,7 +692,7 @@ async fn forward_one_inner(
             });
         }
         if status.is_server_error() || (status.is_client_error() && policy.is_retryable(code)) {
-            // 关键词熔断（学 new-api）：含欠费/封号等关键词 → 强制 open + Retryable 切通道
+            // 关键词熔断：含欠费/封号等关键词 → 强制 open + Retryable 切通道
             if let Some(kw) = hit_disable_keyword(&body_bytes, &policy.disable_keywords) {
                 record_outcome(health, &selected.channel.id, false, ttft, cb, false, true).await;
                 crate::gateway_logs::log_request(

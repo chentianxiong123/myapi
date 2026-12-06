@@ -1,7 +1,7 @@
 //! anthropic（精确拆分）
 use super::*;
 
-/// Anthropic 请求 → OpenAI Chat 请求（学 cc-switch `anthropic_to_openai`）。
+/// Anthropic 请求 → OpenAI Chat 请求。
 /// 模型映射由路由层处理，这里只做结构转换。
 pub fn anthropic_to_openai(body: &Value) -> Result<Value, String> {
     let mut result = json!({});
@@ -45,7 +45,7 @@ pub fn anthropic_to_openai(body: &Value) -> Result<Value, String> {
     if let Some(v) = body.get("stop_sequences") { result["stop"] = v.clone(); }
     if let Some(v) = body.get("stream") { result["stream"] = v.clone(); }
 
-    // Anthropic thinking → OpenAI reasoning_effort（学 cc-switch resolve_reasoning_effort）
+    // Anthropic thinking → OpenAI reasoning_effort
     if let Some(effort) = resolve_reasoning_effort(body) {
         result["reasoning_effort"] = json!(effort);
     }
@@ -73,7 +73,7 @@ pub fn anthropic_to_openai(body: &Value) -> Result<Value, String> {
     Ok(result)
 }
 
-/// OpenAI Chat 响应 → Anthropic 响应（学 cc-switch `openai_to_anthropic`）。
+/// OpenAI Chat 响应 → Anthropic 响应。
 pub fn openai_to_anthropic(body: &Value) -> Result<Value, String> {
     let choice = body.get("choices").and_then(|v| v.as_array()).and_then(|a| a.first())
         .ok_or_else(|| "chat 响应缺 choices".to_string())?;
@@ -86,7 +86,7 @@ pub fn openai_to_anthropic(body: &Value) -> Result<Value, String> {
             content.push(json!({"type": "thinking", "thinking": rc}));
         }
     }
-    // 文本/拒绝（正文开头内联 </think> 拆 thinking，学 cc-switch split_leading_think_block）
+    // 文本/拒绝（正文开头内联 </think> 拆 thinking，split_leading_think_block）
     let mut leading_text = true;
     let mut push_text = |content: &mut Vec<Value>, text: &str| {
         let split = if leading_text { leading_text = false; split_leading_think_block(text) } else { None };

@@ -1,7 +1,7 @@
 //! proto_endpoints（精确拆分）
 use super::*;
 
-/// 流式响应：读上游 chat SSE 流 → 逐行转换 → 目标协议 SSE 流（学 cc-switch streaming 管道）
+/// 流式响应：读上游 chat SSE 流 → 逐行转换 → 目标协议 SSE 流
 pub(crate) async fn proto_stream_reply<S: protocol_stream::SseTransformer + Send + 'static>(
     resp: axum::response::Response,
     mut state: S,

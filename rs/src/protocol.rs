@@ -1,6 +1,6 @@
 //! 协议转换层（内部统一 chat 协议）
 
-//! 协议转换层（学 cc-switch proxy/providers/transform.rs）。
+//! 协议转换层。
 //! myapi 内部统一 OpenAI Chat Completions 协议；客户端 Anthropic/Responses 转进来，
 //! 上游 Anthropic/Responses 再转出去。纯函数 JSON→JSON，无 IO。
 

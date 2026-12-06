@@ -132,7 +132,7 @@ async fn circuit_breaker_half_open_recovers() {
 
 #[tokio::test]
 async fn daily_token_budget_returns_429_when_exceeded() {
-    // 用量限额（学 LiteLLM max_budget）：daily_token_budget=100，先记 200 token → 下一请求 429
+    // 用量限额：daily_token_budget=100，先记 200 token → 下一请求 429
     let upstream = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))
@@ -172,7 +172,7 @@ async fn daily_token_budget_returns_429_when_exceeded() {
 
 #[tokio::test]
 async fn context_window_filter_skips_small_channel() {
-    // 上下文窗口过滤（学 LiteLLM max_input_tokens）：ch1 窗口 10（装不下），ch2 窗口大 → 路由到 ch2
+    // 上下文窗口过滤：ch1 窗口 10（装不下），ch2 窗口大 → 路由到 ch2
     let upstream = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))

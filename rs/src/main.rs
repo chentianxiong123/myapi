@@ -34,9 +34,9 @@ use tower_http::services::ServeDir;
 #[derive(Clone)]
 pub struct S {
     pub root: PathBuf,
-    /// 网关运行时健康度（被动统计，学 LiteLLM cooldown）
+    /// 网关运行时健康度（被动统计，cooldown）
     pub health: gateway::HealthMap,
-    /// 黏性路由 pin 表（学 LiteLLM affinity，省 token）
+    /// 黏性路由 pin 表
     pub pins: gateway::PinStore,
     /// 限流计数（滑动窗口，防打爆上游）
     pub rates: gateway::RateStore,
@@ -571,7 +571,7 @@ pub(crate) async fn main() {
         Arc::new(gateway::load_config(&state.root)),
         state.health.clone(),
     );
-    // 启动时 rollup 一次（裁剪超期明细 → 日聚合，学 cc-switch rollup_and_prune）
+    // 启动时 rollup 一次（裁剪超期明细 → 日聚合，rollup_and_prune）
     {
         // 混合方案：运行时参数 DB 优先（前端 Config 页可改），env 兜底
         let cfg = gateway_logs::RollupConfig::from_runtime(&state.root);
@@ -583,7 +583,7 @@ pub(crate) async fn main() {
         // 周期 rollup 后台任务（间隔 DB 可配，默认 3600s=1h，0=禁用）
         gateway_logs::spawn_periodic_rollup(state.root.clone(), cfg);
     }
-    // 黏性路由 janitor：定时清过期 pin + 超容量 LRU 淘汰（学 new-api Channel Affinity WithJanitor）
+    // 黏性路由 janitor：定时清过期 pin + 超容量 LRU 淘汰
     gateway::spawn_pin_janitor(state.pins.clone(), state.root.clone());
     let listen = crate::runtime_settings::get_or(&state.root, crate::runtime_settings::KEY_PANEL_LISTEN, "127.0.0.1");
     let app = build_router(state);

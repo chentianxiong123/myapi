@@ -50,7 +50,7 @@ pub async fn probe_upstream(root: &std::path::Path) -> Vec<serde_json::Value> {
     out
 }
 
-/// 生成 Nginx 高可用配置（学 new-api 多机部署）：从 deploy 配置生成完整 nginx.conf
+/// 生成 Nginx 高可用配置：从 deploy 配置生成完整 nginx.conf
 /// 客户端 → Nginx 固定入口 → upstream 主/备 → 网关节点。故障切换靠 proxy_next_upstream。
 /// SSE 流式：proxy_buffering off + 长 read timeout。
 pub fn generate_nginx_conf(deploy: &serde_json::Value) -> String {

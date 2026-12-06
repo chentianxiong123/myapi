@@ -1,7 +1,7 @@
 //! responses（精确拆分）
 use super::*;
 
-/// OpenAI Responses 请求 → OpenAI Chat 请求（学 cc-switch `responses_to_chat_completions`）。
+/// OpenAI Responses 请求 → OpenAI Chat 请求。
 pub fn responses_to_chat(body: &Value) -> Result<Value, String> {
     let mut result = json!({});
     if let Some(m) = body.get("model") { result["model"] = m.clone(); }
@@ -136,7 +136,7 @@ pub fn responses_to_chat_response(body: &Value) -> Result<Value, String> {
     Ok(result)
 }
 
-/// OpenAI Chat 响应 → OpenAI Responses 响应（学 cc-switch `chat_completion_to_response`）。
+/// OpenAI Chat 响应 → OpenAI Responses 响应。
 pub fn chat_to_responses(body: &Value) -> Result<Value, String> {
     let choice = body.get("choices").and_then(|v| v.as_array()).and_then(|a| a.first())
         .ok_or_else(|| "chat 响应缺 choices".to_string())?;

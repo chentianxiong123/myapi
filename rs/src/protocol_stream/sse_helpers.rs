@@ -16,8 +16,7 @@ pub(crate) fn sse(event: &str, data: &Value) -> String {
     format!("event: {event}\ndata: {}\n\n", serde_json::to_string(data).unwrap_or_default())
 }
 
-/// chat usage → Anthropic 三桶 usage（学 cc-switch build_anthropic_usage_json：
-/// input_tokens = prompt - cache_read - cache_creation）
+/// chat usage → Anthropic 三桶 usage
 pub(crate) fn anthropic_usage(input: u64, output: u64, cache_read: u64, cache_creation: u64) -> Value {
     let mut u = json!({
         "input_tokens": input.saturating_sub(cache_read).saturating_sub(cache_creation),

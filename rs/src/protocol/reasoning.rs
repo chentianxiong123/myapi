@@ -69,7 +69,7 @@ fn move_reasoning(obj: &mut serde_json::Map<String, Value>) -> bool {
 }
 
 pub(crate) fn resolve_reasoning_effort(body: &Value) -> Option<&'static str> {
-    // 学 cc-switch resolve_reasoning_effort：模型感知的精细映射。
+    // resolve_reasoning_effort：模型感知的精细映射。
     let model = body.get("model").and_then(|m| m.as_str()).unwrap_or_default();
     resolve_requested_reasoning_effort(body, model)
         .map(|effort| clamp_reasoning_effort_for_model(model, effort))
@@ -89,7 +89,7 @@ pub(crate) fn resolve_requested_reasoning_effort(body: &Value, model: &str) -> O
             "max" => Some("xhigh"),
             _ => None, // 未知值不注入
         };
-        // 学 cc-switch make_default_adaptive_thinking_explicit：Claude 5.x 省略 thinking = adaptive 默认（不算 off）；
+        // make_default_adaptive_thinking_explicit：Claude 5.x 省略 thinking = adaptive 默认（不算 off）；
         // 否则省略或显式 disabled 都视为 off → effort floor 到 low。
         let thinking_omitted = body.get("thinking").is_none_or(|t| t.is_null());
         let thinking_off = if thinking_omitted {
@@ -122,7 +122,7 @@ pub(crate) fn resolve_requested_reasoning_effort(body: &Value, model: &str) -> O
     }
 }
 
-/// Claude 5.x 系模型省略 thinking 时默认 adaptive（学 cc-switch adaptive_thinking_is_default）
+/// Claude 5.x 系模型省略 thinking 时默认 adaptive
 pub(crate) fn adaptive_thinking_is_default(model: &str) -> bool {
     let n = model.to_ascii_lowercase();
     ["fable-5", "mythos-5", "mythos-preview", "opus-5", "sonnet-5"]
@@ -130,14 +130,14 @@ pub(crate) fn adaptive_thinking_is_default(model: &str) -> bool {
         .any(|needle| n.contains(needle))
 }
 
-/// 模型是否支持独立的 max 推理档（学 cc-switch supports_max_reasoning_effort）
+/// 模型是否支持独立的 max 推理档
 pub(crate) fn supports_max_reasoning_effort(model: &str) -> bool {
     let n = model.to_ascii_lowercase();
     matches!(n.as_str(), "gpt-5.6" | "gpt-5.6-sol" | "gpt-5.6-terra" | "gpt-5.6-luna")
         || matches!(n.as_str(), "gpt-6-astra" | "gpt-6-sol" | "gpt-6-luna")
 }
 
-/// 模型感知钳制（学 cc-switch clamp_reasoning_effort_for_model）
+/// 模型感知钳制
 pub(crate) fn clamp_reasoning_effort_for_model(model: &str, effort: &'static str) -> &'static str {
     let n = model.to_ascii_lowercase();
     if n == "gpt-5-pro" || n.starts_with("gpt-5-pro-") {

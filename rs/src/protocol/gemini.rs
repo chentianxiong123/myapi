@@ -229,7 +229,7 @@ pub fn chat_to_gemini(chat: &Value, model: &str) -> Result<Value, String> {
     if let Some(stop) = chat.get("stop").or_else(|| chat.get("stop_sequences")) {
         generation_config.insert("stopSequences".to_string(), stop.clone());
     }
-    // 思考预算：reasoning_effort 档位 → thinkingBudget（学 cc-switch 的 effort 档位思路）
+    // 思考预算：reasoning_effort 档位 → thinkingBudget
     if let Some(budget) = gemini_thinking_budget(chat) {
         generation_config.insert(
             "thinkingConfig".to_string(),
@@ -492,7 +492,7 @@ pub fn gemini_usage_to_chat(usage: Option<&Value>) -> Value {
 
 /// Gemini 端点路径（相对 base_url）。
 ///
-/// base_url 约定（学 cc-switch）：`https://generativelanguage.googleapis.com/v1beta`
+/// base_url 约定：`https://generativelanguage.googleapis.com/v1beta`
 /// —— base_url 自带版本段，endpoint 只给相对部分。
 pub fn gemini_endpoint(model: &str, stream: bool) -> String {
     if stream {
@@ -505,7 +505,7 @@ pub fn gemini_endpoint(model: &str, stream: bool) -> String {
 /// 拼 Gemini 完整 URL，并去掉重复的版本段。
 ///
 /// base_url 已含 `/v1beta` 而 endpoint 又带 `/v1beta` 时只保留一份
-/// （学 cc-switch `GeminiAdapter::build_url` 的去重逻辑）。
+/// 。
 pub fn build_gemini_url(base: &str, endpoint: &str) -> String {
     let base = base.trim_end_matches('/');
     let endpoint = endpoint.trim_start_matches('/');

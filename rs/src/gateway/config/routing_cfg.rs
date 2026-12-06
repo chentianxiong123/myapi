@@ -8,25 +8,25 @@ pub struct GatewayConfig {
     pub listen: u16,
     #[serde(default)]
     pub providers: Vec<Provider>,
-    /// 熔断器参数（学 cc-switch 三态 + LiteLLM 失败率）
+    /// 熔断器参数
     #[serde(default)]
     pub circuit_breaker: CircuitBreakerConfig,
-    /// 黏性路由（省token，学 LiteLLM affinity）
+    /// 黏性路由（省token，affinity）
     #[serde(default)]
     pub sticky: StickyConfig,
     /// 路由策略（延迟感知/权重/随机/最闲）
     #[serde(default)]
     pub routing: RoutingConfig,
-    /// 重试策略（全局默认，学 LiteLLM retry；通道可覆盖）
+    /// 重试策略（全局默认，retry；通道可覆盖）
     #[serde(default)]
     pub retry: RetryConfig,
-    /// 超时（流式首字/非流式，学 cc-switch）
+    /// 超时（流式首字/非流式）
     #[serde(default)]
     pub timeout: TimeoutConfig,
     /// 下游鉴权（agent 调网关校验 Bearer key）
     #[serde(default)]
     pub auth: AuthConfig,
-    /// 响应缓存（相同请求返回缓存，省 token，学 LiteLLM caching）
+    /// 响应缓存（相同请求返回缓存，省 token，caching）
     #[serde(default)]
     pub response_cache: ResponseCacheConfig,
     /// 命名模型链：用户定义的模型节点、优先级和链内执行策略。
@@ -63,7 +63,7 @@ impl GatewayConfig {
     }
 }
 
-/// 通道测试配置（用户可编辑，放 gateway.yaml，学 new-api TestChannel 的可配置测试内容）
+/// 通道测试配置（用户可编辑，放 gateway.yaml，TestChannel 的可配置测试内容）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TestConfig {
     /// 测试用的默认模型（空=用通道第一个模型）
@@ -111,7 +111,7 @@ impl Default for ResponseCacheConfig {
     }
 }
 
-/// 熔断器配置（学 cc-switch 三态机 + LiteLLM 失败率判定）
+/// 熔断器配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CircuitBreakerConfig {
     /// 连续失败多少次开熔断（建议 3-10）
@@ -129,7 +129,7 @@ pub struct CircuitBreakerConfig {
     /// 保留理由：half_open 下连续成功几次恢复（三态机闭环）。
     #[serde(default = "def_recovery_success")]
     pub recovery_success_threshold: u32,
-    /// TTFT 滑动窗口大小（条数，学 LiteLLM lowest_latency=10）。
+    /// TTFT 滑动窗口大小（条数，lowest_latency=10）。
     /// 保留理由：latency-based 策略用最近 N 次首字延迟的均值选通道，N 在此可配；
     /// 取代早期的 latency_window_seconds（按秒、从未实现，已删）。
     #[serde(default = "def_ttft_window")]
@@ -160,7 +160,7 @@ impl Default for CircuitBreakerConfig {
     }
 }
 
-/// 黏性路由配置（学 LiteLLM deployment affinity，为 prompt cache 省token）
+/// 黏性路由配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StickyConfig {
     #[serde(default = "def_sticky_enabled")]
@@ -183,7 +183,7 @@ impl Default for StickyConfig {
     }
 }
 
-/// 路由策略（可配置，学 LiteLLM routing_strategy）
+/// 路由策略（可配置，routing_strategy）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum RoutingStrategy {
     /// 延迟感知（平均 TTFT 最低优先，默认）
@@ -221,7 +221,7 @@ impl Default for RoutingConfig {
     }
 }
 
-/// 超时配置（学 cc-switch 流式/非流式分开）
+/// 超时配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimeoutConfig {
     /// 流式首字超时秒（TTFT 上限）

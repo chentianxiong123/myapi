@@ -1,7 +1,7 @@
 //! retry（精确拆分）
 use super::super::*;
 
-/// 重试策略（全局默认，每通道可用 retry 字段覆盖部分项）。学 LiteLLM retry/allowed_fails_policy
+/// 重试策略（全局默认，每通道可用 retry 字段覆盖部分项）。retry/allowed_fails_policy
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RetryConfig {
     /// 最大重试次数（failover 尝试多少条通道）。
@@ -27,7 +27,7 @@ pub struct RetryConfig {
     /// 是否尊重上游 retry-after 响应头
     #[serde(default = "def_respect_retry_after")]
     pub respect_retry_after: bool,
-    /// 关键词熔断（学 new-api AutomaticDisableKeywords）：上游错误响应体含这些词 →
+    /// 关键词熔断：上游错误响应体含这些词 →
     /// 一次命中即强制熔断该通道 + failover（不等连续失败次数）。针对欠费/封号等"重试也没用"的错误。
     #[serde(default)]
     pub disable_keywords: Vec<String>,
@@ -41,7 +41,7 @@ pub(crate) fn def_retry_max() -> usize { 3 }
 
 pub(crate) fn def_retry_on_status() -> Vec<u16> { vec![408, 409, 429, 500, 502, 503, 504] }
 
-/// 关键词熔断默认词表（学 new-api，覆盖常见欠费/封号/配额耗尽表述）
+/// 关键词熔断默认词表
 pub(crate) fn def_disable_keywords() -> Vec<String> {
     vec![
         "insufficient quota".into(),

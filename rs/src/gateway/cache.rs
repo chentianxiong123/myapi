@@ -17,7 +17,7 @@ pub fn new_response_cache() -> ResponseCacheStore {
     std::sync::Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new()))
 }
 
-/// 缓存 key（学 LiteLLM cache-response：SHA256(model + messages)）
+/// 缓存 key
 pub fn cache_key(model: &str, payload: &serde_json::Value) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();

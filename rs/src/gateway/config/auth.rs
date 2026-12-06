@@ -8,7 +8,7 @@ pub struct AuthConfig {
     /// 支持两种形态：字符串 `sk-xxx`（无设备名）或对象 `{name: "手机", key: "sk-xxx"}`（多设备身份区分）。
     #[serde(default)]
     pub api_keys: Vec<AuthKey>,
-    /// 每个 key 每日 token 上限（input+output+cache；None/0=不限）。超限返 429。学 LiteLLM max_budget
+    /// 每个 key 每日 token 上限（input+output+cache；None/0=不限）。超限返 429。max_budget
     #[serde(default)]
     pub daily_token_budget: Option<i64>,
 }

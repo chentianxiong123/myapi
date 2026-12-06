@@ -1,4 +1,4 @@
-//! 日志日聚合 + 保留裁剪（学 cc-switch usage_rollup.rs + freellmapi request_aggregates）
+//! 日志日聚合 + 保留裁剪
 //!
 //! 三层存储：
 //!   - request_logs（明细）：每次请求一行，保留 N 天
@@ -126,7 +126,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// 聚合超期明细到 rollup 并删除（学 cc-switch rollup_and_prune）。
+/// 聚合超期明细到 rollup 并删除。
 /// 返回删除的明细行数。retain_days=0 时直接返回 0（禁用）。
 pub fn rollup_and_prune(root: &Path, cfg: &RollupConfig) -> Result<u64, String> {
     if cfg.retain_days <= 0 { return Ok(0); }

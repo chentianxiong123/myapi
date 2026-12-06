@@ -10,7 +10,7 @@ use reqwest::header::HeaderMap;
 use reqwest::RequestBuilder;
 
 /// 永不透传的安全头（即使规则 `*`）—— 硬编码底线，不可配置。
-/// 学 new-api api_request.go passthroughSkipHeaderNamesLower：hop-by-hop / 凭证 / 协议控制头。
+/// api_request.go passthroughSkipHeaderNamesLower：hop-by-hop / 凭证 / 协议控制头。
 const PASSTHROUGH_SKIP: &[&str] = &[
     // RFC 7230 hop-by-hop
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",

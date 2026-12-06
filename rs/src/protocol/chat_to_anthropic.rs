@@ -1,7 +1,7 @@
 //! chat_to_anthropic（精确拆分）
 use super::*;
 
-/// chat usage → Anthropic 三桶 usage（学 cc-switch build_anthropic_usage_json）。
+/// chat usage → Anthropic 三桶 usage。
 pub(crate) fn chat_usage_to_anthropic(u: &Value) -> Value {
     let prompt = u.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
     let completion = u.get("completion_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -16,7 +16,7 @@ pub(crate) fn chat_usage_to_anthropic(u: &Value) -> Value {
     out
 }
 
-/// 流式请求注入 `stream_options.include_usage`（学 cc-switch `inject_openai_stream_include_usage`）。
+/// 流式请求注入 `stream_options.include_usage`。
 /// 上游流式默认不回 usage，必须显式声明才有 token 统计。
 pub fn inject_stream_include_usage(body: &mut Value) {
     if body.get("stream").and_then(|v| v.as_bool()).unwrap_or(false) {
@@ -59,7 +59,7 @@ pub fn chat_to_anthropic_request(chat: &Value) -> Result<Value, String> {
     if let Some(v) = chat.get("stop") { result["stop_sequences"] = v.clone(); }
     if let Some(v) = chat.get("stream") { result["stream"] = v.clone(); }
 
-    // reasoning_effort → thinking 块（学 cc-switch effort_to_thinking_budget：2048/8192/16384/24576）
+    // reasoning_effort → thinking 块
     if let Some(effort) = chat.get("reasoning_effort").and_then(|v| v.as_str()) {
         let budget = match effort.trim().to_ascii_lowercase().as_str() {
             "minimal" | "low" => 2048,

@@ -36,7 +36,7 @@ pub(crate) async fn put_deploy_instances(State(s): State<S>, Json(payload): Json
     }
 }
 
-/// GET /api/deploy/nginx-conf：生成 Nginx 高可用配置（学 new-api 多机部署）
+/// GET /api/deploy/nginx-conf：生成 Nginx 高可用配置
 pub(crate) async fn get_nginx_conf(State(s): State<S>) -> axum::response::Response {
     let deploy = read_gateway_section(&s.root, "deploy");
     let conf = gateway::generate_nginx_conf(&deploy);
@@ -85,7 +85,7 @@ pub(crate) async fn post_sync_check() -> axum::Json<Value> {
     axum::Json(crate::cli::check_hosts("", &[]).await)
 }
 
-/// POST /api/apply：显式触发批量下发（改完配置一键下发所有 agent，学 LiteLLM 手动 apply）
+/// POST /api/apply：显式触发批量下发（改完配置一键下发所有 agent，手动 apply）
 /// 比静默自动下发更安全可控：前端保存配置后可调，返回每 agent 应用结果。
 pub(crate) async fn post_apply() -> axum::Json<Value> {
     // 直调 cli::apply_hosts（同进程，不用 api::run_central 子进程）
@@ -733,13 +733,13 @@ pub(crate) async fn health() -> axum::Json<Value> {
     axum::Json(serde_json::json!({"status": "ok"}))
 }
 
-/// GET /v1/health/upstream：主动探测上游通道可达性（学 LiteLLM /health ping deployment）
+/// GET /v1/health/upstream：主动探测上游通道可达性
 pub(crate) async fn gateway_health_upstream(State(s): State<S>) -> axum::Json<Value> {
     let data = gateway::probe_upstream(&s.root).await;
     axum::Json(serde_json::json!({"object": "list", "data": data}))
 }
 
-/// POST /api/providers/fetch-models：拉上游模型列表（学 new-api FetchUpstreamModels）
+/// POST /api/providers/fetch-models：拉上游模型列表
 /// 入参 {base_url, api_key, headers?} → GET 上游 /models → 返回 {models: [id...]}
 pub(crate) async fn fetch_upstream_models_handler(
     Json(body): Json<serde_json::Value>,
@@ -761,7 +761,7 @@ pub(crate) async fn fetch_upstream_models_handler(
     }
 }
 
-/// POST /api/providers/upstream-models：纯手动嗅探上游模型 + 差异检测（学 new-api DetectChannelUpstreamModelUpdates）
+/// POST /api/providers/upstream-models：纯手动嗅探上游模型 + 差异检测
 /// 入参 {provider, channel_id, ignored?} → 读 gateway.yaml 拿 base_url/key/headers/local 模型
 /// → GET {base}/models → diff（add=上游新、remove=本地消失、ignored=被规则忽略）
 /// 返回 {ok, add, remove, ignored, upstream_count, local_count}（只检测不写库）
@@ -792,7 +792,7 @@ pub(crate) async fn detect_upstream_models_handler(
     let base = p.base_url.trim_end_matches('/').to_string();
     let api_key = gateway::resolve_key(p, c).unwrap_or_default();
     let headers: Vec<(String, String)> = p.headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    // 按协议拼嗅探 URL（学 new-api fetchChannelUpstreamModelIDs）：取通道第一个非空协议，默认 openai
+    // 按协议拼嗅探 URL：取通道第一个非空协议，默认 openai
     let protocol = c.models.iter().find_map(|m| m.protocol.clone()).unwrap_or_else(|| "openai_chat".to_string());
     let upstream = match gateway::fetch_upstream_models(&base, &api_key, &headers, &protocol).await {
         Ok(m) => m,
@@ -811,7 +811,7 @@ pub(crate) async fn detect_upstream_models_handler(
     })).into_response()
 }
 
-/// POST /api/providers/apply-upstream-models：纯手动应用上游模型变更（学 new-api ApplyChannelUpstreamModelUpdates）
+/// POST /api/providers/apply-upstream-models：纯手动应用上游模型变更
 /// 入参 {provider, channel_id, add: [{name, alias?, protocol?}, ...], remove: [model_name, ...]}
 /// → 只写勾选的（前端 diff 对话框里用户勾选后传）→ 写回 gateway.yaml（热加载即时生效）
 /// 返回 {ok, providers}
@@ -836,7 +836,7 @@ pub(crate) async fn apply_upstream_models_handler(
     }
 }
 
-/// POST /api/channels/test：通道测试（学 new-api TestChannel）真发一个 chat 请求验证
+/// POST /api/channels/test：通道测试真发一个 chat 请求验证
 /// 入参 {provider, channel_id} → 用 gateway.yaml 的 test 配置（默认模型+测试对话）→ 返回 {ok, status, latency_ms, content/error}
 pub(crate) async fn test_channel_handler(
     State(s): State<S>,

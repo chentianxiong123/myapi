@@ -266,7 +266,7 @@ fn anthropic_response_thinking_to_reasoning() {
 
 #[test]
 fn thinking_object_enabled_maps_by_budget() {
-    // 学 cc-switch：Anthropic thinking 是**对象**（{type, budget_tokens}），不是数组。
+    // Anthropic thinking 是**对象**（{type, budget_tokens}），不是数组。
     // enabled + budget 分段：<4000 low / <16000 medium / 其余 high。
     assert_eq!(resolve_reasoning_effort(&json!({"thinking": {"type": "enabled", "budget_tokens": 2048}})), Some("low"));
     assert_eq!(resolve_reasoning_effort(&json!({"thinking": {"type": "enabled", "budget_tokens": 8192}})), Some("medium"));
@@ -314,7 +314,7 @@ fn gpt_pro_effort_clamped() {
 
 #[test]
 fn chat_effort_to_anthropic_thinking_budget() {
-    // 学 cc-switch effort_to_thinking_budget：2048/8192/16384/24576
+    // effort_to_thinking_budget：2048/8192/16384/24576
     let out = chat_to_anthropic_request(&json!({"model": "m", "reasoning_effort": "high"})).unwrap();
     assert_eq!(out["thinking"]["type"], "enabled");
     assert_eq!(out["thinking"]["budget_tokens"], 16384);

@@ -2,7 +2,7 @@
 use super::super::*;
 
 /// 转发到单个通道（Auto 和普通路由共用）：失败返回 ForwardError（区分可重试），成功返回响应
-/// 通道测试（学 new-api TestChannel）：真发一个 chat 请求验证通道"真能出 token"
+/// 通道测试：真发一个 chat 请求验证通道"真能出 token"
 /// 用配置的默认模型（空=通道第一个模型）+ 测试对话。返回 {ok, status, latency_ms, content/error}
 pub async fn test_channel(
     root: &std::path::Path,

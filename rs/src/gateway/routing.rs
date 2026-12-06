@@ -772,7 +772,7 @@ pub fn new_pin_store() -> PinStore {
     Arc::new(RwLock::new(HashMap::new()))
 }
 
-/// 黏性路由容量上限（学 new-api Channel Affinity MaxEntries）：超限按 LRU 淘汰。
+/// 黏性路由容量上限：超限按 LRU 淘汰。
 const PIN_MAX_ENTRIES: usize = 100_000;
 /// Janitor 清理间隔（TTL 到期主动删，不只靠读时惰性判断）
 const PIN_JANITOR_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
@@ -839,7 +839,7 @@ pub fn is_rate_limited(store: &RateStore, channel_id: &str, rpm: u32) -> bool {
 }
 
 /// 从请求提取 session 标识（pin key）。
-/// 优先级：X-Session-Id header > Authorization Bearer key hash（学 LiteLLM api-key affinity）
+/// 优先级：X-Session-Id header > Authorization Bearer key hash
 pub fn session_key(
     payload: &serde_json::Value,
     auth_header: Option<&str>,
@@ -917,7 +917,7 @@ pub fn ordered_candidates(
         return Vec::new();
     }
 
-    // 上下文窗口过滤（学 LiteLLM max_input_tokens）：超长请求跳过装不下的通道
+    // 上下文窗口过滤：超长请求跳过装不下的通道
     if input_tokens > 0 {
         candidates.retain(|(_, c, _)| c.max_input_tokens.map_or(true, |max| input_tokens <= max));
         if candidates.is_empty() {
@@ -1102,7 +1102,7 @@ pub fn ensure_default_gateway_yaml(root: &std::path::Path) {
 /// 选通道 → 构造上游请求 → 转发 → 回传。
 /// 最小版：非流式直接回 JSON；流式透传 SSE 字节流。
 
-/// 学 cc-switch strip_one_m_suffix_for_route_lookup：剥离 Claude Code 的 [1M]/[1m] 1M 上下文标记。
+/// strip_one_m_suffix_for_route_lookup：剥离 Claude Code 的 [1M]/[1m] 1M 上下文标记。
 /// 客户端发 model=auto[1M]，网关剥离后识别档位 auto（黑盒调度），真实模型名由网关选。
 pub(crate) fn strip_1m_suffix(model: &str) -> String {
     if model.ends_with("[1M]") || model.ends_with("[1m]") {

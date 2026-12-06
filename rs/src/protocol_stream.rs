@@ -1,6 +1,6 @@
 //! 协议流式 SSE 转换层
 
-//! 流式 SSE 转换（学 cc-switch proxy/providers/streaming.rs + streaming_responses.rs）。
+//! 流式 SSE 转换。
 //! 上游返回 OpenAI Chat SSE，网关转成 Anthropic SSE（Claude 客户端）或
 //! Responses SSE（Codex 客户端）。有状态状态机：逐 data 行 push，返回
 //! 目标协议 SSE 行（"event: X\ndata: {...}" 格式，以 "\n\n" 结束）。

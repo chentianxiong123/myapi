@@ -9,7 +9,7 @@ pub struct NamedKey {
     pub api_key: String,
 }
 
-/// 通道：供应商内部一条具体接入方式（key × 路径 × 模型映射三件套绑死，学 LiteLLM Deployment）
+/// 通道：供应商内部一条具体接入方式（key × 路径 × 模型映射三件套绑死，Deployment）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Channel {
     pub id: String,
