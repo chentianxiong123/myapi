@@ -193,12 +193,6 @@ struct MdProviderMeta {
 #[derive(Debug, Clone, Deserialize, Default)]
 struct MdProvider {
     #[serde(default)]
-    id: String,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    env: Vec<String>,
-    #[serde(default)]
     models: BTreeMap<String, MdModel>,
 }
 
@@ -527,6 +521,7 @@ pub async fn sync(only: &[String]) -> Result<SyncReport, String> {
     Ok(report)
 }
 
+#[cfg(test)]
 fn sha256_16(s: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(s.as_bytes());
@@ -806,14 +801,6 @@ fn merge_with_canonical(conn: &Connection, caps: &ModelCaps) -> ModelCaps {
 
 // ---------------- 预设（同 baseUrl 共享，自己维护；当前为空表） ----------------
 //
-// 用法：把常用修正写进这个函数，按 provider id 分组，查询时优先合并：
-//   预设 → 分片 → canonical 原厂，逐字段只补空的。
-// 目前 models.dev 数据质量已足够，没有必须预设的条目。
-
-fn preset_for(_provider: &str) -> Option<ModelCaps> {
-    None
-}
-
 // ---------------- 测试 ----------------
 
 #[cfg(test)]

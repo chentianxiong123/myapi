@@ -9,12 +9,10 @@ pub fn root() -> PathBuf {
 
 pub fn config_path() -> PathBuf { root().join("config").join("myapi-config.yaml") }
 
+/// 只保留在用的 panel_port（listen/key/upstreams 已删——无人读）。
 #[derive(Debug, Clone)]
 pub struct GatewayCfg {
-    pub listen: u16,
     pub panel_port: u16,
-    pub key: String,
-    pub upstreams: Vec<Value>,
 }
 
 /// 对应 _gateway_cfg()：读 config/gateway.yaml
@@ -47,11 +45,8 @@ pub fn gateway_cfg() -> GatewayCfg {
     let raw = read_yaml_json(&p);
     let g = raw.get("gateway").cloned().unwrap_or(Value::Object(Default::default()));
     let mgmt = g.get("management").cloned().unwrap_or(Value::Object(Default::default()));
+    let _ = mgmt;
     GatewayCfg {
-        listen: g.get("listen").and_then(|v| v.as_u64()).unwrap_or(18345) as u16,
         panel_port: g.get("panel_port").and_then(|v| v.as_u64()).unwrap_or(18345) as u16,
-        key: mgmt.get("key").and_then(|v| v.as_str()).unwrap_or("").into(),
-        upstreams: g.get("upstreams").and_then(|v| v.as_array())
-            .map(|s| s.iter().cloned().collect()).unwrap_or_default(),
     }
 }

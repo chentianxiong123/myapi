@@ -11,8 +11,6 @@ use serde_json::{Value, json};
 
 /// Responses SSE → chat SSE 状态机
 pub struct ResponsesUpstreamSseState {
-    /// 已发出的文本累积（用于 finish 时补 role 块）
-    pub(crate) started: bool,
     pub(crate) role_sent: bool,
     pub(crate) finished: bool,
     /// output_index → function_call 的 id/name/arguments
@@ -30,7 +28,6 @@ pub struct ResponsesUpstreamSseState {
 impl ResponsesUpstreamSseState {
     pub fn new() -> Self {
         Self {
-            started: false,
             role_sent: false,
             finished: false,
             tools: std::collections::HashMap::new(),

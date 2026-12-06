@@ -1,29 +1,6 @@
 //! config_api（精确拆分）
 use super::*;
 
-pub fn set_panel_config(payload: &Value) -> Value {
-    let path = root().join("config").join("gateway.yaml");
-    let raw = read_yaml_json(&path);
-    let mut m = raw.as_object().cloned().unwrap_or_default();
-    let mut gw = m.get("gateway").cloned().unwrap_or(Value::Object(Default::default()));
-    let mut pl = gw.get("panel").cloned().unwrap_or(Value::Object(Default::default()));
-    if let Some(a) = pl.as_object_mut() {
-        if payload.get("auth_key").is_some() {
-            a.insert("auth_key".into(), Value::String(payload.get("auth_key").and_then(|v| v.as_str()).unwrap_or("").into()));
-        }
-        if payload.get("bind").is_some() {
-            a.insert("bind".into(), Value::String(payload.get("bind").and_then(|v| v.as_str()).unwrap_or("127.0.0.1").into()));
-        }
-    }
-    if let Some(g) = gw.as_object_mut() { g.insert("panel".into(), pl); }
-    m.insert("gateway".into(), gw);
-    match write_yaml_json(&path, &Value::Object(m)) {
-        Ok(_) => json!({"ok": true}),
-        Err(e) => json!({"ok": false, "error": e.to_string()}),
-    }
-}
-
-/// 探测结果缓存：存 gateway.yaml 的 gateway.probe_cache 段（按 host 记录上次探测）。
 pub fn get_probe_cache() -> Value {
     let p = root().join("config").join("gateway.yaml");
     let raw = read_yaml_json(&p);

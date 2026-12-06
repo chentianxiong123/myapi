@@ -132,7 +132,6 @@ pub const DEFAULT_UPDATE_CHECK_URL: &str = "";
 /// 请求日志模式（三态）：all=全记（默认）/ errors_only=只记 status≥400 / off=不记。
 /// 保留理由：替换假的 log_requests（面板写了但代码从不读），真正控制 DB 请求日志量。
 pub const KEY_REQUEST_LOG_MODE: &str = "request_log_mode";
-pub const DEFAULT_LOG_REQUESTS: &str = "true";
 pub const DEFAULT_REQUEST_LOG_MODE: &str = "all";
 /// 系统日志等级阈值：error < warn < info；低于阈值的系统事件不记 DB、不打 stderr。
 pub const KEY_SYSTEM_LOG_LEVEL: &str = "system_log_level";

@@ -10,8 +10,6 @@ pub enum GatewayError {
 /// OpenAI 兼容的网关客户端
 pub struct GatewayClient {
     base_url: String,
-    api_key: String,
-    timeout: u64,
     client: reqwest::Client,
 }
 
@@ -21,38 +19,11 @@ impl GatewayClient {
             .timeout(std::time::Duration::from_secs(timeout))
             .build()
             .unwrap_or_default();
+        let _ = (api_key, timeout); // 保留签名（调用方传），当前请求不带鉴权
         GatewayClient {
             base_url: base_url.trim_end_matches('/').to_string(),
-            api_key: api_key.into(),
-            timeout,
             client,
         }
-    }
-
-    fn endpoint(&self, path: &str) -> String {
-        if self.base_url.ends_with("/v1") {
-            format!("{}{}", self.base_url, path)
-        } else {
-            format!("{}/v1{}", self.base_url, path)
-        }
-    }
-
-    async fn get(&self, path: &str) -> Result<serde_json::Value, GatewayError> {
-        let url = self.endpoint(path);
-        let resp = self.client
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .header("Accept", "application/json")
-            .send()
-            .await
-            .map_err(|e| GatewayError::Msg(format!("GET {} 失败: {}", url, e)))?;
-        let code = resp.status().as_u16();
-        let ok = resp.status().is_success();
-        let body = resp.text().await.map_err(|e| GatewayError::Msg(e.to_string()))?;
-        if !ok {
-            return Err(GatewayError::Msg(format!("GET {} 失败: HTTP {} {}", url, code, &body[..body.len().min(300)])));
-        }
-        serde_json::from_str(&body).map_err(|e| GatewayError::Msg(format!("GET {} 返回非 JSON: {} ({})", url, e, &body[..body.len().min(200)])))
     }
 
     /// 拉取网关的命名链 + 协议 + 对外能力（面板 API /api/model-routes）。

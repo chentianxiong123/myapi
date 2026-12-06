@@ -18,7 +18,8 @@ pub(crate) fn chat_usage_to_anthropic(u: &Value) -> Value {
 
 /// 流式请求注入 `stream_options.include_usage`。
 /// 上游流式默认不回 usage，必须显式声明才有 token 统计。
-pub fn inject_stream_include_usage(body: &mut Value) {
+#[cfg(test)]
+pub(crate) fn inject_stream_include_usage(body: &mut Value) {
     if body.get("stream").and_then(|v| v.as_bool()).unwrap_or(false) {
         match body.get_mut("stream_options") {
             Some(Value::Object(opts)) => { opts.insert("include_usage".to_string(), json!(true)); }

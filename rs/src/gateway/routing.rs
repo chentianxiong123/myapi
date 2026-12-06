@@ -249,14 +249,14 @@ pub fn record_model_route_decision(
         }
     }
     if let Some(root) = crate::gateway::runtime_persist::runtime_root() {
-        crate::gateway_logs::persist_route_decision(
-            root,
-            model.to_string(),
-            channel.to_string(),
-            reason,
-            ttft_ms,
-            if ok { "ok".into() } else { "error".into() },
-        );
+        // persist 是 async：spawn 后台写，不阻塞请求路径
+        let (m, c, r) = (model.to_string(), channel.to_string(), reason);
+        tokio::spawn(async move {
+            crate::gateway_logs::persist_route_decision(
+                root, m, c, r, ttft_ms,
+                if ok { "ok".into() } else { "error".into() },
+            ).await;
+        });
     }
 }
 
@@ -269,7 +269,8 @@ pub fn recent_model_route_decisions() -> Vec<ModelRouteDecision> {
 }
 
 /// 内存态决策日志条数（测试用）。
-pub fn decision_log_len() -> usize {
+#[cfg(test)]
+pub(crate) fn decision_log_len() -> usize {
     ROUTE_DECISIONS
         .get_or_init(|| std::sync::Mutex::new(Vec::new()))
         .lock()
@@ -693,10 +694,9 @@ pub(crate) fn upstream_caps_of(config: &GatewayConfig, selected: &SelectedChanne
 /// Auto 模式：聚合所有可用通道的模型，硬能力匹配（缺 vision 不接带图请求），
 /// 按延迟升序排成 fallback 链（跳过熔断通道）。
 
-/// 按对外模型名选通道。
-/// 匹配规则：遍历所有供应商的所有通道，通道的 models 里 alias==请求模型名 或 name==请求模型名 则命中。
-/// 最小版：返回第一个命中的（TODO: 按权重/延迟感知/黏性/熔断过滤择优）。
-pub fn select_channel(
+/// 按对外模型名选通道（测试专用；生产走 model_route_targets）。
+#[cfg(test)]
+pub(crate) fn select_channel(
     config: &GatewayConfig,
     requested_model: &str,
     health: &HealthMap,
@@ -976,7 +976,9 @@ pub fn ordered_candidates(
     ordered
 }
 
-pub fn select_channel_sticky(
+/// 测试专用：黏性选通道（生产走 model_route_targets + pins）。
+#[cfg(test)]
+pub(crate) fn select_channel_sticky(
     config: &GatewayConfig,
     requested_model: &str,
     health: &HealthMap,
@@ -1037,7 +1039,8 @@ pub fn select_channel_sticky(
     Some(selected)
 }
 
-/// 按 channel id + 模型名定位通道（黏性复用用）
+/// 按 channel id + 模型名定位通道（测试专用）
+#[cfg(test)]
 pub(crate) fn find_channel_by_id(
     config: &GatewayConfig,
     channel_id: &str,

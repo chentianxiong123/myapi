@@ -93,14 +93,6 @@ pub(crate) async fn post_apply() -> axum::Json<Value> {
     axum::Json(serde_json::json!({"ok": r.get("ok").cloned().unwrap_or(serde_json::Value::Bool(true)), "result": r}))
 }
 
-pub(crate) async fn get_index(State(_s): State<S>) -> axum::response::Response {
-    let p = root().join("web").join("static").join("index.html");
-    let body = std::fs::read(&p).unwrap_or_default();
-    axum::response::Response::builder()
-        .header("content-type", "text/html; charset=utf-8")
-        .body(axum::body::Body::from(body)).unwrap()
-}
-
 /// GET /api/config：读真实 gateway.yaml，转换成前端 Config 页期望的结构。
 /// 前端契约：{providers:[{name, base_url, api_key, models:[{name, alias?, weight}]}], routing:{strategy, session_affinity, passthrough_headers}}
 /// 缺文件/缺段 → 返回 ok:false + 真实错误，绝不造假配置。

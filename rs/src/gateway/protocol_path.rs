@@ -40,8 +40,9 @@ pub enum ClientProtocol {
 }
 
 impl ClientProtocol {
-    /// 从请求体 + 入口判断客户端方言
-    pub fn detect(entry: &str, _body: &Value) -> Self {
+    /// 从请求体 + 入口判断客户端方言（测试专用）
+    #[cfg(test)]
+    pub(crate) fn detect(entry: &str, _body: &Value) -> Self {
         match entry {
             "messages" => ClientProtocol::Anthropic,
             "responses" => ClientProtocol::Responses,

@@ -7,7 +7,6 @@
 //!
 //! 协议层与状态机层分开：协议层只管「切帧 + 取事件名」，状态机管「事件 → 事件」。
 
-use futures_util::StreamExt;
 use serde_json::Value;
 use std::pin::Pin;
 
@@ -165,6 +164,7 @@ fn _value_placeholder(_v: &Value) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::StreamExt;
     use serde_json::json;
 
     struct Echo;

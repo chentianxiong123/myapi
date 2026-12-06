@@ -23,6 +23,7 @@ pub(crate) fn response_created(response: &Value) -> String {
     sse_event("response.created", json!({"type": "response.created", "response": response}))
 }
 
+#[cfg(test)]
 pub(crate) fn response_in_progress(response: &Value) -> String {
     sse_event(
         "response.in_progress",
@@ -37,6 +38,7 @@ pub(crate) fn response_completed(response: &Value) -> String {
     )
 }
 
+#[cfg(test)]
 pub(crate) fn response_failed(response: &Value) -> String {
     sse_event(
         "response.failed",

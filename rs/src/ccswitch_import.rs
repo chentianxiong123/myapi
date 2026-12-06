@@ -24,7 +24,6 @@ struct CcProvider {
     app_type: String,
     name: String,
     settings: Value,
-    is_current: bool,
 }
 
 /// 提取 (base_url, api_key)。按 app_type 走 cc-switch 的字段路径：
@@ -108,7 +107,7 @@ fn extract_models(s: &Value) -> Vec<ChannelModel> {
 pub fn import_from_db(db_path: &str) -> Result<Vec<Provider>, String> {
     let conn = Connection::open(db_path).map_err(|e| format!("打开 cc-switch db 失败: {e}"))?;
     let mut stmt = conn
-        .prepare("SELECT id, app_type, name, settings_config, is_current FROM providers")
+        .prepare("SELECT id, app_type, name, settings_config FROM providers")
         .map_err(|e| format!("查询 providers 表失败: {e}"))?;
     let rows = stmt
         .query_map([], |row| {
@@ -117,7 +116,6 @@ pub fn import_from_db(db_path: &str) -> Result<Vec<Provider>, String> {
                 app_type: row.get::<_, String>(1)?,
                 name: row.get::<_, String>(2)?,
                 settings: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or(Value::Null),
-                is_current: row.get::<_, i64>(4)? != 0,
             })
         })
         .map_err(|e| format!("遍历 providers 失败: {e}"))?;

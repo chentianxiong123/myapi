@@ -1,5 +1,5 @@
 //! 同步核心逻辑（对照 myapi CLI 的 check / apply）
-use crate::adapters::{self, Adapter};
+use crate::adapters::{self};
 use crate::core::config::{build_provider_ir, SyncConfig};
 use crate::core::gateway_client::GatewayClient;
 use crate::core::ir::ProviderIR;

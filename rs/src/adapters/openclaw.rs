@@ -77,13 +77,6 @@ impl OpenclawAdapter {
         }
     }
 
-    pub fn load_current(&self) -> Option<ProviderIR> {
-        let data = self.read();
-        let p = Self::find_myapi_provider(&data);
-        if p.is_null() { return None; }
-        Some(Self::provider_to_ir(&p))
-    }
-
     /// 对应 render()：IR → openclaw.json 的 models.providers.myapi
     pub fn render_json(&self, ir: &ProviderIR) -> Value {
         let mut data = self.read();

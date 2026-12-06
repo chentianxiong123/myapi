@@ -1,7 +1,6 @@
 //! claude 适配器（对照 adapters/claude.py）
 //! 同步网关 到 cc-switch.db（app_type='claude'），每个模型一条 provider
 use crate::core::ir::ProviderIR;
-use crate::core::remote::RemoteIO;
 use crate::adapters::ccswitch;
 use crate::adapters::{Adapter, AdapterInstance, Rendered, base_diff, DEFAULT_PROVIDER_ID};
 use serde_json::{json, Value};
@@ -17,10 +16,10 @@ pub const CLAUDE_MODEL_KEYS: [&str; 9] = [
     "ANTHROPIC_MODEL",
 ];
 
-pub struct ClaudeAdapter { pub io: RemoteIO }
+pub struct ClaudeAdapter {}
 
 impl ClaudeAdapter {
-    pub fn new(_inst: &AdapterInstance) -> Self { ClaudeAdapter { io: RemoteIO::new(None, None) } }
+    pub fn new(_inst: &AdapterInstance) -> Self { ClaudeAdapter {} }
     fn iter(&self, _instances: &[AdapterInstance]) -> Vec<(String, Box<dyn Adapter>)> {
         vec![("default".into(), Box::new(ClaudeAdapter::new(&AdapterInstance::default())))]
     }

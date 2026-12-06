@@ -8,8 +8,6 @@
 
 use crate::protocol_stream::SseTransformer;
 use futures_core::Stream;
-use futures_util::StreamExt;
-use serde_json::Value;
 use std::pin::Pin;
 
 /// 客户端方言流式转换器（按方言选具体状态机）
@@ -132,11 +130,13 @@ pub(crate) fn client_dialect_transformer(
 }
 
 /// 让 `SseTransformer` 的 `push` 可用（状态机实现了该 trait）
-fn _assert_impl(t: &dyn SseTransformer) {}
+fn _assert_impl(_t: &dyn SseTransformer) {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::StreamExt;
+    use serde_json::Value;
     use serde_json::json;
 
     fn chat_chunk(delta: Value) -> String {

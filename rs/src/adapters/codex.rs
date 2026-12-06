@@ -3,17 +3,16 @@
 //! settings_config = auth + config(TOML) + modelCatalog
 use crate::core::ir::ModelIR;
 use crate::core::ir::ProviderIR;
-use crate::core::remote::RemoteIO;
 use crate::adapters::ccswitch;
 use crate::adapters::{Adapter, AdapterInstance, Rendered, base_diff, DEFAULT_PROVIDER_ID};
 use serde_json::{json, Value};
 
 const APP_TYPE: &str = "codex";
 
-pub struct CodexAdapter { pub io: RemoteIO }
+pub struct CodexAdapter {}
 
 impl CodexAdapter {
-    pub fn new(_inst: &AdapterInstance) -> Self { CodexAdapter { io: RemoteIO::new(None, None) } }
+    pub fn new(_inst: &AdapterInstance) -> Self { CodexAdapter {} }
     fn iter(&self, _instances: &[AdapterInstance]) -> Vec<(String, Box<dyn Adapter>)> {
         vec![("default".into(), Box::new(CodexAdapter::new(&AdapterInstance::default())))]
     }
