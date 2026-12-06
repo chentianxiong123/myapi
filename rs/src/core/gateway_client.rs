@@ -1,5 +1,4 @@
-//! 网关客户端：拉 /v1/models、/api/model-routes
-use super::ir::ModelIR;
+//! 网关客户端：拉 /api/model-routes（链 + 协议 + 能力 + 窗口）
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -57,24 +56,6 @@ impl GatewayClient {
         serde_json::from_str(&body).map_err(|e| GatewayError::Msg(format!("GET {} 返回非 JSON: {} ({})", url, e, &body[..body.len().min(200)])))
     }
 
-    /// 拉取网关实际暴露的模型列表（/v1/models）
-    pub async fn list_models(&self) -> Result<Vec<ModelIR>, GatewayError> {
-        let payload = self.get("/models").await?;
-        let data = payload.get("data").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-        let mut models = Vec::new();
-        for item in data {
-            let mid = item.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            if mid.is_empty() { continue; }
-            let extra: HashMap<String, serde_json::Value> = item.as_object().map(|o| {
-                o.iter().filter(|(k, _)| k.as_str() != "id" && k.as_str() != "object")
-                 .map(|(k, v)| (k.clone(), v.clone()))
-                 .collect()
-            }).unwrap_or_default();
-            models.push(ModelIR { id: mid, extra, ..Default::default() });
-        }
-        Ok(models)
-    }
-
     /// 拉取网关的命名链 + 协议 + 对外能力（面板 API /api/model-routes）。
     /// 现代化同步：不再手写链名，网关加链后下游 apply 自动跟上；
     /// 返回 [(链名, protocol, capabilities)]，capabilities 是链内候选能力并集，
@@ -104,10 +85,5 @@ impl GatewayClient {
             out.push((name.clone(), protocol, caps, ctx, max_out));
         }
         Ok(out)
-    }
-
-    /// 健康检查
-    pub async fn ping(&self) -> bool {
-        self.list_models().await.is_ok()
     }
 }
