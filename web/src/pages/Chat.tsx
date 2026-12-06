@@ -19,8 +19,15 @@ export default function Chat() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
-    fetch('/v1/models').then(r => r.json()).then(d => {
-      const list = (d.data || []).map((m: any) => m.id || m.alias || m).filter(Boolean)
+    // 测试台对内：用 /api/model-routes 拿「链 + 链内具体模型」
+    // /v1/models 是对外接口，永远只有链
+    fetch('/api/model-routes').then(r => r.json()).then(d => {
+      const routes = (d ?? {}) as Record<string, { candidates?: Array<{ model: string }> }>
+      const list: string[] = []
+      for (const [name, r] of Object.entries(routes)) {
+        list.push(name)
+        for (const c of r.candidates ?? []) if (c.model) list.push(c.model)
+      }
       setModels(list)
       // 支持 #/chat?model=xxx 深链（从常用模型页「测试」跳过来）
       const m = new URLSearchParams(window.location.hash.split('?')[1] || '').get('model')

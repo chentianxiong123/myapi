@@ -28,16 +28,8 @@ pub fn list_models(config: &GatewayConfig) -> Vec<serde_json::Value> {
                 }));
             }
         }
-        // ② 链内具体模型（面板测试台用）：选具体模型测链路内单点，
-        //    但仍归属该链（route 字段），不绕过链的健康路由/退化换模型。
-        for node in &route.candidates {
-            if seen.insert(node.model.clone()) {
-                out.push(serde_json::json!({
-                    "id": node.model, "object": "model", "owned_by": "model_route",
-                    "route": name
-                }));
-            }
-        }
+        // ② 链内具体模型已移除：/v1/models 是对外接口，永远只列链。
+        //    测试台（对内）用 /api/model-routes 拿链内候选，不混进对外列表。
     }
     out
 }
