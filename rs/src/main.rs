@@ -601,7 +601,6 @@ pub(crate) async fn main() {
 
 mod handlers;
 pub(crate) use handlers::*;
-mod proto_endpoints;
 mod config_io;
 pub(crate) use config_io::*;
 mod runtime_settings;
