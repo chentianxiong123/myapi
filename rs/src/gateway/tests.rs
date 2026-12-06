@@ -23,8 +23,7 @@ mod list_models_tests {
 
     #[test]
     fn models_only_exposes_named_routes_not_upstream_or_legacy_tiers() {
-        // 暴露链（键名+public_models 别名）+ 链内具体模型（面板测试台选具体模型用，带 route 字段），
-        // 不暴露旧档位名。链仍是唯一入口：具体模型经 model_route_for 归属所在链。
+        // /v1/models 只暴露链（键名 + public_models 别名），不暴露链内候选（对内测试台用 /api/model-routes）。
         let mut cfg = GatewayConfig::default();
         cfg.model_routes.insert("coding".into(), ModelRouteConfig {
             strategy: ModelRouteStrategy::Fallback,
@@ -40,11 +39,10 @@ mod list_models_tests {
         });
         let list = list_models(&cfg);
         let ids: Vec<String> = list.iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
-        // 顺序：链名+别名 → 该链候选（coding 链先，vision 链后）
-        assert_eq!(ids, vec!["coding", "coder", "deepseek-coder", "vision", "gpt-4o"], "链名+别名+链内候选，保持配置顺序");
-        // 链内具体模型必须带 route 字段标明所属链（不绕过链边界）
-        let m = list.iter().find(|m| m["id"] == "deepseek-coder").unwrap();
-        assert_eq!(m["route"], "coding", "具体模型必须标明所属链");
+        // 只有链名 + 别名，链内候选不暴露
+        assert_eq!(ids, vec!["coding", "coder", "vision"], "只暴露链名+别名");
+        let m = list.iter().find(|m| m["id"] == "coding").unwrap();
+        assert_eq!(m["route"], "coding");
         assert_eq!(m["owned_by"], "model_route");
     }
 
@@ -62,8 +60,8 @@ mod list_models_tests {
         }
         assert!(validate_model_routes(&cfg.model_routes).is_ok(), "auto/pro/flash 应允许作为链名");
         let ids: Vec<String> = list_models(&cfg).iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
-        // 链名 + 链内候选（面板测试台可选具体模型），BTreeMap 字母序
-        assert_eq!(ids, vec!["auto", "model-auto", "flash", "model-flash", "pro", "model-pro"], "auto/pro/flash 链名+候选应被 /v1/models 暴露（BTreeMap 字母序）");
+        // /v1/models 只列链名（对外），链内候选不暴露；BTreeMap 字母序
+        assert_eq!(ids, vec!["auto", "flash", "pro"], "只有链名应被 /v1/models 暴露（BTreeMap 字母序）");
     }
 
     #[test]
