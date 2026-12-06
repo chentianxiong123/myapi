@@ -83,7 +83,7 @@ describe('Config 页（运行时配置）', () => {
     const call = fetchMock.mock.calls.find((c: any[]) =>
       String(c[0]).startsWith('/api/settings') && c[1]?.method === 'POST')!
     expect(JSON.parse(String(call[1]?.body ?? ''))).toEqual({ key: 'request_log_mode', value: 'errors_only' })
-    expect(await screen.findByText('已保存，重启网关后生效')).toBeInTheDocument()
+    expect(await screen.findByText('已保存，立即生效')).toBeInTheDocument()
   })
 
   it('单项保存 POST /api/settings 提交 key/value', async () => {
@@ -103,7 +103,7 @@ describe('Config 页（运行时配置）', () => {
     const call = fetchMock.mock.calls.find((c: any[]) =>
       String(c[0]).startsWith('/api/settings') && c[1]?.method === 'POST')!
     expect(JSON.parse(String(call[1]?.body ?? ''))).toEqual({ key: 'log_retention_days', value: '7' })
-    expect(await screen.findByText('已保存，重启网关后生效')).toBeInTheDocument()
+    expect(await screen.findByText('已保存，立即生效')).toBeInTheDocument()
   })
 
   it('保存失败显示错误提示', async () => {

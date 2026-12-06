@@ -63,7 +63,7 @@ function RuntimeSettings() {
     try {
       const res = await api.setSetting(key, value)
       if (!res.ok) throw new Error(res.error || '保存失败')
-      toast('已保存，重启网关后生效')
+      toast('已保存，立即生效')
       await load()
     } catch (e) {
       toast('保存失败：' + (e instanceof Error ? e.message : String(e)))
