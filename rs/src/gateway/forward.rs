@@ -822,8 +822,13 @@ async fn forward_one_inner(
             (super::protocol_path::UpstreamProtocol::Anthropic, super::protocol_path::ClientProtocol::Responses)
                 | (super::protocol_path::UpstreamProtocol::Responses, super::protocol_path::ClientProtocol::Anthropic)
         );
-        // 已删：use_native（Native 透传分支）—— 缓冲池是唯一流式哲学，
-        // 池里放原始字节即可保证零损耗，不需要单独一条透传路径。见 docs/删除记录.md
+        // 原生方言流（客户端方言 == 上游方言）：池里放原始字节即零损耗，
+        // 不需要单独一条透传路径。见 docs/删除记录.md
+        let native_dialect = matches!(
+            (upstream_proto, client_proto),
+            (super::protocol_path::UpstreamProtocol::Anthropic, super::protocol_path::ClientProtocol::Anthropic)
+                | (super::protocol_path::UpstreamProtocol::Responses, super::protocol_path::ClientProtocol::Responses)
+        );
 
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
@@ -855,10 +860,14 @@ async fn forward_one_inner(
             Box::pin(crate::protocol_stream::AnthropicUpstreamTap::new(
                 stream, usage_tx,
             ))
-        } else if is_responses_upstream {
+        } else if is_responses_upstream && transform_stream {
+            // 上游 Responses + 客户端不是 Responses → 转 chat 给中枢
             Box::pin(crate::gateway::forward::stream::ResponsesUpstreamTap::new(
                 stream, usage_tx,
             ))
+        } else if is_responses_upstream {
+            // Native Responses：原样透传（零损耗）+ 方言无关 usage 抓取
+            Box::pin(crate::gateway::forward::DialectUsageTap::new(stream, usage_tx))
         } else if upstream_proto == super::protocol_path::UpstreamProtocol::Gemini {
             // Gemini 上游 → chat SSE（之后走 chat 中枢 tap 链 + ClientDialectTap）
             Box::pin(crate::gateway::forward::stream::GeminiUpstreamTap::new(
@@ -879,7 +888,9 @@ async fn forward_one_inner(
         // 在原生 anthropic/responses 流上认不出（硬跑不报错，只是静默失效）。
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
-        > = if use_direct {
+        > = if use_direct || native_dialect {
+            // 原生方言流跳过：它认 chat 的 choices[].delta，
+            // 在原生 anthropic/responses 流上认不出（静默失效比不跑更危险）
             tap
         } else {
             Box::pin(ReasoningNormalizeTap { inner: tap, buf: Vec::new() })
@@ -887,7 +898,7 @@ async fn forward_one_inner(
         // 可选：工具身份整流（默认关；修不了且 reject 时流以 error 事件结束）
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
-        > = (if use_direct || !config.sanitize.active() {
+        > = (if use_direct || native_dialect || !config.sanitize.active() {
             tap
         } else {
             Box::pin(SanitizeTap {
@@ -908,6 +919,7 @@ async fn forward_one_inner(
         let tap: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send>,
         > = (if use_direct
+            || native_dialect
             || !config.repetition.active()
             || config.repetition.probe_tokens == 0
         {
