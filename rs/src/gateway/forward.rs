@@ -1241,6 +1241,7 @@ mod client_dialect_tap;
 pub(crate) mod buffer_pool;
 pub(crate) mod priming_tap;
 pub(crate) mod terminal_tap;
+pub(crate) mod continuation_tap;
 pub(crate) mod pump;
 pub(crate) use client_dialect_tap::*;
 mod dialect_usage_tap;
