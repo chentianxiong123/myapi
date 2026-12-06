@@ -249,11 +249,6 @@ export interface AdapterInstance {
   path: string
 }
 
-export interface SyncTarget {
-  adapter: string
-  instances: AdapterInstance[]
-}
-
 export interface HostFull {
   name: string
   host: string           // IP 或 hostname
