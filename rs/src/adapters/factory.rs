@@ -1,5 +1,5 @@
 //! adapter 工厂（对照 adapters 包的 iter_instances 分发）
-use crate::core::config::{AdapterInstance, SyncConfig};
+use crate::core::config::SyncConfig;
 use super::{Adapter, AdapterInstance as AI};
 use super::claude::ClaudeAdapter;
 use super::codex::CodexAdapter;
@@ -48,6 +48,7 @@ pub fn build_filtered(cfg: &SyncConfig, agent: &str, only_hosts: &[String]) -> V
 // ==================== 测试（build 分发 + build_filtered 按 host 过滤）====================
 #[cfg(test)]
 mod tests {
+    use crate::core::config::AdapterInstance;
     use super::*;
     use std::collections::HashMap;
 

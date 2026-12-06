@@ -24,7 +24,6 @@
 //! 决策是**逐候选**做的：同一条链里可以有 chat 候选和 responses 候选，
 //! 网关对每个候选独立选路，选到哪条就用哪条路径发。
 
-use serde_json::Value;
 
 /// 客户端协议（下游说的方言）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +41,7 @@ pub enum ClientProtocol {
 impl ClientProtocol {
     /// 从请求体 + 入口判断客户端方言（测试专用）
     #[cfg(test)]
-    pub(crate) fn detect(entry: &str, _body: &Value) -> Self {
+    pub(crate) fn detect(entry: &str, _body: &serde_json::Value) -> Self {
         match entry {
             "messages" => ClientProtocol::Anthropic,
             "responses" => ClientProtocol::Responses,
@@ -51,14 +50,6 @@ impl ClientProtocol {
         }
     }
 
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            ClientProtocol::Chat => "chat",
-            ClientProtocol::Anthropic => "anthropic",
-            ClientProtocol::Responses => "responses",
-            ClientProtocol::Other => "other",
-        }
-    }
 }
 
 /// 上游候选的原生协议
@@ -88,15 +79,6 @@ impl UpstreamProtocol {
         }
     }
 
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            UpstreamProtocol::Chat => "chat",
-            UpstreamProtocol::Responses => "responses",
-            UpstreamProtocol::Anthropic => "anthropic",
-            UpstreamProtocol::Gemini => "gemini",
-            UpstreamProtocol::Other => "other",
-        }
-    }
 
     /// 上游端点路径（相对 base_url）
     ///
@@ -128,16 +110,10 @@ pub enum ProtocolPath {
 }
 
 impl ProtocolPath {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            ProtocolPath::Native => "native",
-            ProtocolPath::Direct => "direct",
-            ProtocolPath::ChatFallback => "chat_fallback",
-        }
-    }
 
     /// 该路径是否需要转换请求体
-    pub fn needs_request_transform(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn needs_request_transform(&self) -> bool {
         !matches!(self, ProtocolPath::Native)
     }
 }
@@ -146,8 +122,6 @@ impl ProtocolPath {
 #[derive(Debug, Clone, Copy)]
 pub struct PathDecision {
     pub path: ProtocolPath,
-    /// 响应需要转回客户端方言（Native 时为 false）
-    pub needs_response_transform: bool,
 }
 
 /// 选出路径。
@@ -161,7 +135,6 @@ pub fn decide(client: ClientProtocol, upstream: UpstreamProtocol) -> PathDecisio
         // embeddings 等不走协议转换
         return PathDecision {
             path: ProtocolPath::Native,
-            needs_response_transform: false,
         };
     }
     // 未知上游协议（gemini/ollama 等）→ 保守按 chat 处理（现有上游都兼容 chat）
@@ -173,20 +146,17 @@ pub fn decide(client: ClientProtocol, upstream: UpstreamProtocol) -> PathDecisio
     if client_matches_upstream(client, upstream) {
         return PathDecision {
             path: ProtocolPath::Native,
-            needs_response_transform: false,
         };
     }
     // 2) 直接转换
     if has_direct_pair(client, upstream) {
         return PathDecision {
             path: ProtocolPath::Direct,
-            needs_response_transform: true,
         };
     }
     // 3) 兜底转 chat
     PathDecision {
         path: ProtocolPath::ChatFallback,
-        needs_response_transform: true,
     }
 }
 
@@ -222,6 +192,7 @@ fn has_direct_pair(client: ClientProtocol, upstream: UpstreamProtocol) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
     use super::*;
 
     #[test]
@@ -234,7 +205,6 @@ mod tests {
             let d = decide(c, u);
             assert_eq!(d.path, ProtocolPath::Native, "{:?}→{:?}", c, u);
             assert!(!d.path.needs_request_transform());
-            assert!(!d.needs_response_transform);
         }
     }
 
@@ -243,7 +213,6 @@ mod tests {
         let d = decide(ClientProtocol::Anthropic, UpstreamProtocol::Responses);
         assert_eq!(d.path, ProtocolPath::Direct);
         assert!(d.path.needs_request_transform());
-        assert!(d.needs_response_transform);
         let d2 = decide(ClientProtocol::Responses, UpstreamProtocol::Anthropic);
         assert_eq!(d2.path, ProtocolPath::Direct);
     }
@@ -320,8 +289,7 @@ mod tests {
         ] {
             let d = decide(client, UpstreamProtocol::Gemini);
             assert_eq!(d.path, ProtocolPath::ChatFallback);
-            assert!(d.needs_response_transform);
-        }
+            }
     }
 
     #[test]
