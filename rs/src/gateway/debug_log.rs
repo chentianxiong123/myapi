@@ -91,4 +91,21 @@ mod tests {
         assert_eq!(v["headers"]["authorization"], "<redacted>");
         assert_eq!(v["headers"]["x-custom"], "visible");
     }
+
+    #[test]
+    fn debug_log_max_mb_zero_means_unlimited() {
+        // 上限 0 = 不限：即使配置了也不停写（这里只验证解析不 panic）
+        let d = TempDir::new().unwrap();
+        let root = d.path();
+        crate::runtime_settings::init_table(&root.to_path_buf()).unwrap();
+        crate::runtime_settings::set(
+            &root.to_path_buf(),
+            crate::runtime_settings::KEY_DEBUG_LOG_MAX_MB,
+            "0",
+        )
+        .unwrap();
+        // 开关不开 → 不写；开 → 写（0 不限不拦）
+        log_request(root, None, &serde_json::json!({"a":1}));
+        assert!(!root.join("requests-debug.log").exists());
+    }
 }

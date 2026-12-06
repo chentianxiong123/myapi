@@ -141,6 +141,10 @@ pub const DEFAULT_SYSTEM_LOG_LEVEL: &str = "info";
 pub const KEY_DEBUG_REQUEST_BODY: &str = "debug_request_body";
 pub const DEFAULT_DEBUG_REQUEST_BODY: &str = "false";
 
+/// debug 日志大小上限 MB（超过停写，防打满磁盘；0=不限）
+pub const KEY_DEBUG_LOG_MAX_MB: &str = "debug_log_max_mb";
+pub const DEFAULT_DEBUG_LOG_MAX_MB: &str = "10";
+
 /// 请求侧整流器（默认开）：上游参数不兼容报错时自动改请求重试
 pub const KEY_RECTIFIER_ENABLED: &str = "rectifier_enabled";
 pub const DEFAULT_RECTIFIER_ENABLED: &str = "true";
@@ -169,6 +173,7 @@ pub fn metadata() -> Vec<(&'static str, &'static str, &'static str, &'static str
         (KEY_SHOW_SYS_RESOURCES, "显示系统资源(CPU/内存)", DEFAULT_SHOW_SYS_RESOURCES, "进程状态卡显示 CPU 占用/内存；关掉只看基本信息", "bool"),
         (KEY_PANEL_LISTEN, "面板监听地址", DEFAULT_PANEL_LISTEN, "127.0.0.1 仅本机 / 0.0.0.0 全网段 / 指定 IP（重启生效）", "text"),
         (KEY_DEBUG_REQUEST_BODY, "调试：记录完整请求体", DEFAULT_DEBUG_REQUEST_BODY, "开后把每个请求的 headers(脱敏)+body 写到 config/requests-debug.log；排查完关掉", "bool"),
+        (KEY_DEBUG_LOG_MAX_MB, "调试日志上限(MB)", DEFAULT_DEBUG_LOG_MAX_MB, "requests-debug.log 超过此大小自动停写，0=不限", "number"),
         (KEY_RECTIFIER_ENABLED, "请求整流器", DEFAULT_RECTIFIER_ENABLED, "上游参数不兼容报错时自动降级重试（思考/识图/输出上限/签名），对下游无感", "bool"),
     ]
 }

@@ -59,3 +59,25 @@ fn write_gateway_section_preserves_other_sections() {
     assert!(read.get("providers").is_some()); // 保留
     assert_eq!(read.get("routing").and_then(|v| v.get("strategy")).and_then(|v| v.as_str()), Some("latency")); // 新增
 }
+#[test]
+fn write_yaml_json_is_atomic_no_tmp_left() {
+    // 原子写：写后不留 .tmp 文件，内容完整可读
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("gw.yaml");
+    write_yaml_json(&path, &json!({"a": 1})).unwrap();
+    assert!(path.exists());
+    assert!(!dir.path().join("gw.yaml.tmp").exists(), "临时文件应被 rename 掉");
+    assert_eq!(read_yaml_json(&path).get("a").and_then(|v| v.as_i64()), Some(1));
+}
+
+#[test]
+fn write_yaml_json_overwrites_cleanly() {
+    // 连续写两次：第二次内容完整（无残留/无损坏）
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("gw.yaml");
+    write_yaml_json(&path, &json!({"v": 1})).unwrap();
+    write_yaml_json(&path, &json!({"v": 2})).unwrap();
+    let v = read_yaml_json(&path);
+    assert_eq!(v.get("v").and_then(|x| x.as_i64()), Some(2));
+    assert!(v.get("v").is_some());
+}

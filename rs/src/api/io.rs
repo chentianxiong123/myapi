@@ -36,7 +36,11 @@ pub fn read_yaml_json(path: &PathBuf) -> Value {
 pub fn write_yaml_json(path: &PathBuf, v: &Value) -> std::io::Result<()> {
     let y = json_to_yaml(v);
     let text = serde_yaml::to_string(&y).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
-    std::fs::write(path, text)
+    // 原子写：临时文件 + rename（防并发保存/半途崩溃损坏 YAML）
+    let tmp = path.with_extension("yaml.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
 }
 
 pub fn gateway_cfg() -> GatewayCfg {
