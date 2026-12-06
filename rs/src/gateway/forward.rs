@@ -1058,7 +1058,15 @@ async fn forward_one_inner(
             )
             .await;
         });
-        let body = Body::from_stream(tap);
+        // ===== 首包缓冲（Stream Priming）：端到端可控流的第一步 =====
+        // 缓冲到首个语义 chunk 再放行：首包前上游挂了 → 还没写给客户端 →
+        // 返回 Err → 外层 failover 换通道 → 下游无感。
+        // 完整形态（中途换模型续写）见 buffer_pool.rs + pump.rs。
+        let primed = crate::gateway::forward::priming_tap::StreamPrimingTap::new(
+            tap,
+            std::time::Duration::from_secs(config.timeout_cfg().streaming_first_byte),
+        );
+        let body = Body::from_stream(primed);
         out.body(body).map_err(|e| ForwardError::Retryable {
             status: None,
             retry_after: None,
@@ -1226,6 +1234,7 @@ async fn forward_one_inner(
 mod endpoints;
 mod client_dialect_tap;
 pub(crate) mod buffer_pool;
+pub(crate) mod priming_tap;
 pub(crate) mod pump;
 pub(crate) use client_dialect_tap::*;
 mod dialect_usage_tap;
